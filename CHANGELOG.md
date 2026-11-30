@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.5 (2026-11-30)
+
+- Before the command shrinks an image in place, it asks git whether it can give back that image's bytes. If git can't (untracked, ignored, changed since the last commit, marked assume-unchanged or skip-worktree, and the like), it copies the original into `node_modules/.cache/slimdeer/originals` first and prints the `cp` (on Windows, `Copy-Item`) that puts it back. If the copy can't be written, the image is left as it is. `--check` and `--review` leave out files in slimdeer's cache folder, so they never list a kept copy or offer to shrink one. The default cache folder gets a `.gitignore` of its own.
+- Below quality 80, every line that offers an in-place shrink gives the review page first: the warning (`Lossy, so see it first: … --review …; then, to shrink it, run: …`), the summary, `--check`, `--check --format`, `--review --format`, the `not written:` line of `--format` and the line after a `-o` copy. For one image, the summary and `--check` give the page where they gave a `-o` preview.
+- Run bare, the command says what it does and where to start. A mistyped option gets `did you mean`, and an option typed without its dashes (`check`) is a usage mistake. At a terminal, outside CI and coding agents, a check, a review or a shrink ends with a line that links the lint rule's quick start, in a project that doesn't depend on the plugin yet (nor does its workspace root).
+- A lint that measures images and flags none ends with one line that says so, with the rule's thresholds.
+- slimdeer 0.3.1's two known bugs (flat-color JPEGs, slimdeer#10; fades to transparent at explicit targets, slimdeer#9) are no longer errors: the lint, `--check` and `--review` name each such image once, with the report and the exclusion that leaves it out. `--check` and `--review` no longer exit 2 for them, and `--format` no longer exits 1.
+- `--check --json` starts with `"schema": 1`, the version of a stated contract, and lists those images in `leftOut[]`, with `bug`.
+- The package ships the agent skill (`skills/oxlint-plugin-slimdeer/SKILL.md`) and has a new npm description. The rule's own description now names the 4 KiB and 10% thresholds.
+
+[Release notes](docs/releases/0.6.5.md)
+
 ## 0.6.4 (2026-11-26)
 
 - `--flagged` and `--review --flagged` recheck the lint's content key when reading an image, including when `--target` overrides the lint's target. This catches a replacement that lands after the command reads the list.
