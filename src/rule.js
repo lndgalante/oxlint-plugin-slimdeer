@@ -29,11 +29,16 @@ const ALIASES = { "@/": "src/", "~/": "src/" };
 const URL_ARGUMENT = /\burl\(\s*(?:"([^"]*)"|'([^']*)'|([^\s"'()]+))\s*\)/gi;
 // an HTML srcSet descriptor: a width ("400w") or pixel density ("1.5x")
 const DESCRIPTOR = /^(?:\d+w|(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?x)$/i;
-// the modules whose default export renders an image through Next.js's optimizer
+// the modules whose components render an image through a framework's optimizer
 const NEXT_IMAGE = new Set(["next/image", "next/legacy/image", "next/future/image"]);
 const NEXT_CONFIGS = ["next.config.js", "next.config.mjs", "next.config.cjs", "next.config.ts", "next.config.mts"];
+const ASTRO_ASSETS = "astro:assets";
+const ASTRO_COMPONENTS = new Set(["Image", "Picture"]);
+const ASTRO_CONFIGS = ["astro.config.mjs", "astro.config.js", "astro.config.ts", "astro.config.mts", "astro.config.cjs"];
+const NUXT_IMAGE_MODULES = new Set(["@nuxt/image", "#components"]);
+const NUXT_COMPONENTS = new Set(["NuxtImg", "NuxtPicture"]);
 // a warning's {{note}}, between its quality and its command, so it starts with the space between them
-const REENCODED = " Here next/image re-encodes it for visitors, so shrinking it saves repository and build size.";
+const reencodedNote = (framework) => ` Here ${framework} re-encodes it for visitors, so shrinking it saves repository and build size.`;
 
 // Editors lint on every keystroke, so there the rule measures in the background and reports on a
 // later lint. Everywhere else it waits: a one-off run (the oxlint or eslint command, or a tool calling
@@ -167,6 +172,9 @@ const rule = {
     const wait = measure === "always" || (measure === "auto" && !EDITOR);
     const found = [];
     const nextImages = new Map(); // local name -> identifier importing next/image's default export
+    const astroImages = new Map(); // local name -> identifier importing Image/Picture from astro:assets
+    const nuxtImages = new Map(); // local name -> identifier importing NuxtImg/NuxtPicture
+    const hasNuxtImage = depends.has("@nuxt/image");
 
     const reported = new Set(); // images warned about in this file: once each, at their first mention
     let disabled; // whether a comment turns this rule off at a source position, read on first use
@@ -268,47 +276,74 @@ const rule = {
     }
 
     /**
-     * The images (physical paths) that every mention in this file names as a src next/image
-     * re-encodes for visitors; none when the nearest Next.js config may turn that off for all.
+     * Map of physical image paths -> framework optimizer name ("next/image", "astro:assets", or
+     * "@nuxt/image") when every mention of that image in this file goes through that optimizer and
+     * the nearest framework config doesn't turn optimization off.
      */
     function reencodedImages() {
       const every = new Map();
       for (const { node, file, frames } of found) {
         const path = physical(file);
-        // Next.js's optimizer serves an animated PNG as it is
-        every.set(path, (every.get(path) ?? true) && frames === 1 && rendered(node));
+        // Optimizers pass animated PNGs through unchanged.
+        const framework = frames === 1 ? renderedFramework(node) : null;
+        if (!every.has(path)) every.set(path, framework);
+        else if (every.get(path) !== framework) every.set(path, null);
       }
-      const paths = [...every].filter(([, yes]) => yes).map(([path]) => path);
-      return new Set(paths.length && !unoptimized([...folders, root]) ? paths : []);
+      const nextOff = [...every.values()].includes("next/image") && configMentions([...folders, root], NEXT_CONFIGS, /\b(?:unoptimized|loaderFile)\b/);
+      const astroOff = [...every.values()].includes("astro:assets") && configMentions([...folders, root], ASTRO_CONFIGS, /\bpassthroughImageService\b/);
+      const result = new Map();
+      for (const [path, framework] of every) {
+        if (!framework) continue;
+        if (framework === "next/image" && nextOff) continue;
+        if (framework === "astro:assets" && astroOff) continue;
+        result.set(path, framework);
+      }
+      return result;
     }
 
-    /**
-     * Whether a string that names an image reaches visitors only through next/image: it is the src
-     * of an element next/image renders, or it is imported, and the import is used nowhere else.
-     */
-    function rendered(node) {
-      if (node.parent?.type !== "ImportDeclaration") return nextSrc(node);
+    /** Which framework optimizer renders every use of `node` (a literal or its import), or null. */
+    function renderedFramework(node) {
+      if (node.parent?.type !== "ImportDeclaration") return elementFramework(node);
       const uses = context.sourceCode.getDeclaredVariables(node.parent).flatMap((variable) => variable.references);
-      return uses.length > 0 && uses.every((use) => nextSrc(use.identifier));
+      if (uses.length === 0) return null;
+      const first = elementFramework(uses[0].identifier);
+      return first && uses.every((use) => elementFramework(use.identifier) === first) ? first : null;
     }
 
-    /** Whether `node` is the whole src of a next/image element that doesn't serve it as it is. */
-    function nextSrc(node) {
+    /** Which framework optimizer component owns `node` as its whole `src` prop, or null. */
+    function elementFramework(node) {
       const attribute = node.parent?.type === "JSXExpressionContainer" ? node.parent.parent : node.parent;
-      if (attribute?.type !== "JSXAttribute" || attribute.name.name !== "src") return false;
+      if (attribute?.type !== "JSXAttribute" || attribute.name.name !== "src") return null;
       const element = attribute.parent;
-      if (!nextComponent(element.name)) return false;
-      // unoptimized serves the file as it is, and so may a loader of its own or spread props
-      return element.attributes.every((other) => other.type === "JSXAttribute" && other.name.name !== "loader" && (other.name.name !== "unoptimized" || isFalse(other.value)));
+      if (nextImages.size && boundComponent(element.name, nextImages)) {
+        // unoptimized serves the file as it is, and so may a loader of its own or spread props
+        return element.attributes.every((other) => other.type === "JSXAttribute" && other.name.name !== "loader" && (other.name.name !== "unoptimized" || isFalse(other.value))) ? "next/image" : null;
+      }
+      if (astroImages.size && boundComponent(element.name, astroImages)) {
+        return element.attributes.every((other) => other.type === "JSXAttribute") ? "astro:assets" : null;
+      }
+      if ((nuxtImages.size && boundComponent(element.name, nuxtImages)) || (hasNuxtImage && unshadowedComponent(element.name, NUXT_COMPONENTS))) {
+        return element.attributes.every((other) => other.type === "JSXAttribute" && !(other.name.name === "provider" && isString(other.value, "none"))) ? "@nuxt/image" : null;
+      }
+      return null;
     }
 
-    function nextComponent(tag) {
-      if (tag.type !== "JSXIdentifier" || !nextImages.has(tag.name) || /^[a-z]/.test(tag.name)) return false;
+    function boundComponent(tag, imports) {
+      if (tag.type !== "JSXIdentifier" || !imports.has(tag.name) || /^[a-z]/.test(tag.name)) return false;
       for (let scope = context.sourceCode.getScope(tag); scope; scope = scope.upper) {
         const binding = scope.set.get(tag.name);
-        if (binding && binding.isValueVariable !== false) return binding.identifiers.includes(nextImages.get(tag.name));
+        if (binding && binding.isValueVariable !== false) return binding.identifiers.includes(imports.get(tag.name));
       }
       return false;
+    }
+
+    function unshadowedComponent(tag, names) {
+      if (tag.type !== "JSXIdentifier" || !names.has(tag.name)) return false;
+      for (let scope = context.sourceCode.getScope(tag); scope; scope = scope.upper) {
+        const binding = scope.set.get(tag.name);
+        if (binding && binding.isValueVariable !== false) return false;
+      }
+      return true;
     }
 
     // When the lint waits for measuring, says once per image what the warnings can't: why one is
@@ -351,10 +386,23 @@ const rule = {
         else for (const quasi of node.quasis) check(quasi, text(quasi), urlsIn);
       },
       ImportDeclaration(node) {
-        if (!NEXT_IMAGE.has(node.source.value) || node.importKind === "type") return;
-        for (const specifier of node.specifiers) {
-          const imported = specifier.imported?.name ?? specifier.imported?.value;
-          if (specifier.importKind !== "type" && (specifier.type === "ImportDefaultSpecifier" || imported === "default")) nextImages.set(specifier.local.name, specifier.local);
+        if (node.importKind === "type") return;
+        const source = node.source.value;
+        if (NEXT_IMAGE.has(source)) {
+          for (const specifier of node.specifiers) {
+            const imported = specifier.imported?.name ?? specifier.imported?.value;
+            if (specifier.importKind !== "type" && (specifier.type === "ImportDefaultSpecifier" || imported === "default")) nextImages.set(specifier.local.name, specifier.local);
+          }
+        } else if (source === ASTRO_ASSETS) {
+          for (const specifier of node.specifiers) {
+            const imported = specifier.imported?.name ?? specifier.imported?.value;
+            if (specifier.importKind !== "type" && specifier.type === "ImportSpecifier" && ASTRO_COMPONENTS.has(imported)) astroImages.set(specifier.local.name, specifier.local);
+          }
+        } else if (NUXT_IMAGE_MODULES.has(source)) {
+          for (const specifier of node.specifiers) {
+            const imported = specifier.imported?.name ?? specifier.imported?.value;
+            if (specifier.importKind !== "type" && specifier.type === "ImportSpecifier" && NUXT_COMPONENTS.has(imported)) nuxtImages.set(specifier.local.name, specifier.local);
+          }
         }
       },
       // In project mode, the first file also measures unnamed images in the same parallel batch.
@@ -408,7 +456,7 @@ const rule = {
             fillInBackground({ dir, failures: local, target, files });
           } else if (!failed.has(root)) measureNow(files, unmeasured);
         }
-        const reencoded = nextImages.size ? reencodedImages() : new Set();
+        const reencoded = nextImages.size || astroImages.size || nuxtImages.size || hasNuxtImage ? reencodedImages() : new Map();
         const results = new Map();
         for (const ref of found) {
           // Identical bytes can live in packages with different cache folders.
@@ -417,7 +465,8 @@ const rule = {
           if (result) results.set(id, result);
           tell(ref.file, result);
           if (!EDITOR) seen(ref.file, result, target, { minSavedBytes, minSavedPercent });
-          report(ref, result, reencoded.size && reencoded.has(physical(ref.file)) ? REENCODED : "");
+          const framework = reencoded.size ? reencoded.get(physical(ref.file)) : undefined;
+          report(ref, result, framework ? reencodedNote(framework) : "");
         }
         if (!EDITOR) share();
       },
@@ -756,15 +805,11 @@ function dependencies(root) {
   });
 }
 
-/**
- * Whether the Next.js config nearest the file (in `folders`, nearest first) may serve every image as
- * it is: it mentions images.unoptimized, which a static export sets, or images.loaderFile, a loader
- * of its own that may pass files through. Configs are code, so any mention counts.
- */
-function unoptimized(folders) {
+/** Whether the nearest framework config in `folders` (nearest first) matches `pattern`. */
+function configMentions(folders, names, pattern) {
   for (const dir of folders) {
-    for (const name of NEXT_CONFIGS) {
-      const mentions = readProject(join(dir, name), (text) => (text === null ? null : /\b(?:unoptimized|loaderFile)\b/.test(text)));
+    for (const name of names) {
+      const mentions = readProject(join(dir, name), (text) => (text === null ? null : pattern.test(text)));
       if (mentions !== null) return mentions;
     }
   }
@@ -774,6 +819,12 @@ function unoptimized(folders) {
 /** Whether a JSX attribute's value is the literal false: unoptimized={false}. */
 function isFalse(value) {
   return value?.type === "JSXExpressionContainer" && value.expression.type === "Literal" && value.expression.value === false;
+}
+
+/** Whether a JSX attribute's value is the string literal `expected` (provider="none" or provider={"none"}). */
+function isString(value, expected) {
+  const literal = value?.type === "JSXExpressionContainer" ? value.expression : value;
+  return literal?.type === "Literal" && literal.value === expected;
 }
 
 function mtimeOf(path) {
