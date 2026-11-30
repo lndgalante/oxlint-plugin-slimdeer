@@ -180,11 +180,11 @@ function is(type, value) {
   return type.split(" or ").some((one) => (one === "null" ? value === null : one === "bytes" ? Number.isInteger(value) : typeof value === one));
 }
 
-/** The fields the table under `heading` in the rule's docs lists, with their types. */
-function documented(heading) {
-  const docs = readFileSync(join(plugin, "docs/rules/compressible-image.md"), "utf8");
+/** The fields the table under `heading` in `docPath` lists, with their types. */
+function documented(docPath, heading) {
+  const docs = readFileSync(join(plugin, docPath), "utf8");
   const start = docs.search(new RegExp(`^${heading}\\r?$`, "m"));
-  assert.ok(start >= 0, heading);
+  assert.ok(start >= 0, `${docPath} ${heading}`);
   const section = docs.slice(start + heading.length).split(/^#/m)[0];
   const fields = {};
   for (const row of section.split(/\r?\n/).filter((line) => line.startsWith("| `"))) {
@@ -234,6 +234,6 @@ test("a sample report has every field the docs list for --check --json, of the t
 });
 
 test("the docs' tables for --check --json list the fields above, with the same types", () => {
-  assert.deepEqual(documented("### JSON"), PLAIN);
-  assert.deepEqual(documented("### Its JSON"), FORMAT);
+  assert.deepEqual(documented("docs/cli.md", "### JSON"), PLAIN);
+  assert.deepEqual(documented("docs/webp-avif.md", "### Its JSON"), FORMAT);
 });

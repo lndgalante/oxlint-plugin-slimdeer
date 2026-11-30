@@ -12,7 +12,7 @@ The research behind oxlint-plugin-slimdeer (formerly oxlint-plugin-pngdeer), and
 
 ## Measured
 
-These numbers predate 0.6.0 and haven't been measured again. On an M-series Mac with 16 cores and Node 26.12. "wasm" means one engine per thread.
+These numbers predate 0.6.0 (see [bench/README.md](bench/README.md) for the refreshed 0.6.5 benchmark: 17.0 s cold / 2.7 GB peak / 202 ms warm on the medium 39-image app). On an M-series Mac with 16 cores and Node 26.12. "wasm" means one engine per thread.
 
 | What | Result |
 |---|---|
@@ -79,6 +79,8 @@ src/marker.js       marks the command's output with `pngdeer <size>`, so it's ne
                     a PNG's EXIF orientation
 src/compat.js       the old names a project may still use (settings.pngdeer, the old rule id in disable
                     comments, node_modules/.cache/pngdeer), and the line the lint prints for each
+src/config.js       reads rule options and cacheDir from .oxlintrc.json/.jsonc (with relative extends)
+                    for --check --config and --review --config
 src/text.js         sizes, shell arguments and commands for messages; printable() shows control
                     characters as U+FFFD, literal() writes them as $'\x..' escapes in a command (and on
                     Windows, / for \); reviewCommand() words the --review command

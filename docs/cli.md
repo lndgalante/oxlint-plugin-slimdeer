@@ -1,0 +1,137 @@
+# CLI Reference
+
+`npx oxlint-plugin-slimdeer` (or `vp exec oxlint-plugin-slimdeer` under Vite+) measures, compares, shrinks, or converts PNG and JPEG images on your machine using the same slimdeer WebAssembly engine and cache as the lint rule. Nothing is uploaded, and no image changes until you run a shrink command.
+
+[Check (`--check`)](#check-images-without-changing-them) · [JSON (`--json`)](#json) · [Review (`--review`)](#review-images-before-and-after) · [Shrink (`IMAGE...` / `--flagged`)](#how-to-fix-it) · [Undo a shrink](#undo-a-shrink) · [Setup (`--init`)](#setup-helper---init) · [WebP and AVIF](webp-avif.md)
+
+## Check images without changing them
+
+```bash
+npx oxlint-plugin-slimdeer --check
+npx oxlint-plugin-slimdeer --check public src/assets
+npx oxlint-plugin-slimdeer --check --config .oxlintrc.json
+npx oxlint-plugin-slimdeer --check --staged
+npx oxlint-plugin-slimdeer --check --since origin/main
+git diff --name-only --diff-filter=ACMR | npx oxlint-plugin-slimdeer --check --stdin
+npx oxlint-plugin-slimdeer --check --jobs 2 --json > images.json
+```
+
+`--check` evaluates images without a linter setup, includes images used only by CSS, HTML or Markdown, warms the lint's cache, and changes no image. An image must clear both thresholds (`4096` bytes and `10%` by default) to be listed.
+
+| Option | Default | What it does |
+|---|---|---|
+| `--target auto\|T` | `auto` | SSIMULACRA2 quality target (0–100), or `auto` (about TinyPNG's quality, never below 70). |
+| `--min-saved-bytes N` | `4096` | Minimum saving in bytes. With `--format`, saving beyond the shrink. |
+| `--min-saved-percent N` | `10` | Minimum saving in percent. With `--format`, of the shrink's size. |
+| `--exclude PATTERN` | none | File, folder or glob (`*`, `**`, `?`) relative to each image's package or current folder. Repeatable. |
+| `--cache-dir PATH` | `node_modules/.cache/slimdeer` | Cache folder from each package, or an absolute path. Copies existing local results into it. |
+| `--config FILE` | none | Read `target`, `minSavedBytes`, `minSavedPercent`, `exclude`, and `settings.slimdeer.cacheDir` from an oxlint JSON/JSONC config (following relative `extends`). Explicit CLI flags override it (`--exclude` appends). |
+| `--staged` | off | Check only PNGs and JPEGs staged in git (`git diff --cached`). |
+| `--since REF` | none | Check only PNGs and JPEGs added or changed since git `REF` (uses merge-base with `HEAD` for a single ref, or passes a range `A..B` / `A...B` as typed). |
+| `--stdin` | off | Read file or folder paths from stdin (NUL-separated if any NUL byte is present, else one per line). |
+| `--jobs N` | up to 8 cores | Cap parallel worker threads (also configurable via `SLIMDEER_JOBS` for CLI and linter runs). |
+| `--json` | off | Print one JSON document on stdout (`--check` only). |
+| `--format webp\|avif` | none | Compare each image as WebP or AVIF against its PNG/JPEG shrink at the same quality ([WebP and AVIF](webp-avif.md)). |
+
+Option values accept spaces or `=` (`--target 80` or `--target=80`). Run bare, the command prints a short front-door summary and exits `2`. Mistyped options suggest corrections (`did you mean`), and bare words like `check` or `init` stop before work when no file has that name.
+
+### Packages, exclusions and odd files
+
+Without `--config`, `--check` does not load linter configuration. It walks nested packages (folders with their own `package.json`), using each package's own cache and lock, and skips dependency, build, hidden, and test-output folders. Gatsby `public/` build output is left out unless named explicitly. Files inside slimdeer's cache folder (including kept originals) are skipped and listed in `leftOut[]`.
+
+slimdeer 0.3.1's two known bugs (flat-color JPEGs, [slimdeer#10](https://github.com/heydeer/slimdeer/pull/10); PNG fades to transparent at explicit targets, [slimdeer#9](https://github.com/heydeer/slimdeer/pull/9)) are printed once on stderr with their `--exclude` escape hatch and do not cause exit `2`.
+
+| Exit code | Meaning |
+|---|---|
+| `0` | No image clears both thresholds, or no images matched. |
+| `1` | At least one image clears both thresholds. |
+| `2` | Usage mistake, invalid `--config` or git ref, unreadable path, non-PNG/JPEG file (including Git LFS pointer), conflicting `--format` destinations, or an engine/measurement error (known engine bugs aside). |
+
+### JSON
+
+`--check --json` prints one JSON line on stdout (progress and errors go to stderr). A usage mistake prints nothing on stdout and exits `2`.
+
+The JSON is a versioned contract under `schema` (now `1`). While `schema` stays `1`, no field listed below or in [Its JSON](webp-avif.md#its-json) is removed, renamed, or changed in type or meaning; new fields may appear in any release. `looks`, `reason` and `message` are human prose: branch on `quality`, `outcome`, `bug`, the lists, and the exit code.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema` | number | The version of this contract, now `1`. Always the first field. |
+| `version` | string | The plugin's version. |
+| `options.target` | string or number | `"auto"`, or the `--target` given. |
+| `options.minSavedBytes`, `options.minSavedPercent` | number | The thresholds the check applied. |
+| `options.exclude[]` | array of strings | The `--exclude` patterns given, as typed. |
+| `options.cacheDir` | string or `null` | The `--cache-dir` given, as typed; `null` for the default. |
+| `counts.checked`, `counts.measured`, `counts.cached`, `counts.skipped`, `counts.packages`, `counts.errors` | number | As in the checked line: the images checked, how many of them this run measured, read from the cache and skipped (already optimized, below `minSavedBytes`, or in slimdeer's cache folder), the packages they are in, and the errors. |
+| `totals.images` | number | How many images are listed. |
+| `totals.original`, `totals.compressed` | bytes | Those images' sizes now, and shrunk. |
+| `totals.saved`, `totals.percent` | bytes, number | `original` less `compressed`, and that as a percentage of `original` (`0` when none is listed). |
+| `images[]` | array | The images the lines list, the biggest saving first. |
+| `images[].file`, `images[].package` | string | The image's path, and its package's folder (`.` for the folder the command runs in). |
+| `images[].original`, `images[].compressed` | bytes | The image's size, and its shrink's. |
+| `images[].saved`, `images[].percent` | bytes, number | What the shrink saves, and that as a percentage of `original`. |
+| `images[].outcome` | string | `"hit"` for a lossy result; `"lossless"` or `"exact"` for a lossless one. |
+| `images[].quality` | number or `null` | The shrink's quality score, rounded, for a `"hit"`; `null` for a lossless result. |
+| `images[].looks` | string | How close the shrink looks, as the line says it after "looks": `"identical"` for a lossless result. |
+| `leftOut[]` | array | Files in slimdeer's cache folder, like a [kept original](#undo-a-shrink), which are never measured nor shrunk, then images one of slimdeer's two known bugs keeps from being measured. They aren't errors, and change no exit code. |
+| `leftOut[].file`, `leftOut[].reason` | string | The file's path, and why: `a copy of an original this command kept; it stays as it is` (or `in slimdeer's cache folder; …`), or for a known bug, the line on stderr after the image's path, the `--exclude` that leaves the image out included. |
+| `leftOut[].bug` | string | Only on an image a known bug keeps from being measured: the link to the bug's report, `https://github.com/heydeer/slimdeer/pull/10` for a flat-color JPEG, `https://github.com/heydeer/slimdeer/pull/9` for a PNG's fade to transparent. |
+| `declined[]` | array | Images the quality floor turned down at the automatic target, the biggest file first. |
+| `missed[]` | array | Images no smaller file reaches an explicit `--target` for, the biggest file first. |
+| `declined[].file`, `missed[].file` | string | The image's path. |
+| `declined[].original`, `missed[].original` | bytes | The image's size. |
+| `declined[].quality`, `missed[].quality` | number | The best quality a smaller file reached, rounded down, so it never reads as the target. |
+| `errors[]` | array | What couldn't be checked; any error makes the exit code `2`. |
+| `errors[].file`, `errors[].message` | string | The image or path, and what went wrong, complete on its own: where measuring itself failed, the line on stderr says `not measured (see above)`, and the message gives the reason. |
+| `builds[]` | array | Gatsby build folders left out. |
+| `builds[].folder`, `builds[].images` | string, number | The folder, and how many images in it were left out. |
+
+## Review images before and after
+
+```bash
+npx oxlint-plugin-slimdeer --review [PATH...] [--open]
+npx oxlint-plugin-slimdeer --review --flagged [--open] [--target auto|T] [--cache-dir PATH]
+npx oxlint-plugin-slimdeer --review --config .oxlintrc.json --open
+npx oxlint-plugin-slimdeer --review --staged --open
+```
+
+`--review` writes previews and one offline HTML page (`node_modules/.cache/slimdeer/review/index.html`, CSP-locked, no server, no network) comparing every listed image before and after.
+
+- **Comparison controls:** drag the divider, focus it and use arrow keys, or **hold `Space` / `B` / “Hold for before”** to flicker cleanly between Before and After. Switch between Fit, 100%, 200% (up to 800% for small icons), and checks/white/black transparency backgrounds.
+- **Selection & follow-up:** tick or untick cards, filter or untick images below quality 80, and copy the generated shrink command (split automatically past 6000 characters for Windows). Unticked images surface a collapsed helper in the footer with a `--review ... --target 90` command and a ready-to-paste JSON `"exclude"` snippet.
+- **Zero wasted work:** on a cold run, previews are saved during measuring; and when you run the shrink or `--format` command after `--review`, the command verifies and reuses those exact preview bytes instead of compressing the images a second time.
+- **`--review --flagged`** shows only what the last lint in the current folder flagged, at each image's lint target, skipping images whose bytes changed since the lint.
+- **Exit codes:** `0` when the page was written or nothing needed review; `2` on usage errors, missing `--flagged` list, unreadable images, or a symlinked/unwritable review folder.
+
+## How to fix it
+
+```bash
+npx oxlint-plugin-slimdeer public/hero.png                  # shrink in place
+npx oxlint-plugin-slimdeer public/photo.jpg -o preview.jpg  # write preview to another file
+npx oxlint-plugin-slimdeer --flagged                        # shrink everything the last lint flagged
+npx oxlint-plugin-slimdeer --flagged --jobs 2               # cap parallel workers
+```
+
+Shrinking keeps file names, formats, color profiles (unless sRGB), and EXIF orientation, drops other metadata (GPS, XMP, IPTC), and writes a `pngdeer <size>` mark so the lint rule never flags the image again.
+
+- **Verified preview reuse:** if `--review` already generated a verified preview matching the image's bytes and target in the local cache, shrinking reuses those exact bytes immediately without re-running WASM.
+- **`-o OUT`:** writes to `OUT` (overwriting an existing file there, refusing the input image itself). `OUT`'s extension selects the output format (`.png`/`.jpg`/`.jpeg` for same-format shrink, `.webp`/`.avif` for copies).
+- **`--flagged`:** reads `node_modules/.cache/slimdeer/flagged.json` written by the last lint in the same folder, skips images whose bytes changed since, and skips shared images with conflicting targets.
+- **Safety:** atomic temp-file writes, read-only files left untouched, duplicate/case-alias paths shrunk once, and symlinks preserved while updating their target.
+- **Exit codes:** `0` when every image was shrunk or skipped for a stated reason; `1` when an image failed, changed since lint, or hit a known engine bug; `2` on argument errors.
+
+### Undo a shrink
+
+Before overwriting an image in place, the command asks git whether `HEAD` and the index hold its exact bytes (no uncommitted edits, no staging differences, no `assume-unchanged`/`skip-worktree`, and no byte-rewriting `.gitattributes` rules).
+
+- If git can restore it, `git restore <path>` undoes the shrink.
+- Otherwise (untracked, ignored, modified, staged, outside git, or git unavailable/slow), the original is durably copied to `node_modules/.cache/slimdeer/originals/<sha256-prefix>/<filename>` first, and stdout prints the exact `cp` (or PowerShell `Copy-Item`) command to restore it.
+- If the copy cannot be written, the original image is left untouched and the command exits `1`.
+- Kept copies live under `node_modules/.cache/slimdeer/` (ignored via its own `.gitignore`, skipped by `--check`, `--review`, and shrink) and are removed if `node_modules` is deleted (`npm ci`).
+
+## Setup helper (`--init`)
+
+```bash
+npx oxlint-plugin-slimdeer --init
+```
+
+Detects whether the project uses Vite+, ESLint, or oxlint and prints tailored install and config instructions without modifying any project files.

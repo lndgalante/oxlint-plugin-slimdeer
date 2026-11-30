@@ -33,7 +33,7 @@ npx oxlint-plugin-slimdeer --check --json                             # this fol
 npx oxlint-plugin-slimdeer --check --json public/hero.png src/assets  # only these files and folders
 ```
 
-- It changes no image and reads no lint configuration. If the project configures `slimdeer/compressible-image`, pass its `exclude` entries as `--exclude <pattern>` (repeatable), its `target` as `--target`, its `minSavedBytes` and `minSavedPercent` as `--min-saved-bytes` and `--min-saved-percent`, and `settings.slimdeer.cacheDir` as `--cache-dir`. Never shrink what the rule excludes.
+- It changes no image and reads no lint configuration by default. If the project has `.oxlintrc.json`, pass `--config .oxlintrc.json` to reuse its `exclude`, `target`, thresholds, and `cacheDir` automatically (otherwise pass them as `--exclude`, `--target`, `--min-saved-bytes`, `--min-saved-percent`, and `--cache-dir`). Use `--staged` or `--since <ref>` to scope to git-changed images, and `--jobs N` (or `SLIMDEER_JOBS`) on shared or memory-constrained hosts. Never shrink what the rule excludes.
 - stdout is one JSON line; progress goes to stderr.
 - The first run measures each image, up to 8 at a time (in slimdeer's benchmark, a median image took 3.3 s of one core, a 12 MP camera photo 31 s); results are then cached by content in `node_modules/.cache/slimdeer`. Allow minutes on a big repository, and don't start a second run meanwhile: it waits for the first.
 - A project without `node_modules` gets one for the cache, whose `.gitignore` keeps it out of `git status`. If git shows `?? node_modules/` anyway, suggest ignoring it; never commit it.
@@ -69,7 +69,7 @@ The JSON:
 ## 3. Shrink the approved images
 
 1. Rerun step 2's `git status` on the approved paths, and leave out any it prints a line for, unless the user said to shrink them without a commit.
-2. Shrink exactly those paths, at the target they reviewed (the page's command carries it); each result is byte for byte its preview:
+2. Shrink exactly those paths, at the target they reviewed (the page's command carries it); each result reuses the verified preview bytes from `--review` immediately when present:
    ```bash
    npx oxlint-plugin-slimdeer public/hero.png src/assets/diagram.png   # add --target 90 if reviewed at 90
    ```
