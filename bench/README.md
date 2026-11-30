@@ -30,23 +30,23 @@ Each row is one command run in the app:
 | ESLint's language server | an editor's first lint with no cache: it must return at once, then the warnings arrive as the background measuring fills the cache |
 | `--flagged` | shrinking everything the last lint flagged, on a copy of the app |
 
-Peak memory is the whole process's, read from `/usr/bin/time` on macOS and Linux. It includes the plugin's worker threads. The current worker budget estimates a quarter of the machine's memory, up to 4 GB; one image can exceed that estimate. These historical results used version 0.3.0, whose budget had a 1 GB minimum.
+Peak memory is the whole process's, read from `/usr/bin/time` on macOS and Linux. It includes the plugin's worker threads. The worker budget estimates a quarter of the machine's memory, up to 4 GB; one image can exceed that estimate.
 
 ## Results
 
-`medium`, oxlint-plugin-pngdeer 0.3.0, on an Apple M3 Max (16 cores, 52 GB), macOS 26, Node 26, oxlint 1.90.0 and ESLint 10.14.0:
+`medium`, oxlint-plugin-slimdeer 0.6.5 (with slimdeer 0.3.1 + AVIF WASM, the quality-70 floor, and early worker termination), on an Apple M3 Max (16 cores, 52 GB), macOS 26 (Darwin 25.6.0), Node 26.13.0, oxlint 1.90.0 and ESLint 10.14.0:
 
 | What | Time | Peak memory | |
 |---|---:|---:|---|
-| oxlint, without the plugin | 68 ms | 86 MB |  |
-| oxlint + the plugin, first run | 14.6 s | 3.0 GB | measured 35 images, 78 warnings |
-| oxlint + the plugin, later runs (median of 3) | 178 ms | 116 MB | 78 warnings |
-| oxlint + the plugin, after one image changed | 960 ms | 169 MB | measured 1 image, 78 warnings |
-| ESLint + the plugin, later run (.jsx files) | 264 ms | 195 MB | 66 warnings |
-| ESLint's language server, first lint, nothing cached | 171 ms | 3.1 GB | 0 warnings at once, all 66 after 15.3 s (measured in the background) |
-| npx oxlint-plugin-pngdeer --flagged | 11.5 s | 3.0 GB | shrank 30 images |
+| oxlint, without the plugin | 86 ms | 87 MB |  |
+| oxlint + the plugin, first run | 17.0 s | 2.7 GB | measured 35 images, 78 warnings |
+| oxlint + the plugin, later runs (median of 3) | 202 ms | 118 MB | 78 warnings |
+| oxlint + the plugin, after one image changed | 1.0 s | 178 MB | measured 1 image, 78 warnings |
+| ESLint + the plugin, later run (.jsx files) | 334 ms | 175 MB | 66 warnings |
+| ESLint's language server, first lint, nothing cached | 164 ms | 2.8 GB | 0 warnings at once, all 66 after 18.8 s (measured in the background) |
+| npx oxlint-plugin-slimdeer --flagged | 16.8 s | 2.6 GB | shrank 30 images |
 
-`large` on the same machine has 1,000 components and the same images, plus the two camera originals. Its first run takes 79.8 s at 3.9 GB: the camera originals add about 65 s on their own. Later runs take 256 ms, against 87 ms for oxlint alone, and an editor's first lint returns in 465 ms.
+Historical `large` measurement (1,000 components and the same images, plus two 16–24 MP camera originals, recorded on 0.3.0 on the same machine): first run 79.8 s at 3.9 GB (the camera originals add about 65 s on their own), later runs 256 ms against 87 ms without the plugin, and an editor's first lint 465 ms.
 
 ## Comparing scan scopes
 
