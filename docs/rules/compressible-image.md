@@ -135,7 +135,11 @@ When every image goes through an optimizer that re-encodes it for visitors anywa
 
 ## Check images without changing them
 
-See [CLI Reference: `--check`](../cli.md#check-images-without-changing-them) (including `--config`, `--staged`, `--since`, `--stdin`, `--jobs`, exit codes, and the [JSON contract](../cli.md#json)).
+See [CLI Reference: `--check`](../cli.md#check-images-without-changing-them) (including `--config`, `--staged`, `--since`, `--stdin`, `--jobs`, and exit codes).
+
+### JSON
+
+See [CLI Reference: JSON](../cli.md#json) for the `"schema": 1` contract and every `--check --json` field.
 
 ## Review images before and after
 
@@ -143,11 +147,19 @@ See [CLI Reference: `--review`](../cli.md#review-images-before-and-after).
 
 ## How to fix it
 
-See [CLI Reference: Shrinking and undoing](../cli.md#how-to-fix-it) and [Undo a shrink](../cli.md#undo-a-shrink).
+See [CLI Reference: Shrinking](../cli.md#how-to-fix-it).
+
+### Undo a shrink
+
+See [CLI Reference: Undo a shrink](../cli.md#undo-a-shrink) for `git restore` and kept originals in `node_modules/.cache/slimdeer/originals`.
 
 ## Write images as WebP or AVIF
 
 See [WebP and AVIF Copies](../webp-avif.md) (including [Its JSON](../webp-avif.md#its-json)).
+
+### Images left out
+
+See [WebP and AVIF Copies: Images left out](../webp-avif.md#images-left-out) for every reason a source gets no copy.
 
 ## GitHub Actions job summaries
 
