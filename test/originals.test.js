@@ -570,7 +570,9 @@ test("git is asked about the file on disk: its letter case, its own repository, 
     // the copy and the line name it as the disk does
     const shrunk = slimdeer(dir, "Logo.png");
     assert.equal(shrunk.status, 0, shrunk.stderr);
-    assert.equal(keptLines(shrunk.stdout)["logo.png"].command, restoreCommand(keptAt(board(2), "logo.png"), "logo.png").text);
+    const lines = keptLines(shrunk.stdout);
+    assert.ok(lines["logo.png"], shrunk.stdout);
+    assert.equal(lines["logo.png"].command, restoreCommand(keptAt(board(2), "logo.png"), "logo.png").text);
     assert.deepEqual(readdirSync(join(cacheDir(dir), "originals", hash16(board(2)))), ["logo.png"]);
   }
   // a repository inside this one's folder, and one added as a submodule (its .git is a file)
