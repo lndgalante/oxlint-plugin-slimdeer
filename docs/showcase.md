@@ -1,6 +1,6 @@
 # Showcase
 
-These projects ran the rule or its command on their own images. Using them in a real project? We'd like to feature more cases in the README: what they caught, how much smaller the images became, and whether the result looked good enough to ship. [Share yours in an issue](https://github.com/lndgalante/oxlint-plugin-slimdeer/issues/new?template=showcase.yml); [the prompt below](#a-prompt-to-share) helps a coding assistant draft one.
+These projects ran the rule or its command on their own images. Using them in a real project? We'd like to feature more cases in the README: what they caught, how much smaller the images became, and whether the result looked good enough to ship. [Share yours in Show and tell](https://github.com/lndgalante/oxlint-plugin-slimdeer/discussions/new?category=show-and-tell); [the prompt below](#a-prompt-to-share) helps a coding assistant draft one.
 
 ## Kalia
 
@@ -72,7 +72,7 @@ Compare the originals and compressed files at full size in [docs/images/showcase
 
 ## A prompt to share
 
-Send this to a maintainer, or paste it into your coding assistant from your project's folder. Review the report and previews before sharing them in an issue.
+Send this to a maintainer, or paste it into your coding assistant from your project's folder. Review the report and previews before sharing them in Show and tell.
 
 ```text
 Help me prepare a showcase case for oxlint-plugin-slimdeer in this project.

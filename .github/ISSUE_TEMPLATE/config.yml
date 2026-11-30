@@ -1,5 +1,14 @@
 blank_issues_enabled: true
 contact_links:
+  - name: A question
+    url: https://github.com/lndgalante/oxlint-plugin-slimdeer/discussions/new?category=q-a
+    about: Setup, configuration, CI, or why an image got no warning.
+  - name: An idea
+    url: https://github.com/lndgalante/oxlint-plugin-slimdeer/discussions/new?category=ideas
+    about: An option, format or check you'd like the rule or the command to have.
+  - name: A showcase
+    url: https://github.com/lndgalante/oxlint-plugin-slimdeer/discussions/new?category=show-and-tell
+    about: What the rule or the command caught in your project, and how much smaller the images became.
   - name: A bug in the slimdeer engine
     url: https://github.com/heydeer/slimdeer/issues
     about: An error that says "a bug in HeyDeer's slimdeer engine" goes there. Open a bug here too if the rule or the command handled it badly.
