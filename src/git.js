@@ -15,9 +15,11 @@
 // skip-worktree, one its stat cache gets wrong, or one a filter or an end-of-line rule rewrites.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { lstatSync, readFileSync, realpathSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { EXTENSIONS } from "./images.js";
 import { physical } from "./scan.js";
+import { pathFrom } from "./text.js";
 
 // A git that hangs (a network drive, a filter waiting on a server) mustn't hold the command: past
 // this, its images are copied. The tests shorten it with SLIMDEER_GIT_MS.
@@ -214,12 +216,61 @@ function ask(folder, images) {
   return answers;
 }
 
+/**
+ * PNG and JPEG files changed in git, relative to `cwd`: with `staged`, those staged in the index
+ * (`git diff --cached`); with `since` (a git ref or range), those added or modified since `since`
+ * (relative to the merge-base with HEAD for a single ref, else the range as typed). Returns
+ * `{ files }` (existing image files, deduplicated), or `{ error }`.
+ */
+export function changedImages(cwd, { staged = false, since } = {}) {
+  cwd = resolve(cwd);
+  // Keep hook env vars (like GIT_INDEX_FILE during `git commit -a`) so --staged sees the active index.
+  const run = (dir, args, statuses = [0]) => git(dir, args, undefined, statuses, true);
+  const top = run(cwd, ["rev-parse", "--show-toplevel"]);
+  if (top.error) return { error: top.error };
+  const root = physical(resolve(top.stdout.replace(/\r?\n$/, "")));
+  let diff;
+  if (staged) {
+    diff = run(root, ["diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR", "--"]);
+  } else {
+    if (!since || since.startsWith("-")) return { error: `invalid git revision ${since ?? ""}`.trim() };
+    if (since.includes("..")) {
+      diff = run(root, ["diff", "--name-only", "-z", "--diff-filter=ACMR", since, "--"]);
+      if (diff.error) return { error: `unknown git revision ${since}` };
+    } else {
+      const verified = run(root, ["rev-parse", "--verify", "--end-of-options", `${since}^{commit}`]);
+      if (verified.error) return { error: `unknown git revision ${since}` };
+      const base = run(root, ["merge-base", "--", since, "HEAD"], [0, 1]);
+      const from = !base.error && base.stdout.trim() ? base.stdout.trim() : verified.stdout.trim();
+      diff = run(root, ["diff", "--name-only", "-z", "--diff-filter=ACMR", from, "--"]);
+    }
+  }
+  if (diff.error) return { error: diff.error };
+  const seen = new Set();
+  const files = [];
+  const here = physical(cwd);
+  for (const name of diff.stdout.split("\0")) {
+    if (!name || !EXTENSIONS.includes(extname(name).toLowerCase())) continue;
+    const full = join(root, name);
+    try {
+      if (!statSync(full).isFile()) continue;
+    } catch {
+      continue;
+    }
+    const disk = physical(full);
+    if (seen.has(disk)) continue;
+    seen.add(disk);
+    files.push(pathFrom(here, disk));
+  }
+  return { files };
+}
+
 /** git run in `cwd` with `input` on stdin: { stdout }, or { error } as the reason its files can't be restored. */
-function git(cwd, args, input, statuses = [0]) {
+function git(cwd, args, input, statuses = [0], keepEnv = false) {
   if (missing) return { error: "git couldn't be run" };
   // C: git's messages in English, which the "not a git repository" check reads
   const env = { ...process.env, LC_ALL: "C" };
-  for (const name of ELSEWHERE) delete env[name];
+  if (!keepEnv) for (const name of ELSEWHERE) delete env[name];
   const run = spawnSync("git", ["-C", cwd, ...args], { input, env, encoding: "utf8", timeout: TIMEOUT, maxBuffer: 256e6, windowsHide: true });
   if (run.error?.code === "ETIMEDOUT") return { error: "git took too long to answer" };
   if (run.error) {

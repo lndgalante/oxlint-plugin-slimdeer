@@ -180,9 +180,11 @@ async function measure(requests, progress, onStart) {
 
   const total = todo.length;
   let finished = 0;
+  const workers = requests.find((request) => request.workers !== undefined)?.workers;
   await pool(todo, {
     // the editor's batches leave it a core (sync.js)
     spare: Math.max(0, ...requests.map(({ spare = 0 }) => spare)),
+    workers,
     // the same bytes may have been measured, or marked as the command's output, since the batch started
     skip: (job) => {
       const { dir, failures = dir } = job.request;
@@ -246,7 +248,9 @@ async function convertAll(requests, progress, onStart) {
 
   const total = todo.length;
   let finished = 0;
+  const workers = requests.find((request) => request.workers !== undefined)?.workers;
   await pool(todo, {
+    workers,
     // one folder spelled two ways queues an image twice: the second finds the first's entry
     skip: (job) => {
       if (!read(job.request.failures, job.k)) return false;
@@ -290,16 +294,18 @@ function carried(bytes, k, dir, failures) {
  * Runs `jobs` ({ peak, size, message }) on a pool of engines (worker.js), within the memory budget,
  * the largest file first after the smallest one. `done(job, reply)` gets each reply as it comes; a job
  * `skip(job)` turns down when its turn comes isn't sent. `spare` cores are left to the caller, which
- * has other work. Rejects, with every engine stopped, if one fails or dies.
+ * has other work; `workers` (or `SLIMDEER_JOBS`) caps concurrency explicitly. Rejects, with every
+ * engine stopped, if one fails or dies.
  */
-export async function pool(jobs, { done, skip = () => false, spare = 0 }) {
+export async function pool(jobs, { done, skip = () => false, spare = 0, workers } = {}) {
   // A file's size predicts its time best: the largest first, so the slowest image doesn't start
   // last, but the smallest before them, so the first result lands within a second. Without a size,
   // by expected memory.
   const todo = [...jobs].sort((a, b) => (b.size ?? b.peak) - (a.size ?? a.peak));
   if (todo.length > 1) todo.unshift(todo.pop());
   const limit = budget();
-  const lanes = Array.from({ length: Math.min(todo.length, MAX_WORKERS, Math.max(1, availableParallelism() - spare)) }, () => ({ worker: null, held: 0, busy: false }));
+  const maxLanes = workerLimit(workers, spare);
+  const lanes = Array.from({ length: Math.min(todo.length, maxLanes) }, () => ({ worker: null, held: 0, busy: false }));
   const waiting = [];
   const wake = () => waiting.splice(0).forEach((resolve) => resolve());
   let failure = null;
@@ -481,6 +487,14 @@ export function peakOf(bytes, format) {
   // JPEG (~108–114 B/px); above 8 MP slimdeer keeps a lean reference (~85 B/px), on ~50 MB base
   const perPixel = pixels < 8e6 ? (!format && type === "png" ? 180 : 125) : 85;
   return 50e6 + pixels * perPixel;
+}
+
+/** How many worker lanes the pool may start: explicit `workers`, `SLIMDEER_JOBS`, or cores less `spare` (capped at MAX_WORKERS). */
+export function workerLimit(workers, spare = 0, env = process.env) {
+  if (Number.isSafeInteger(workers) && workers >= 1) return workers;
+  const fromEnv = env.SLIMDEER_JOBS;
+  if (typeof fromEnv === "string" && /^[1-9]\d*$/.test(fromEnv.trim())) return Number(fromEnv.trim());
+  return Math.min(MAX_WORKERS, Math.max(1, availableParallelism() - spare));
 }
 
 // A quarter of the memory there is (a container's limit if any), capped at 4 GB.

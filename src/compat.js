@@ -9,6 +9,7 @@ import { physical } from "./scan.js";
 import { pathFrom, printable } from "./text.js";
 
 const OLD = "pngdeer";
+export const OLD_SETTINGS = OLD;
 export const OLD_RULE = `${OLD}/compressible-image`;
 // the package's old name: a project that still depends on it has the rule (setup.js)
 export const OLD_PACKAGE = `oxlint-plugin-${OLD}`;

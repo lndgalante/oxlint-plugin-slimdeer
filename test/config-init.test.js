@@ -1,0 +1,155 @@
+// --config (loading target, thresholds, exclude and cacheDir from an oxlint config), --init
+// (printing tailored setup instructions without modifying files), and --jobs / SLIMDEER_JOBS.
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { workerLimit } from "../src/batch.js";
+import { key } from "../src/cache.js";
+import { loadConfig } from "../src/config.js";
+import { initGuide } from "../src/setup.js";
+import { board, project, slimdeer } from "./helpers.js";
+
+test("loadConfig parses JSONC, relative extends, renamed jsPlugins and settings.slimdeer.cacheDir", () => {
+  const dir = project({
+    images: [],
+    files: {
+      "base.jsonc": `{
+        // base rule options
+        "rules": {
+          "slimdeer/compressible-image": ["warn", {
+            "target": 85,
+            "minSavedBytes": 2048,
+            "exclude": ["public/originals/**"],
+          }],
+        },
+        "settings": { "slimdeer": { "cacheDir": ".slimdeer" } },
+      }`,
+      ".oxlintrc.json": `{
+        "extends": ["./base"],
+        "rules": {
+          "slimdeer/compressible-image": ["error", {
+            "minSavedPercent": 15,
+            "exclude": ["fixtures/**"],
+          }],
+        },
+      }`,
+    },
+  });
+  const base = loadConfig(join(dir, "base.jsonc"));
+  assert.deepEqual(base, {
+    target: 85,
+    minSavedBytes: 2048,
+    exclude: ["public/originals/**"],
+    cacheDir: ".slimdeer",
+  });
+  // Child config overrides rule entry and inherits settings.slimdeer.cacheDir.
+  const child = loadConfig(join(dir, ".oxlintrc.json"));
+  assert.deepEqual(child, {
+    minSavedPercent: 15,
+    exclude: ["fixtures/**"],
+    cacheDir: ".slimdeer",
+  });
+
+  // Renamed plugin in jsPlugins is respected.
+  const renamed = join(dir, "renamed.json");
+  writeFileSync(renamed, JSON.stringify({
+    jsPlugins: [{ name: "img", specifier: "oxlint-plugin-slimdeer" }],
+    rules: { "img/compressible-image": ["warn", { target: 90, exclude: ["skip/**"] }] },
+    settings: { img: { cacheDir: ".img-cache" } },
+  }));
+  assert.deepEqual(loadConfig(renamed), { target: 90, exclude: ["skip/**"], cacheDir: ".img-cache" });
+
+  // Invalid config files throw clear errors.
+  assert.throws(() => loadConfig(join(dir, "missing.json")), /can't read config/);
+  writeFileSync(join(dir, "bad.json"), "{ invalid");
+  assert.throws(() => loadConfig(join(dir, "bad.json")), /invalid JSON/);
+  writeFileSync(join(dir, "bad-target.json"), JSON.stringify({ rules: { "slimdeer/compressible-image": ["warn", { target: 150 }] } }));
+  assert.throws(() => loadConfig(join(dir, "bad-target.json")), /target must be "auto" or a number from 0 to 100/);
+});
+
+test("--check --config applies oxlint options and lets explicit CLI flags override them", () => {
+  const dir = project({
+    images: [],
+    files: {
+      "public/keep.png": board(1),
+      "public/skip.png": board(2),
+      ".oxlintrc.json": JSON.stringify({
+        rules: {
+          "slimdeer/compressible-image": ["warn", {
+            target: 85,
+            minSavedBytes: 1000,
+            exclude: ["public/skip.png"],
+          }],
+        },
+        settings: { slimdeer: { cacheDir: ".slimdeer" } },
+      }),
+    },
+  });
+
+  const checked = slimdeer(dir, "--check", "--json", "--config", ".oxlintrc.json");
+  assert.equal(checked.status, 1, checked.stderr);
+  const report = JSON.parse(checked.stdout);
+  assert.equal(report.options.target, 85);
+  assert.equal(report.options.minSavedBytes, 1000);
+  assert.deepEqual(report.options.exclude, ["public/skip.png"]);
+  assert.equal(report.options.cacheDir, ".slimdeer");
+  assert.deepEqual(report.images.map(({ file }) => file), ["public/keep.png"]);
+  assert.equal(existsSync(join(dir, ".slimdeer", `${key(readFileSync(join(dir, "public/keep.png")), 85)}.json`)), true);
+
+  // Explicit CLI flags override config target/thresholds and extend exclude.
+  const overridden = slimdeer(dir, "--check", "--json", "--config", ".oxlintrc.json", "--target", "auto", "--exclude", "public/keep.png");
+  assert.equal(overridden.status, 0, overridden.stderr);
+  const report2 = JSON.parse(overridden.stdout);
+  assert.equal(report2.options.target, "auto");
+  assert.deepEqual(report2.options.exclude, ["public/skip.png", "public/keep.png"]);
+  assert.equal(report2.images.length, 0);
+
+  // Invalid combinations rejected with exit 2.
+  assert.equal(slimdeer(dir, "public/keep.png", "--config", ".oxlintrc.json").status, 2);
+  assert.equal(slimdeer(dir, "--review", "--flagged", "--config", ".oxlintrc.json").status, 2);
+  assert.equal(slimdeer(dir, "--check", "--config", "does-not-exist.json").status, 2);
+});
+
+test("--init prints tailored setup instructions for oxlint, ESLint and Vite+ without modifying files", () => {
+  const oxlintDir = project({ images: [], files: { "package.json": "{}" } });
+  const oxlintOut = slimdeer(oxlintDir, "--init");
+  assert.equal(oxlintOut.status, 0, oxlintOut.stderr);
+  assert.match(oxlintOut.stdout, /oxlint-plugin-slimdeer setup \(oxlint\)/);
+  assert.match(oxlintOut.stdout, /jsPlugins/);
+  assert.match(oxlintOut.stdout, /npx oxlint/);
+
+  const eslintDir = project({ images: [], files: { "package.json": JSON.stringify({ devDependencies: { eslint: "^10.0.0" } }) } });
+  assert.match(initGuide(eslintDir, {}), /oxlint-plugin-slimdeer setup \(ESLint\)/);
+  assert.match(initGuide(eslintDir, {}), /slimdeer\.configs\.recommended/);
+  assert.match(initGuide(eslintDir, {}), /npx eslint \./);
+
+  const viteDir = project({ images: [], files: { "package.json": JSON.stringify({ devDependencies: { "vite-plus": "^1.7.0" } }) } });
+  mkdirSync(join(viteDir, "src"), { recursive: true });
+  writeFileSync(join(viteDir, "vite.config.ts"), "export default {};\n");
+  const viteText = initGuide(viteDir, {});
+  assert.match(viteText, /oxlint-plugin-slimdeer setup \(Vite\+\)/);
+  assert.match(viteText, /vp install -D oxlint-plugin-slimdeer/);
+  assert.match(viteText, /vite\.config\.ts/);
+  assert.match(viteText, /vp lint/);
+
+  // Combining --init with other flags fails with exit 2.
+  assert.equal(slimdeer(oxlintDir, "--init", "--check").status, 2);
+  assert.equal(slimdeer(oxlintDir, "init").status, 2);
+  assert.match(slimdeer(oxlintDir, "init").stderr, /did you mean --init\?/);
+});
+
+test("workerLimit and --jobs respect explicit worker counts and SLIMDEER_JOBS", () => {
+  assert.equal(workerLimit(2, 0, {}), 2);
+  assert.equal(workerLimit(undefined, 0, { SLIMDEER_JOBS: "3" }), 3);
+  assert.equal(workerLimit(1, 0, { SLIMDEER_JOBS: "4" }), 1);
+  // Invalid env values fall back to the default cap.
+  assert.ok(workerLimit(undefined, 0, { SLIMDEER_JOBS: "0" }) >= 1);
+  assert.ok(workerLimit(undefined, 0, { SLIMDEER_JOBS: "abc" }) >= 1);
+
+  const dir = project({ images: [], files: { "a.png": board(1), "b.png": board(2) } });
+  assert.equal(slimdeer(dir, "--check", "--jobs", "1").status, 1);
+  assert.equal(slimdeer(dir, "--check", "--jobs", "0").status, 2);
+  assert.equal(slimdeer(dir, "--check", "--jobs", "abc").status, 2);
+  assert.equal(slimdeer(dir, "--jobs=2", "a.png", "b.png").status, 0);
+});

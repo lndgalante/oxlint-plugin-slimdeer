@@ -60,7 +60,7 @@ export function firstCopy(seen, output, image, entry = image) {
  * per image, then what still names the originals. Resolves the exit code: with `output`, 0 only when
  * it wrote that file; else 0 when each image was written or left out for a reason it named.
  */
-export async function writeCopies(images, { format, target, output }) {
+export async function writeCopies(images, { format, target, output, jobs: maxWorkers }) {
   const { name } = FORMATS[format];
   const mode = output === undefined ? "sibling" : "named";
   const several = images.length > 1;
@@ -103,7 +103,7 @@ export async function writeCopies(images, { format, target, output }) {
       jobs.push({ image, out, size: bytes.length, peak: peakOf(bytes, format), message: { file: image, target, format, out, mode } });
     }
     try {
-      await pool(jobs, { done: (job, result) => report(job.image, job.out, result) });
+      await pool(jobs, { workers: maxWorkers, done: (job, result) => report(job.image, job.out, result) });
     } catch (error) {
       // an engine died: the copies written before are there all the same, and still need the code changed
       console.error(printable(`oxlint-plugin-slimdeer: ${plain(error)}`));

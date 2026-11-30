@@ -146,8 +146,8 @@ export function cautionsOf(result, settings, show) {
 }
 
 /** A check's options, with the defaults filled in and the folder it runs in as a full path. */
-function settingsOf({ cwd, target, format, minSavedBytes = 4096, minSavedPercent = 10, exclude = [], cacheDir } = {}) {
-  return { cwd: resolve(cwd ?? process.cwd()), target, format, minSavedBytes, minSavedPercent, exclude, cacheDir };
+function settingsOf({ cwd, target, format, minSavedBytes = 4096, minSavedPercent = 10, exclude = [], cacheDir, jobs, source } = {}) {
+  return { cwd: resolve(cwd ?? process.cwd()), target, format, minSavedBytes, minSavedPercent, exclude, cacheDir, jobs, source };
 }
 
 /**
@@ -291,7 +291,7 @@ function tell(inputs, result, settings, rerun = checkCommand, platform = process
   } else if (errors.length) says.lines.push("slimdeer: check incomplete. Images unchanged.");
   else if (counts.checked === 0) {
     // after the Gatsby line, "no images" would contradict it; and --exclude may be why there are none
-    says.lines.push(`slimdeer: found no ${builds.length ? "other " : ""}PNG or JPEG images to check in ${where(inputs, cwd)}${exclude.length ? ", apart from what --exclude leaves out" : ""}.`);
+    says.lines.push(`slimdeer: found no ${builds.length ? "other " : ""}PNG or JPEG images to check in ${where(inputs, cwd, settings.source)}${exclude.length ? ", apart from what --exclude leaves out" : ""}.`);
   } else if (format) {
     const { name } = FORMATS[format];
     // "would be smaller" or not is known only of copies measured that reach their target: the lines
@@ -405,7 +405,8 @@ function totals(rows) {
 }
 
 /** The paths a check started from, for a message: as typed, but the folder it runs in by its full path, which tells a wrong folder at once. */
-function where(inputs, cwd) {
+function where(inputs, cwd, source) {
+  if (inputs.length === 0) return source ?? cwd;
   const paths = inputs.map((input) => (resolve(cwd, input) === cwd ? cwd : input));
   if (paths.length === 1) return paths[0];
   const shown = paths.slice(0, 3);

@@ -34,7 +34,7 @@ const SETTLE = 2000;
  * written or there's nothing to review, 2 when an image couldn't be measured or previewed (the page
  * still shows the rest); an image a known bug of the engine keeps from being measured is neither.
  */
-export async function review(inputs, { cwd = process.cwd(), target, minSavedBytes, minSavedPercent, exclude, cacheDir: customCacheDir, open = false, flagged, format } = {}) {
+export async function review(inputs, { cwd = process.cwd(), target, minSavedBytes, minSavedPercent, exclude, cacheDir: customCacheDir, open = false, flagged, format, jobs, source } = {}) {
   cwd = resolve(cwd);
   // what an error that may clear on its own says to run again: this review, not --check
   const again = `--review${flagged ? " --flagged" : ""}${format ? ` --format ${format}` : ""}`;
@@ -52,7 +52,7 @@ export async function review(inputs, { cwd = process.cwd(), target, minSavedByte
       previewDir = undefined;
     }
   }
-  const options = { cwd, target, minSavedBytes, minSavedPercent, exclude, cacheDir: customCacheDir, again, ...(previewDir && { previewDir }), ...(format && { format }) };
+  const options = { cwd, target, minSavedBytes, minSavedPercent, exclude, cacheDir: customCacheDir, again, ...(previewDir && { previewDir }), ...(format && { format }), ...(jobs !== undefined && { jobs }), ...(source !== undefined && { source }) };
   // an image changed since the lint isn't the one it flagged (summary.js): neither measured nor shown
   const changed = (flagged ?? []).filter((image) => image.changed).map(({ file }) => ({ file, path: pathFrom(cwd, file), message: "changed since the last lint here; lint again to check it" }));
   const lists = flagged ? await measureFlagged(flagged.filter((image) => !image.changed), options) : [{ inputs, settings: options, result: await measureAll(inputs, options) }];
@@ -98,7 +98,7 @@ export async function review(inputs, { cwd = process.cwd(), target, minSavedByte
   const cards = await previews(result.rows, folder, cwd, again, format, (file, path, message) => {
     errors.push({ file, path, message });
     console.error(printable(`${path}: ${message}`));
-  });
+  }, jobs);
   if (cards.length === 0) {
     console.log("slimdeer: review incomplete: no preview could be written. Images unchanged.");
     return 2;
@@ -247,7 +247,7 @@ function prepare(folder, cwd, again) {
  * rows, its URLs from the folder and its pixel size; reports the images it couldn't preview to
  * `error(file, path, message)`, naming `again` where running it again may help.
  */
-async function previews(rows, folder, cwd, again, format, error) {
+async function previews(rows, folder, cwd, again, format, error, maxWorkers) {
   if (!format) prepare(folder, cwd, again);
   const cards = new Map(); // preview name -> its card
   const jobs = new Map(); // preview name -> what writes it, for its card
@@ -309,6 +309,7 @@ async function previews(rows, folder, cwd, again, format, error) {
   };
   try {
     await pool(todo, {
+      workers: maxWorkers,
       done: (job, reply) => {
         answered.add(job);
         counter(answered.size);

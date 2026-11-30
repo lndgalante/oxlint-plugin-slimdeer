@@ -1,7 +1,7 @@
 // The way from the command to the lint rule: the README's quick start for the project the command
 // runs in, and the line that offers it to a person at a terminal after a run that found or shrank
 // images.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { OLD_PACKAGE } from "./compat.js";
 import { projectRoot } from "./scan.js";
@@ -58,6 +58,85 @@ export function offerRule(options) {
   if (line) console.error(line);
 }
 
+/**
+ * Tailored setup instructions for the project in `cwd` (`--init`): detects Vite+, ESLint or oxlint
+ * and prints the install and config snippet without modifying any project files.
+ */
+export function initGuide(cwd = process.cwd(), env = process.env) {
+  const dir = resolve(cwd);
+  const root = projectRoot(dir, dir);
+  const names = dependencies(dir) ?? new Set();
+  const tool = detectTool(names, env);
+  const installed = PACKAGES.some((name) => names.has(name));
+  const lines = [];
+
+  if (tool === "vite") {
+    const config = ["vite.config.ts", "vite.config.mts", "vite.config.js", "vite.config.mjs"].find((file) => existsSync(join(root, file))) ?? "vite.config.ts";
+    lines.push("oxlint-plugin-slimdeer setup (Vite+)");
+    if (!installed) lines.push("", "1. Install:", "   vp install -D oxlint-plugin-slimdeer");
+    lines.push(
+      "",
+      `${installed ? "1" : "2"}. Add to the lint block of ${config}:`,
+      "   lint: {",
+      '     jsPlugins: ["oxlint-plugin-slimdeer"],',
+      '     rules: { "slimdeer/compressible-image": "warn" },',
+      "   },",
+      "",
+      `${installed ? "2" : "3"}. Lint:`,
+      "   vp lint",
+    );
+    return lines.join("\n");
+  }
+
+  if (tool === "eslint") {
+    const config = ["eslint.config.js", "eslint.config.mjs", "eslint.config.ts", "eslint.config.cjs"].find((file) => existsSync(join(root, file))) ?? "eslint.config.js";
+    const hasConfig = existsSync(join(root, config));
+    lines.push("oxlint-plugin-slimdeer setup (ESLint)");
+    if (!installed) lines.push("", "1. Install:", "   npm install --save-dev oxlint-plugin-slimdeer");
+    lines.push(
+      "",
+      `${installed ? "1" : "2"}. ${hasConfig ? `Add to ${config}` : `Create ${config}`}:`,
+      '   import slimdeer from "oxlint-plugin-slimdeer";',
+      "",
+      "   export default [",
+      "     // ...your config, which parses your JSX or TypeScript",
+      "     slimdeer.configs.recommended,",
+      "   ];",
+      "",
+      `${installed ? "2" : "3"}. Lint (without --cache):`,
+      "   npx eslint .",
+    );
+    return lines.join("\n");
+  }
+
+  const hasOxlint = names.has("oxlint");
+  const config = [".oxlintrc.json", ".oxlintrc.jsonc"].find((file) => existsSync(join(root, file))) ?? ".oxlintrc.json";
+  const hasConfig = existsSync(join(root, config));
+  lines.push("oxlint-plugin-slimdeer setup (oxlint)");
+  if (!installed || !hasOxlint) {
+    lines.push("", "1. Install:");
+    if (!hasOxlint) lines.push("   npm install --save-dev --save-exact oxlint");
+    if (!installed) lines.push("   npm install --save-dev oxlint-plugin-slimdeer");
+  }
+  const step = !installed || !hasOxlint ? 2 : 1;
+  lines.push(
+    "",
+    `${step}. ${hasConfig ? `Merge into ${config} (add under jsPlugins and inside your existing rules)` : `Create ${config}`}:`,
+    "   {",
+    '     "jsPlugins": ["oxlint-plugin-slimdeer"],',
+    '     "rules": { "slimdeer/compressible-image": "warn" }',
+    "   }",
+    "",
+    `${step + 1}. Lint:`,
+    "   npx oxlint",
+  );
+  return lines.join("\n");
+}
+
+function detectTool(names, env) {
+  return underVitePlus(env) || names.has("vite-plus") ? "vite" : names.has("eslint") && !names.has("oxlint") ? "eslint" : "oxlint";
+}
+
 /** Whether an environment variable is on: CI=false is how some scripts turn a CI mode off. */
 function on(value) {
   return value !== undefined && value !== "" && value !== "false" && value !== "0";
@@ -71,7 +150,7 @@ function agent(env) {
 function link(names, env) {
   // run by Vite+, the commands printed start with vp exec, and a workspace package may name no
   // vite-plus of its own
-  const tool = underVitePlus(env) || names.has("vite-plus") ? "vite" : names.has("eslint") && !names.has("oxlint") ? "eslint" : "oxlint";
+  const tool = detectTool(names, env);
   // as GitHub makes a heading's anchor: "Quick start with Vite+" loses its +
   return `${README}#quick-start-with-${tool}`;
 }

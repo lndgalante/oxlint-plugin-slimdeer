@@ -94,7 +94,7 @@ function load(file, seen) {
     return null;
   }
   try {
-    return parse(text);
+    return parseJsonc(text);
   } catch (error) {
     if (!told.has(file)) {
       told.add(file);
@@ -117,8 +117,8 @@ function configFile(path, seen) {
   return null;
 }
 
-/** JSON with a BOM, comments and trailing commas, as tsconfig files are written. */
-function parse(text) {
+/** JSON with a BOM, comments and trailing commas, as tsconfig and oxlint files are written. */
+export function parseJsonc(text) {
   const bare = text.replace(/^\uFEFF/, "").replace(/"(?:\\.|[^"\\])*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (match) => (match.startsWith('"') ? match : ""));
   return JSON.parse(bare.replace(/"(?:\\.|[^"\\])*"|,(?=\s*[}\]])/g, (match) => match === "," ? "" : match));
 }

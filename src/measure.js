@@ -69,7 +69,7 @@ const NOT_MEASURED = "not measured: ";
  *   with the best score found.
  * slimdeer's own output without the mark (cache.js "output") is in none of them, as without `format`.
  */
-export async function measureAll(inputs, { cwd = process.cwd(), target, minSavedBytes = 4096, minSavedPercent = 10, exclude = [], cacheDir: customCacheDir, onError, again = "--check", format, previewDir, expected } = {}) {
+export async function measureAll(inputs, { cwd = process.cwd(), target, minSavedBytes = 4096, minSavedPercent = 10, exclude = [], cacheDir: customCacheDir, onError, again = "--check", format, previewDir, expected, jobs } = {}) {
   cwd = resolve(cwd);
   const errors = [];
   const failed = new Set();
@@ -135,7 +135,7 @@ export async function measureAll(inputs, { cwd = process.cwd(), target, minSaved
       error(file, cause);
     }
   }
-  await measure(groups, { target, format, minSavedBytes, minSavedPercent, previewDir: format ? undefined : previewDir }, counts, cached);
+  await measure(groups, { target, format, minSavedBytes, minSavedPercent, previewDir: format ? undefined : previewDir, jobs }, counts, cached);
 
   const rows = [];
   const declined = [];
@@ -224,7 +224,7 @@ export async function measureAll(inputs, { cwd = process.cwd(), target, minSaved
   // smallest saving first, so the biggest end up next to the totals, where a long output ends
   rows.sort((a, b) => a.original - a.compressed - (b.original - b.compressed));
   if (!format) return { rows, declined, missed, known, stored, errors, counts, builds };
-  const found = await measureCopies(copies, { format, target, minSavedBytes, minSavedPercent, previewDir, again }, error);
+  const found = await measureCopies(copies, { format, target, minSavedBytes, minSavedPercent, previewDir, again, jobs }, error);
   // an image counts as measured when this run measured its own result or its copy; a copy another
   // run measured while this one waited for the lock is read from the cache, so it counts as cached,
   // as an image's own result does then
@@ -242,11 +242,11 @@ export async function measureAll(inputs, { cwd = process.cwd(), target, minSaved
  * Notes on each group why it couldn't be measured, if so. With `format`, adds to `cached` the images
  * the batch counted as cached.
  */
-async function measure(groups, { target, format, minSavedBytes, minSavedPercent, previewDir }, counts, cached) {
+async function measure(groups, { target, format, minSavedBytes, minSavedPercent, previewDir, jobs }, counts, cached) {
   const requests = new Map(); // request -> its group: fillAll() names a request it left out
   for (const group of groups.values()) {
     const pending = group.images.filter((image) => !image.entry);
-    if (pending.length) requests.set({ dir: group.dir, failures: group.local, target, files: pending.map(({ file }) => file), minSavedBytes, minSavedPercent, ...(previewDir !== undefined && { previewDir }) }, group);
+    if (pending.length) requests.set({ dir: group.dir, failures: group.local, target, files: pending.map(({ file }) => file), minSavedBytes, minSavedPercent, ...(previewDir !== undefined && { previewDir }), ...(jobs !== undefined && { workers: jobs }) }, group);
   }
   if (requests.size === 0) return;
   // the batch says it once it holds the locks, counting copies of one image once and leaving out what
@@ -285,14 +285,14 @@ async function measure(groups, { target, format, minSavedBytes, minSavedPercent,
  * leftOut, and `measured`, the images whose copy this run measured. A committed cache folder never
  * gets these: the lint doesn't read them.
  */
-async function measureCopies(copies, { format, target, minSavedBytes, minSavedPercent, previewDir, again }, error) {
+async function measureCopies(copies, { format, target, minSavedBytes, minSavedPercent, previewDir, again, jobs }, error) {
   const { name, extension } = FORMATS[format];
   const preview = ({ k }) => (previewDir === undefined ? undefined : join(previewDir, `${k}${extension}`));
   const requests = new Map(); // local cache folder -> its request, which notes why it failed, if it does
   for (const copy of copies) {
     copy.entry = read(copy.local, copy.k);
     if (copy.entry) continue;
-    const request = requests.get(copy.local) ?? { failures: copy.local, format, jobs: [] };
+    const request = requests.get(copy.local) ?? { failures: copy.local, format, jobs: [], ...(jobs !== undefined && { workers: jobs }) };
     request.jobs.push({ file: copy.file, target: copy.equal, out: preview(copy) });
     requests.set(copy.local, request);
   }

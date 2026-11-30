@@ -5,13 +5,14 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { peakOf, pool } from "../src/batch.js";
 import { fileKey } from "../src/cache.js";
+import { loadConfig } from "../src/config.js";
 import { FORMATS, sibling } from "../src/convert.js";
 import { clash, writeCopies } from "../src/copies.js";
-import { restorable } from "../src/git.js";
+import { changedImages, restorable } from "../src/git.js";
 import { kind } from "../src/images.js";
 import { knownLine } from "../src/known.js";
 import { physical } from "../src/scan.js";
-import { offerRule, quickStart } from "../src/setup.js";
+import { initGuide, offerRule, quickStart } from "../src/setup.js";
 import { plain, shrink } from "../src/shrink.js";
 import { readFlagged } from "../src/summary.js";
 import { count, pathFrom, printable, quote, restoreCommand, runner, size, underVitePlus } from "../src/text.js";
@@ -22,37 +23,36 @@ const HELP = `usage: oxlint-plugin-slimdeer IMAGE... [--target auto|T] [--format
        oxlint-plugin-slimdeer --check [PATH...] [--format webp|avif] [--json] [options]
        oxlint-plugin-slimdeer --review [PATH...] [--format webp|avif] [--open] [options]
        oxlint-plugin-slimdeer --review --flagged [--format webp|avif] [--open] [--target auto|T] [--cache-dir PATH]
+       oxlint-plugin-slimdeer --init
 
 Makes PNGs and JPEGs smaller with slimdeer, in place, at about the same visual quality, or writes
 a WebP or AVIF copy of each next to it. slimdeer is lossy: the picture looks about the same, the
 bytes don't. Images git can't restore are copied to node_modules/.cache/slimdeer/originals first,
 where they stay until node_modules is deleted (npm ci deletes it).
 
-  -o OUT        write to OUT, over any file there (one image only): OUT named like the image
-                (.png, .jpg) previews the shrink; OUT ending in .webp or .avif gets that format
+  -o OUT        write to OUT, over any file there (one image only): .png/.jpg previews the shrink;
+                .webp or .avif writes a copy in that format
   --format F    webp or avif: write each image as a new file next to it (hero.png ->
-                hero.webp), at the quality its PNG or JPEG shrink would have, only where that
-                file is smaller than both. It never replaces a file and keeps the original:
-                code that names an image must change to use the new file. AVIF is slow
-  --flagged     the images the last lint here flagged, each at the target it was measured at;
-                changed images and shared images with conflicting quality targets are left out
-  --check       measure, changing no image: files and folders (default: this folder), with
-                the packages inside them; warms the lint's cache. With --format, it compares
-                each image as WebP or AVIF with its PNG or JPEG shrink at the same quality
+                hero.webp) at its shrink's quality, if smaller; keeps original. AVIF is slow
+  --flagged     the images the last lint here flagged, each at the target it was measured at
+  --check       measure without changing images; warms the lint's cache. With --format, compares
+                each WebP or AVIF copy against its PNG or JPEG shrink at the same quality
   --json        with --check, print one JSON document on stdout instead of lines
   --review      write previews and a page to compare them with the originals; changes no image
   --open        with --review, open the page in a browser
-  --target T    the SSIMULACRA2 score to keep, 0-100 (90 looks identical at 1:1); auto
-                (the default) picks one per image, about TinyPNG's quality, never below 70
+  --target T    SSIMULACRA2 score 0-100 (90 looks identical at 1:1); auto (default) never < 70
+  --jobs N      max parallel workers (default: up to 8 cores; or set SLIMDEER_JOBS)
+  --init        print tailored setup instructions for oxlint, Vite+ or ESLint (changes no files)
 
 Options for --check and --review:
-  --min-saved-bytes N    the smallest saving to list, in bytes (default: 4096); with
-                         --format, the saving beyond the PNG or JPEG shrink
-  --min-saved-percent N  the smallest saving to list, in percent (default: 10); with
-                         --format, of the PNG or JPEG shrink's size
-  --exclude PATTERN      leave out a file, folder or glob (*, **, ?), as a path from the
-                         image's package or from this folder; repeat for more
-  --cache-dir PATH       the cache folder, from each package (default: node_modules/.cache/slimdeer)
+  --min-saved-bytes N    smallest saving in bytes (default: 4096); with --format, beyond shrink
+  --min-saved-percent N  smallest saving in percent (default: 10); with --format, of shrink size
+  --exclude PATTERN      leave out a file, folder or glob (*, **, ?); repeat for more
+  --cache-dir PATH       cache folder from each package (default: node_modules/.cache/slimdeer)
+  --config FILE          read target, thresholds, exclude and cacheDir from an oxlint config
+  --staged               check/review only PNGs and JPEGs staged in git
+  --since REF            check/review only PNGs and JPEGs added or changed since git REF
+  --stdin                read image or folder paths from stdin (newline- or NUL-separated)
 
   --            treat all remaining arguments as image paths
   -v, --version
@@ -60,7 +60,8 @@ Options for --check and --review:
 
 An option's value can follow it or an = sign: --target 80 or --target=80.
 --check exits 0 when no image clears both thresholds, 1 when one does, and 2 on a mistake or when
-an image or folder couldn't be checked (known engine bugs aside). It reads no linter configuration.
+an image or folder couldn't be checked (known engine bugs aside). It reads no linter configuration
+unless --config is given.
 --review exits 0 when it wrote the page or found nothing to review, and 2 where --check would,
 and when --flagged finds no list or an image couldn't be previewed.
 Like --check, it reads no linter configuration; with --flagged, it shows what the lint flagged.
@@ -78,14 +79,14 @@ const CHECK_OPTIONS = {
   "--cache-dir": "cacheDir",
 };
 // the options that take a value, and those that take none
-const VALUED = new Set(["-o", "--target", "--format", ...Object.keys(CHECK_OPTIONS)]);
-const FLAGS = new Set(["--check", "--flagged", "--json", "--review", "--open", "--help", "--version"]);
+const VALUED = new Set(["-o", "--target", "--format", "--jobs", "--config", "--since", ...Object.keys(CHECK_OPTIONS)]);
+const FLAGS = new Set(["--check", "--flagged", "--json", "--review", "--open", "--init", "--staged", "--stdin", "--help", "--version"]);
 // what a mistyped option is matched with: the long ones, and what other tools call a run that changes
 // nothing, with what it is here
 const LONG = [...FLAGS, ...VALUED].filter((option) => option.startsWith("--"));
 const ALIASES = { "--dry-run": "--check" };
 // options people type without their dashes (slimdeer check): a mistake where no file here has that name
-const BARE = new Set(["check", "review", "flagged", "help", "version", "open", "json", "format", "target"]);
+const BARE = new Set(["check", "review", "flagged", "help", "version", "open", "json", "format", "target", "init"]);
 // The format an -o file's extension names: the image's own (a preview of its shrink), or a copy's
 const NAMED = { ".png": "png", ".apng": "png", ".jpg": "jpeg", ".jpeg": "jpeg", ".webp": "webp", ".avif": "avif" };
 // What --flagged finds where no lint left a list: none ran here (or one ran in a folder above), eslint
@@ -113,6 +114,12 @@ async function main(args) {
   let format;
   let target;
   let targeted = false;
+  let maxWorkers;
+  let configFile;
+  let since;
+  let staged = false;
+  let fromStdin = false;
+  let init = false;
   let fromLint = false;
   let checking = false;
   let json = false;
@@ -144,6 +151,9 @@ async function main(args) {
     else if (arg === "--json") json = true;
     else if (arg === "--review") reviewing = true;
     else if (arg === "--open") open = true;
+    else if (arg === "--init") init = true;
+    else if (arg === "--staged") staged = true;
+    else if (arg === "--stdin") fromStdin = true;
     else if (VALUED.has(arg)) {
       if (value === undefined) {
         value = args[++i];
@@ -159,6 +169,14 @@ async function main(args) {
         targeted = true;
         target = value === "auto" ? undefined : Number(value);
         if (target !== undefined && !(value.trim() !== "" && target >= 0 && target <= 100)) return fail(`--target must be auto or a number from 0 to 100, not ${value}`);
+      } else if (arg === "--jobs") {
+        const number = Number(value);
+        if (!(value.trim() !== "" && Number.isSafeInteger(number) && number >= 1)) return fail(`--jobs must be a positive integer, not ${value}`);
+        maxWorkers = number;
+      } else if (arg === "--config" || arg === "--since") {
+        if (!value.trim() || value.startsWith("--")) return fail(`${arg} needs a value`);
+        if (arg === "--config") configFile = value;
+        else since = value;
       } else if (arg === "--exclude" || arg === "--cache-dir") {
         if (!value.trim() || value.startsWith("--")) return fail(`${arg} needs a value`);
         if (arg === "--exclude") (checkOptions.exclude ??= []).push(value);
@@ -178,6 +196,46 @@ async function main(args) {
   const given = (word) => args.some((arg) => arg === `--${word}` || arg.startsWith(`--${word}=`));
   const word = inputs.slice(0, ended).find((input) => BARE.has(input) && !existsSync(input) && !given(input));
   if (word) return fail(`${word} is not a file here; did you mean --${word}?`);
+  if (init) {
+    if (checking || reviewing || fromLint || output !== undefined || format || json || open || staged || since !== undefined || fromStdin || configFile !== undefined || maxWorkers !== undefined || targeted || inputs.length || Object.keys(checkOptions).length) {
+      return fail("--init cannot be combined with other options or paths");
+    }
+    console.log(initGuide());
+    return 0;
+  }
+  const sources = [staged && "--staged", since !== undefined && "--since", fromStdin && "--stdin"].filter(Boolean);
+  if (sources.length > 1) return fail("--staged, --since and --stdin cannot be combined");
+  if (sources.length && !(checking || reviewing)) return fail(`${sources[0]} requires --check or --review`);
+  if (sources.length && (fromLint || inputs.length)) return fail(`${sources[0]} cannot be combined with --flagged or image paths`);
+  if (configFile !== undefined && !(checking || reviewing)) return fail("--config requires --check or --review");
+  if (configFile !== undefined && fromLint) return fail("--config cannot be combined with --flagged");
+  if (configFile !== undefined) {
+    let loaded;
+    try {
+      loaded = loadConfig(configFile);
+    } catch (error) {
+      return fail(plain(error));
+    }
+    if (!targeted && "target" in loaded) target = loaded.target;
+    if (checkOptions.minSavedBytes === undefined && loaded.minSavedBytes !== undefined) checkOptions.minSavedBytes = loaded.minSavedBytes;
+    if (checkOptions.minSavedPercent === undefined && loaded.minSavedPercent !== undefined) checkOptions.minSavedPercent = loaded.minSavedPercent;
+    if (checkOptions.cacheDir === undefined && loaded.cacheDir !== undefined) checkOptions.cacheDir = loaded.cacheDir;
+    if (loaded.exclude?.length) checkOptions.exclude = [...loaded.exclude, ...(checkOptions.exclude ?? [])];
+  }
+  let source;
+  let targetInputs = inputs;
+  if (staged || since !== undefined) {
+    const found = changedImages(process.cwd(), { staged, since });
+    if (found.error) {
+      console.error(printable(`oxlint-plugin-slimdeer: ${found.error}`));
+      return 2;
+    }
+    targetInputs = found.files;
+    source = staged ? "staged changes" : `changes since ${since}`;
+  } else if (fromStdin) {
+    targetInputs = readStdinPaths();
+    source = "stdin";
+  }
   if (reviewing) {
     if (checking || output !== undefined || json) return fail("--review cannot be combined with --check, -o or --json");
     let flagged;
@@ -200,7 +258,8 @@ async function main(args) {
     try {
       // the review page (review.js) loads only when asked for
       const { review } = await import("../src/review.js");
-      return await review(inputs.length ? inputs : ["."], { ...checkOptions, target, open, flagged, format });
+      const paths = source !== undefined ? targetInputs : targetInputs.length ? targetInputs : ["."];
+      return await review(paths, { ...checkOptions, target, open, flagged, format, jobs: maxWorkers, source });
     } catch (error) {
       console.error(printable(`oxlint-plugin-slimdeer: ${plain(error)}`));
       return 2;
@@ -211,7 +270,8 @@ async function main(args) {
     if (fromLint || output !== undefined) return fail("--check cannot be combined with --flagged or -o");
     try {
       const { check } = await import("../src/check.js");
-      return await check(inputs.length ? inputs : ["."], { ...checkOptions, target, json, format });
+      const paths = source !== undefined ? targetInputs : targetInputs.length ? targetInputs : ["."];
+      return await check(paths, { ...checkOptions, target, json, format, jobs: maxWorkers, source });
     } catch (error) {
       console.error(printable(`oxlint-plugin-slimdeer: ${plain(error)}`));
       return 2;
@@ -255,7 +315,7 @@ async function main(args) {
     const images = once(inputs.map((input) => ({ input }))).map(({ input }) => input);
     const mistake = output === undefined && clash(images, format);
     if (mistake) return fail(mistake);
-    return writeCopies(images, { format, target, output });
+    return writeCopies(images, { format, target, output, jobs: maxWorkers });
   }
 
   const flagged = fromLint ? readFlagged(process.cwd()) : null;
@@ -356,7 +416,7 @@ async function main(args) {
     work.push({ input, size: bytes.length, peak: peakOf(bytes), message: { file: input, target, out: input, lint, committed: committed(input) } });
   }
   try {
-    await pool(work, { done: (job, result) => report(job.input, result, job.message.target) });
+    await pool(work, { workers: maxWorkers, done: (job, result) => report(job.input, result, job.message.target) });
   } catch (error) {
     console.error(printable(`oxlint-plugin-slimdeer: ${plain(error)}`));
     return 1;
@@ -482,6 +542,13 @@ function edits(a, b) {
     }
   }
   return d[a.length][b.length];
+}
+
+/** Reads paths from stdin, NUL-separated if any NUL is present, else one per line. */
+function readStdinPaths() {
+  const raw = readFileSync(0, "utf8");
+  if (raw.includes("\0")) return raw.split("\0").filter(Boolean);
+  return raw.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
 }
 
 /** A mistake in the arguments: said in one line, which the usage would scroll away. */
