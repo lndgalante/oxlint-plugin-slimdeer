@@ -52,6 +52,7 @@
   ],
   "scripts": {
     "test": "node --test",
+    "test:fast": "node --test test/text.test.js test/tsconfig.test.js test/scan.test.js test/mentions.test.js test/naming.test.js test/check-json.test.js test/review-extras.test.js test/framework-reencode.test.js test/legacy-stub.test.js test/config-init.test.js test/changed.test.js",
     "lint": "oxlint --deny-warnings src bin scripts test bench .github",
     "check:package": "node scripts/check-package.js",
     "bench": "node bench/run.js",

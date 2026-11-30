@@ -10,6 +10,7 @@ npm ci
 
 | Command | What it does | Time |
 |---|---|---|
+| `npm run test:fast` | fast unit, CLI config/git, schema and naming tests (no heavy WASM batches) | about 3 s |
 | `npm test` | every test | about 100 s |
 | `node --test test/tsconfig.test.js` | one test file | under a second; files that lint a project take longer, like `test/rule.test.js` at about 100 s |
 | `node --test test/review.test.js` | `--review` and its page | about 30 s |
@@ -25,7 +26,7 @@ CI runs the tests on Linux, macOS and Windows with Node 20, 22, 24 and 26, and o
 
 To run your clone's command, use node: `node bin/slimdeer.js --check example` from the root, or `node ../bin/slimdeer.js` inside `example/`. There, `npx oxlint-plugin-slimdeer` runs the published version instead, because `example/` has its own package.json. To look at the review page while you work on it, run `node bin/slimdeer.js --review example --open` from the root: it writes the page to the root's `node_modules/.cache/slimdeer/review/index.html` and opens it. Without `--open`, it prints the page's address.
 
-When behavior or options change, update README.md, docs/rules/compressible-image.md, skills/oxlint-plugin-slimdeer/SKILL.md, src/index.d.ts and the `--help` text in bin/slimdeer.js.
+When behavior or options change, update README.md, docs/rules/compressible-image.md, docs/cli.md, docs/webp-avif.md, docs/ci.md, skills/oxlint-plugin-slimdeer/SKILL.md, src/index.d.ts and the `--help` text in bin/slimdeer.js.
 
 ## The engine
 
