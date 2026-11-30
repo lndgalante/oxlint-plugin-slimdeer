@@ -298,7 +298,9 @@ async function main(args) {
     // git was asked about, and which cp and Copy-Item then write rather than the link
     copy = physical(copy);
     kept.push(copy);
-    const image = pathFrom(here, physical(resolve(input)));
+    // named as its copy is: shrink() names the copy as the disk spells the image, which physical()
+    // alone didn't give on Windows runners (Logo.png typed for logo.png kept its typed case there)
+    const image = pathFrom(here, join(dirname(physical(resolve(input))), basename(copy)));
     const reason = answers.get(resolve(input))?.reason ?? "changed since the last commit";
     const { text, shell } = restoreCommand(pathFrom(here, copy), image);
     console.log(printable(`slimdeer: git can't restore ${image} (${reason}), so its original is kept; to put it back, run${shell}: ${text}`));
