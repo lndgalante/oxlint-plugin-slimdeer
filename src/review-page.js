@@ -56,7 +56,7 @@ export function page({ cwd, date, target, cards, declined = [], missed = [], kno
   // says where a browser can't show the copy
   const [tallied, instructed] = as ? [copyTally, copyInstruction] : [tally, instruction];
   const run = format === "avif" ? `{\n  start();\n  unshown(${JSON.stringify(UNSHOWN)});\n}` : "start();";
-  const script = `"use strict";\n${[size, smaller, count, commands, tallied, instructed, unbroken, start, viewer, follow, copy, ...(format === "avif" ? [unshown] : [])].map(String).join("\n\n")}\n\nif (typeof document === "object") ${run}\n`;
+  const script = `"use strict";\n${[size, smaller, count, commands, unticked, tallied, instructed, unbroken, start, viewer, follow, copy, ...(format === "avif" ? [unshown] : [])].map(String).join("\n\n")}\n\nif (typeof document === "object") ${run}\n`;
   const { lines, shell } = commands(data, on);
   const lows = cards.filter(low).length;
   const several = cards.length > 1;
@@ -97,7 +97,7 @@ ${unlisted({ declined, missed, known, errors, notWorthIt, leftOut, existing, as,
 </header>
 <main id="main">
 <div class="tools">
-<p class="how">Drag the divider to compare, or focus it and use the arrow keys. Fit can hide differences: 100% and 200% show the pixels.</p>
+<p class="how">Drag the divider to compare, hold Space or “Hold for before” to flicker, or focus the divider and use the arrow keys. Fit can hide differences: 100% and 200% show the pixels.</p>
 <div class="views">${show}${backgrounds}</div>
 ${several ? `<div class="bulk"><label class="all"><input ${UNSAVED} type="checkbox" id="all" checked> Tick all</label><button type="button" id="low"${lows ? "" : " disabled"}>Untick quality below ${REVIEW}</button></div>` : ""}
 </div>
@@ -110,6 +110,7 @@ ${cards.map((image, i) => card(image, i, targetOf(image), mixed, as)).join("\n")
 <p class="say"><span id="say">${escape(instructed(files, lines.length, shell))}</span><span class="where"> in <code>${escape(cwd)}</code></span><span class="colon">:</span></p>
 <div class="cmd"><pre id="command" tabindex="0" role="region" aria-label="Command">${escape(lines.join("\n"))}</pre><button type="button" id="copy">Copy</button></div>
 ${as ? `<p class="writes">${escape(writes(as, files, lines.length))}</p>\n` : ""}<p id="status" class="hidden" aria-live="polite"></p>
+<details id="skipped" class="skipped hidden"><summary id="skipped-summary"></summary><div class="skipped-body"><p>Try higher quality (90/100):</p><pre id="retry"></pre><p>Or keep as is in <code>exclude</code>:</p><pre id="exclude"></pre></div></details>
 </div>
 </section>
 <script type="application/json" id="data">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>
@@ -138,9 +139,9 @@ function scriptData(cards, targetOf, format, platform) {
   let next = 0;
   const images = cards.map((card) => {
     const own = args.slice(next, (next += card.paths.length));
-    return { args: own.map(({ arg }) => arg), powershell: own.some(({ powershell }) => powershell), suffix: suffix(targetOf(card), format), count: card.paths.length, ...card.total, low: low(card) };
+    return { paths: card.paths, args: own.map(({ arg }) => arg), powershell: own.some(({ powershell }) => powershell), suffix: suffix(targetOf(card), format), count: card.paths.length, ...card.total, low: low(card) };
   });
-  return { ...runners, limit: LIMIT, ...(format && { name: FORMATS[format].name }), images };
+  return { ...runners, limit: LIMIT, ...(format && { format, name: FORMATS[format].name }), images };
 }
 
 /** The Target row of a page at the automatic target: with a format, the target its copies aim at. */
@@ -210,9 +211,12 @@ function card(image, i, target, mixed, as) {
 </div>
 ${copies.length ? `<p class="also">Also at ${copies.map((copy) => `<code>${escape(copy)}</code>`).join(", ")}</p>\n` : ""}<div class="facts">
 <p>${escape(unbroken(`${smaller(original, compressed)}% smaller, ${size(original)} → ${size(compressed)}${each}`))}${dot}<span class="quality${low(image) ? " low" : ""}">${escape(quality)}</span>${at}${shrink}</p>
+<div class="controls">
+<button type="button" class="peek" aria-pressed="false">Hold for before</button>
 <fieldset class="choice zoom"><legend class="hidden">Zoom for ${escape(path)}</legend>
 ${levels.map(([value, label]) => `<label><input ${UNSAVED} type="radio" name="zoom-${i}" value="${value}"${value === first ? " checked" : ""}><span>${label}</span></label>`).join("")}
 </fieldset>
+</div>
 </div>
 <figure class="compare${first ? " zoomed" : ""}${first >= 2 ? " pixels" : ""}">
 <div class="labels"><span>Before <b>${escape(size(original))}</b></span><span>After${as ? ` (${as.name})` : ""} <b>${escape(size(compressed))}</b></span></div>
@@ -424,6 +428,22 @@ function commands(data, on) {
 }
 
 /**
+ * Follow-up commands for unticked images: a --review at quality 90 to inspect higher quality,
+ * and a JSON "exclude" snippet to keep them as they are in the lint rule.
+ */
+function unticked(data, on) {
+  const skipped = data.images.filter((_, i) => !on[i]);
+  if (skipped.length === 0) return { count: 0, review: "", exclude: "" };
+  const total = skipped.reduce((sum, image) => sum + image.count, 0);
+  const powershell = skipped.some((image) => image.powershell);
+  const runner = powershell ? data.powershell : data.plain;
+  const args = skipped.flatMap((image) => image.args);
+  const paths = skipped.flatMap((image) => image.paths);
+  const tail = `${data.format ? ` --format ${data.format}` : ""} --target 90`;
+  return { count: total, review: `${runner} --review ${args.join(" ")}${tail}`, exclude: `"exclude": ${JSON.stringify(paths)}` };
+}
+
+/**
  * What the ticked images add up to, every copy counted: "could save", as the terminal's "could be",
  * since a bare "smaller" reads as done and nothing has changed yet; with one card, its tick is all
  * there is to count.
@@ -514,6 +534,14 @@ function start() {
       card.classList.toggle("off", !on[i]);
       ticks[i].checked = on[i];
     });
+    const skipped = unticked(data, on);
+    const box = document.getElementById("skipped");
+    box.classList.toggle("hidden", skipped.count === 0);
+    if (skipped.count > 0) {
+      document.getElementById("skipped-summary").textContent = `Unticked (${count(skipped.count, "image")}): try quality 90 or exclude`;
+      document.getElementById("retry").textContent = skipped.review;
+      document.getElementById("exclude").textContent = skipped.exclude;
+    }
   };
   ticks.forEach((tick, i) => tick.addEventListener("change", () => {
     on[i] = tick.checked;
@@ -664,6 +692,41 @@ function viewer(card) {
   const radios = [...card.querySelectorAll(".zoom input")];
   for (const radio of radios) radio.addEventListener("change", () => level(Number(radio.value), true));
   level(Number(radios.find((radio) => radio.checked).value), false);
+  const peek = card.querySelector(".peek");
+  const showBefore = (active) => {
+    figure.classList.toggle("peeking", active);
+    peek?.setAttribute("aria-pressed", String(active));
+  };
+  if (peek) {
+    peek.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      peek.setPointerCapture(event.pointerId);
+      showBefore(true);
+    });
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture", "blur"]) peek.addEventListener(type, () => showBefore(false));
+    peek.addEventListener("keydown", (event) => {
+      if (event.key === " " || event.key === "Enter") {
+        event.preventDefault();
+        showBefore(true);
+      }
+    });
+    peek.addEventListener("keyup", (event) => {
+      if (event.key === " " || event.key === "Enter") showBefore(false);
+    });
+  }
+  for (const control of [slider, pan]) {
+    control.addEventListener("keydown", (event) => {
+      if (event.key === " " || event.key === "b" || event.key === "B") {
+        event.preventDefault();
+        showBefore(true);
+      }
+    });
+    control.addEventListener("keyup", (event) => {
+      if (event.key === " " || event.key === "b" || event.key === "B") showBefore(false);
+    });
+    control.addEventListener("blur", () => showBefore(false));
+  }
 }
 
 /** Calls `step` with each move of the pointer that pressed in `event`, until it lets go. */
@@ -821,6 +884,9 @@ button:disabled { cursor: default; color: var(--muted); opacity: 0.6; }
 input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 .facts { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; margin: 2px 0 12px; }
 .facts p { margin: 0; color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+.controls { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.peek { padding: 3px 10px; font-size: 13px; color: var(--muted); }
+.peek[aria-pressed="true"] { background: var(--tag); color: var(--text); font-weight: 600; }
 .dot { padding: 0 4px; }
 .low { color: var(--warn); }
 .low::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: currentColor; vertical-align: 1px; }
@@ -850,6 +916,7 @@ input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var
 .pixels .canvas img { image-rendering: pixelated; }
 @media (min-resolution: 2dppx) { .zoomed .canvas img { image-rendering: pixelated; } }
 .after { clip-path: inset(0 0 0 var(--x, 50%)); }
+.peeking .after, .peeking .divider { opacity: 0; }
 /* the grip (and the keyboard's slider under it) near the top of a tall image, so a laptop's first screen shows it above the bar */
 .slider { position: absolute; left: var(--d, 50%); top: min(50%, 160px); width: 44px; height: 44px; margin: -22px 0 0 -22px; opacity: 0; pointer-events: none; }
 .divider { position: absolute; top: 0; bottom: 0; left: var(--d, 50%); width: 0; cursor: ew-resize; touch-action: none; }
@@ -870,6 +937,10 @@ input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var
 #command { flex: 1; min-width: 0; margin: 0; padding: 8px 10px; max-height: 4.9em; overflow: auto; white-space: pre; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; font-size: 13px; line-height: 1.45; }
 #copy { flex: none; min-width: 5.5em; font-weight: 600; }
 #status { margin: 6px 0 0; font-size: 13px; color: var(--warn); }
+.skipped { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
+.skipped-body { margin-top: 6px; }
+.skipped-body p { margin: 6px 0 4px; }
+.skipped-body pre { margin: 0; padding: 6px 8px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; color: var(--text); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .bar.empty .cmd, .bar.empty .where, .bar.empty .colon { display: none; }
 @media (max-width: 640px) {
   .top, main, .bar-in { padding-inline: 16px; }
