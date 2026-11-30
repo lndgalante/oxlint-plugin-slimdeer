@@ -3,7 +3,7 @@
 // that's smaller. The image itself is never written: the code that names it has to change to use the copy.
 import { closeSync, linkSync, lstatSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { FLOOR, reportable } from "./cache.js";
+import { cacheDir, convertKey, FLOOR, key, readFirst, reportable, valid } from "./cache.js";
 import { compress, convert } from "./engine.js";
 import { dimensions, kind, refuse } from "./images.js";
 import { knownLine } from "./known.js";
@@ -112,30 +112,38 @@ export function convertImage(input, output, { format, target, mode }) {
   if (left) return { status: "left", reason: left.reason };
   const type = kind(bytes);
 
-  // never from the cache: these are the bytes converted, read once. A known bug of the engine is a
-  // reason, as the engine turning the image down is (known.js): its shrink gives the copy's quality
-  let shrunk;
-  try {
-    shrunk = compress(bytes, target);
-  } catch (error) {
-    if (error.known) return { status: "left", reason: knownLine(error.known, target, { writes: true }) };
-    throw error;
-  }
-  const sameFormat = { compressed: shrunk.outcome === "original" ? bytes.length : mark(keepOrientation(bytes, shrunk.output)).length, outcome: shrunk.outcome, score: shrunk.score };
-  const equal = equalTarget(target, sameFormat);
-  if (equal === null) {
-    // with -o, the example keeps -o: --format would write another file than the one asked for
-    const example = shrinkCommand([input], SUGGESTED, undefined, mode === "named" ? undefined : format);
-    const command = mode === "named" ? `${example.text} -o ${quote(output)}` : example.text;
-    return { status: "left", reason: `shrunk as ${own(type)} it doesn't reach quality ${FLOOR}, so there is no quality to match; to choose one, add --target, like${example.shell}: ${command}` };
-  }
+  const folders = [...new Set([cacheDir(rootOf(input)), cacheDir(projectRoot(process.cwd(), process.cwd()))])];
+  const reused = cachedCopyPreview(bytes, format, target, folders, output);
+  let sameFormat;
+  let equal;
   let copy;
-  try {
-    copy = convert(bytes, format, equal);
-  } catch (error) {
-    if (error.refused) return { status: "left", reason: error.message };
-    if (error.known) return { status: "left", reason: knownLine(error.known, equal, { format, writes: true }) };
-    throw error;
+  if (reused) {
+    ({ sameFormat, equal, copy } = reused);
+  } else {
+    // A known bug of the engine is a reason, as the engine turning the image down is (known.js):
+    // its shrink gives the copy's quality.
+    let shrunk;
+    try {
+      shrunk = compress(bytes, target);
+    } catch (error) {
+      if (error.known) return { status: "left", reason: knownLine(error.known, target, { writes: true }) };
+      throw error;
+    }
+    sameFormat = { compressed: shrunk.outcome === "original" ? bytes.length : mark(keepOrientation(bytes, shrunk.output)).length, outcome: shrunk.outcome, score: shrunk.score };
+    equal = equalTarget(target, sameFormat);
+    if (equal === null) {
+      // with -o, the example keeps -o: --format would write another file than the one asked for
+      const example = shrinkCommand([input], SUGGESTED, undefined, mode === "named" ? undefined : format);
+      const command = mode === "named" ? `${example.text} -o ${quote(output)}` : example.text;
+      return { status: "left", reason: `shrunk as ${own(type)} it doesn't reach quality ${FLOOR}, so there is no quality to match; to choose one, add --target, like${example.shell}: ${command}` };
+    }
+    try {
+      copy = convert(bytes, format, equal);
+    } catch (error) {
+      if (error.refused) return { status: "left", reason: error.message };
+      if (error.known) return { status: "left", reason: knownLine(error.known, equal, { format, writes: true }) };
+      throw error;
+    }
   }
   if (copy.outcome === "miss") return { status: "left", reason: missText(format, type, { equal, score: copy.score, target }) };
   const written = copy.output.length;
@@ -273,6 +281,44 @@ function create(path, bytes) {
     // a folder, a link that leads nowhere, a file that can't be read
     return "inTheWay";
   }
+}
+
+/**
+ * Reuses a verified WebP or AVIF preview written by `--review --format` for `bytes` at `target`,
+ * together with its local cache measurements, so writing copies after a review skips recompression.
+ */
+function cachedCopyPreview(bytes, format, target, folders, output) {
+  const ownEntry = readFirst(key(bytes, target), ...folders);
+  if (!ownEntry || !valid(ownEntry, bytes.length) || ownEntry.outcome === "output") return null;
+  const sameFormat = { compressed: ownEntry.compressed, outcome: ownEntry.outcome, score: ownEntry.score };
+  const equal = equalTarget(target, sameFormat);
+  if (equal === null) return null;
+  const ck = convertKey(bytes, equal, format);
+  const copyEntry = readFirst(ck, ...folders);
+  if (!copyEntry || copyEntry.format !== format || copyEntry.original !== bytes.length || copyEntry.outcome !== "hit" || !Number.isFinite(copyEntry.compressed) || copyEntry.compressed <= 0 || !Number.isFinite(copyEntry.score)) return null;
+  const name = `${ck}${FORMATS[format].extension}`;
+  const out = physical(output);
+  for (const folder of folders) {
+    const file = join(folder, "review", name);
+    if (physical(file) === out) continue;
+    try {
+      const stat = lstatSync(file);
+      if (stat.isSymbolicLink() || !stat.isFile() || stat.size !== copyEntry.compressed) continue;
+      const preview = readFileSync(file);
+      if (preview.length !== copyEntry.compressed || !isFormat(preview, format)) continue;
+      return { sameFormat, equal, copy: { output: preview, outcome: "hit", score: copyEntry.score } };
+    } catch {
+      // missing or unreadable: try the next folder, or convert anew
+    }
+  }
+  return null;
+}
+
+/** Whether `bytes` start with the magic header of `format` ("webp" or "avif"). */
+function isFormat(bytes, format) {
+  if (format === "webp") return bytes.length >= 12 && bytes.subarray(0, 4).toString("latin1") === "RIFF" && bytes.subarray(8, 12).toString("latin1") === "WEBP";
+  if (format === "avif") return bytes.length >= 12 && bytes.subarray(4, 8).toString("latin1") === "ftyp" && /avif|avis/.test(bytes.subarray(8, Math.min(bytes.length, 32)).toString("latin1"));
+  return false;
 }
 
 /** Whether anything is at `path`, a link that leads nowhere included: no copy is written over it. */

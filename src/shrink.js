@@ -1,11 +1,11 @@
 // Making one image smaller on disk: what the command does to each image it's given, in its own
 // thread for one image or on the pool's engines for several (worker.js).
 import { createHash } from "node:crypto";
-import { accessSync, chmodSync, closeSync, constants, fsyncSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { accessSync, chmodSync, closeSync, constants, fsyncSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { cacheDir, floored, key, localCache, makeDir } from "./cache.js";
+import { cacheDir, floored, key, localCache, makeDir, readFirst, valid } from "./cache.js";
 import { compress } from "./engine.js";
-import { refuse } from "./images.js";
+import { dimensions, kind, refuse } from "./images.js";
 import { keepOrientation, mark, marked } from "./marker.js";
 import { physical, projectRoot } from "./scan.js";
 import { looks, pathFrom, size, smaller } from "./text.js";
@@ -52,17 +52,27 @@ export function shrink(input, output, target, lint, committed) {
   if (lint?.key && key(bytes, lint.target) !== lint.key) throw new Error("changed since the last lint here; left as is (lint again to check it)");
   refuse(bytes);
 
-  const { output: compressed, outcome, score } = compress(bytes, target);
-  if (outcome === "miss") {
-    // rounded down: a miss's best is below its target, and 90.5 shown as 91 would reach --target 91
-    const best = `the best reaches quality ${Math.floor(score)}/100`;
-    // the automatic target found only results that look visibly different (engine.js)
-    if (floored({ outcome, score }, target)) return unchanged(`slimdeer can't make it smaller without a visible difference (${best})`);
-    const wanted = target === undefined ? "the automatic quality" : `--target ${target}`;
-    return unchanged(`no smaller file reaches ${wanted} (${best})`);
+  const folders = [...new Set([home(input), cacheDir(projectRoot(process.cwd(), process.cwd()))])];
+  const reused = cachedPreview(bytes, target, folders, output);
+  let result;
+  let outcome;
+  let score;
+  if (reused) {
+    ({ result, outcome, score } = reused);
+  } else {
+    const measured = compress(bytes, target);
+    ({ outcome, score } = measured);
+    if (outcome === "miss") {
+      // rounded down: a miss's best is below its target, and 90.5 shown as 91 would reach --target 91
+      const best = `the best reaches quality ${Math.floor(score)}/100`;
+      // the automatic target found only results that look visibly different (engine.js)
+      if (floored({ outcome, score }, target)) return unchanged(`slimdeer can't make it smaller without a visible difference (${best})`);
+      const wanted = target === undefined ? "the automatic quality" : `--target ${target}`;
+      return unchanged(`no smaller file reaches ${wanted} (${best})`);
+    }
+    // the mark costs a few dozen bytes, more than slimdeer saves on some tiny files
+    result = outcome === "original" ? null : mark(keepOrientation(bytes, measured.output));
   }
-  // the mark costs a few dozen bytes, more than slimdeer saves on some tiny files
-  const result = outcome === "original" ? null : mark(keepOrientation(bytes, compressed));
   if (!result || result.length >= bytes.length) return unchanged("slimdeer can't make it smaller");
   // Compressing took seconds, and the image may have changed meanwhile (a re-export, a branch
   // switch): written in place, the old picture made smaller would replace the new one.
@@ -202,6 +212,37 @@ function writable(path) {
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
   }
+}
+
+/**
+ * Reuses a verified preview written by `--review` for `bytes` at `target` so shrinking after a
+ * review does not run the engine a second time. Returns null when no verified local preview matches.
+ */
+function cachedPreview(bytes, target, folders, output) {
+  const type = kind(bytes);
+  if (!type) return null;
+  const k = key(bytes, target);
+  const entry = readFirst(k, ...folders);
+  if (!entry || !valid(entry, bytes.length) || !["hit", "exact", "lossless"].includes(entry.outcome) || entry.compressed >= bytes.length) return null;
+  const name = `${k}${type === "jpeg" ? ".jpg" : ".png"}`;
+  const [w1, h1, f1] = dimensions(bytes, type);
+  const out = physical(output);
+  for (const folder of folders) {
+    const file = join(folder, "review", name);
+    if (physical(file) === out) continue;
+    try {
+      const stat = lstatSync(file);
+      if (stat.isSymbolicLink() || !stat.isFile() || stat.size !== entry.compressed) continue;
+      const result = readFileSync(file);
+      if (result.length !== entry.compressed || kind(result) !== type || !marked(result)) continue;
+      const [w2, h2, f2] = dimensions(result, type);
+      if (f1 !== f2 || !((w1 === w2 && h1 === h2) || (w1 === h2 && h1 === w2))) continue;
+      return { result, outcome: entry.outcome, score: entry.score };
+    } catch {
+      // missing or unreadable: try the next folder, or compress anew
+    }
+  }
+  return null;
 }
 
 /** Whether `path` is inside the folder `dir`. */

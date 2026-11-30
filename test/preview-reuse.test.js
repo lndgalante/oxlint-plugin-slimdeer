@@ -1,0 +1,93 @@
+// Shrinking or writing WebP/AVIF copies after --review reuses verified previews instead of running
+// the engine again, and falls back to the engine if a preview is missing, altered, or a symlink.
+import assert from "node:assert/strict";
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { cacheDir, convertKey, key, read } from "../src/cache.js";
+import { convertImage } from "../src/convert.js";
+import { shrink } from "../src/shrink.js";
+import { board, project, slimdeer } from "./helpers.js";
+
+test("shrink reuses a verified --review preview byte for byte, and falls back if altered or symlinked", (t) => {
+  const dir = project({ images: [], files: { "a.png": board(1), "b.png": board(2) } });
+  const a = join(dir, "a.png");
+  const b = join(dir, "b.png");
+  const originalA = readFileSync(a);
+  const originalB = readFileSync(b);
+
+  // Run --review to generate previews and local cache entries.
+  const reviewed = slimdeer(dir, "--review");
+  assert.equal(reviewed.status, 0, reviewed.stderr);
+  const reviewDir = join(cacheDir(dir), "review");
+  const keyA = key(originalA);
+  const keyB = key(originalB);
+  const previewA = join(reviewDir, `${keyA}.png`);
+  const previewB = join(reviewDir, `${keyB}.png`);
+  const expectedA = readFileSync(previewA);
+  const expectedB = readFileSync(previewB);
+
+  // Shrinking a.png reuses the verified preview without changing the bytes produced.
+  const entryA = read(cacheDir(dir), keyA);
+  const prevCwd = process.cwd();
+  process.chdir(dir);
+  t.after(() => process.chdir(prevCwd));
+  const shrunkA = shrink("a.png", "a.png");
+  assert.equal(shrunkA.written, entryA.compressed);
+  assert.deepEqual(readFileSync(a), expectedA);
+
+  // Tampering with previewB (same length, not marked) falls back to the engine and still writes exact bytes.
+  writeFileSync(previewB, Buffer.alloc(expectedB.length, 0));
+  const shrunkB = shrink("b.png", "b.png");
+  assert.equal(shrunkB.written, expectedB.length);
+  assert.deepEqual(readFileSync(b), expectedB);
+
+  // Symlinked preview is never trusted: falls back cleanly.
+  const c = join(dir, "c.png");
+  writeFileSync(c, originalA);
+  const other = join(dir, "other.png");
+  writeFileSync(other, expectedA);
+  rmSync(previewA, { force: true });
+  try {
+    symlinkSync(other, previewA);
+  } catch (error) {
+    if (process.platform === "win32" && error.code === "EPERM") return;
+    throw error;
+  }
+  const shrunkC = shrink("c.png", "c.png");
+  assert.deepEqual(readFileSync(c), expectedA);
+  assert.equal(shrunkC.written, expectedA.length);
+});
+
+test("convertImage reuses a verified --review --format webp preview, and falls back when invalid", (t) => {
+  const dir = project({ images: ["src/assets/crystal-ball.png"] });
+  const file = join(dir, "src/assets/crystal-ball.png");
+  const original = readFileSync(file);
+
+  const reviewed = slimdeer(dir, "--review", "--format", "webp");
+  assert.equal(reviewed.status, 0, reviewed.stderr);
+  const reviewDir = join(cacheDir(dir), "review");
+  const own = read(cacheDir(dir), key(original));
+  const ck = convertKey(original, own.score, "webp");
+  const previewPath = join(reviewDir, `${ck}.webp`);
+  const expected = readFileSync(previewPath);
+  assert.ok(readdirSync(reviewDir).includes(`${ck}.webp`));
+
+  const prevCwd = process.cwd();
+  process.chdir(dir);
+  t.after(() => process.chdir(prevCwd));
+
+  // Sibling write reuses the preview byte for byte.
+  const written = convertImage("src/assets/crystal-ball.png", "src/assets/crystal-ball.webp", { format: "webp", mode: "sibling" });
+  assert.equal(written.status, "written");
+  assert.deepEqual(readFileSync(join(dir, "src/assets/crystal-ball.webp")), expected);
+
+  // Corrupted preview (same byte length, wrong magic bytes) falls back cleanly to the engine.
+  writeFileSync(previewPath, Buffer.alloc(expected.length, 0x20));
+  const out = join(dir, "fallback.webp");
+  mkdirSync(join(dir, "sub"), { recursive: true });
+  copyFileSync(file, join(dir, "sub/ball.png"));
+  const fallback = convertImage("sub/ball.png", out, { format: "webp", mode: "named" });
+  assert.equal(fallback.status, "written");
+  assert.deepEqual(readFileSync(out), expected);
+});
