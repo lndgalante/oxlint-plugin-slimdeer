@@ -63,11 +63,12 @@ import { convert, trapped } from ${JSON.stringify(pathToFileURL(join(plugin, "sr
 try {
   convert(readFileSync(${JSON.stringify(join(dir, "fade.png"))}), "webp", 70);
 } catch (error) {
-  console.log(JSON.stringify({ message: error.message, refused: error.refused, trapped: trapped() }));
+  console.log(JSON.stringify({ message: error.message, refused: error.refused, known: error.known, trapped: trapped() }));
 }
 `;
   const run = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8", timeout: 60_000 });
   assert.equal(run.status, 0, run.stderr);
   const message = "slimdeer couldn't write this image as WebP: unreachable (a bug in HeyDeer's slimdeer engine: please report it at https://github.com/heydeer/slimdeer/issues)";
-  assert.deepEqual(JSON.parse(run.stdout), { message, trapped: true });
+  // a known bug of the engine (known.js), which the lines then say plainly
+  assert.deepEqual(JSON.parse(run.stdout), { message, known: "fade", trapped: true });
 });

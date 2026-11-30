@@ -14,7 +14,7 @@ import { cacheDir, convertKey, key, write } from "../src/cache.js";
 import { listing, notes, saving } from "../src/check.js";
 import { mark } from "../src/marker.js";
 import { looks, reviewCommand, size, smaller } from "../src/text.js";
-import { chunk, gradient, plugin, project, turn } from "./helpers.js";
+import { chunk, fade, gradient, plugin, project, turn } from "./helpers.js";
 
 const ball = readFileSync(join(plugin, "example/src/assets/crystal-ball.png"));
 const photo = readFileSync(join(plugin, "example/public/photo.jpg"));
@@ -97,7 +97,9 @@ test("--check --format webp lists the example's copies that beat their own shrin
   assert.equal(cold.stdout, [
     ...rows,
     "slimdeer: checked 6 images; 5 measured, 0 cached, 1 skipped (already optimized or below 4.1 kB), 0 errors.",
-    `slimdeer: 2 images aren't listed: as WebP they would save less than 4.1 kB or 10% more than shrinking them in place (${against}); to shrink them in place instead, run: npx oxlint-plugin-slimdeer public/photo.jpg public/unused-fire.png`,
+    // shrunk in place, the photo scores 76: the page of that shrink first
+    `slimdeer: 2 images aren't listed: as WebP they would save less than 4.1 kB or 10% more than shrinking them in place (${against}); to see them shrunk in place first (1 below quality 80), run: npx oxlint-plugin-slimdeer --review public/photo.jpg public/unused-fire.png`,
+    "slimdeer: then, to shrink them in place (lossy, so commit first), run: npx oxlint-plugin-slimdeer public/photo.jpg public/unused-fire.png",
     `slimdeer: as WebP, 3 images could be ${size(original - compressed)} smaller (${size(original)} → ${size(compressed)}, ${smaller(original, compressed)}% smaller); shrunk in place at the same quality, they would be ${size(sameFormat)}. Images unchanged.`,
     "slimdeer: to see them before and after on one page first, run: npx oxlint-plugin-slimdeer --review --format webp",
     "slimdeer: to write them as WebP next to the originals, which stay, run: npx oxlint-plugin-slimdeer public/hero.png src/assets/diagram.png src/assets/crystal-ball.png --format webp",
@@ -117,7 +119,8 @@ test("--check --format webp --json gives each image's copy, its own shrink and t
   assert.equal(json.stderr, "");
   assert.equal(json.stdout.split("\n").length, 2, json.stdout);
   const report = JSON.parse(json.stdout);
-  assert.deepEqual(Object.keys(report), ["version", "options", "counts", "totals", "images", "notWorthIt", "leftOut", "existing", "declined", "missed", "errors", "builds"]);
+  assert.deepEqual(Object.keys(report), ["schema", "version", "options", "counts", "totals", "images", "notWorthIt", "leftOut", "existing", "declined", "missed", "errors", "builds"]);
+  assert.equal(report.schema, 1);
   assert.deepEqual(report.options, { target: "auto", format: "webp", minSavedBytes: 4096, minSavedPercent: 10, exclude: [], cacheDir: null });
   assert.deepEqual(report.counts, { checked: 6, measured: 0, cached: 5, skipped: 1, packages: 1, errors: 0 });
   const [hero] = report.images;
@@ -151,7 +154,8 @@ test("--check --format webp --json gives each image's copy, its own shrink and t
 test("without --format, the check's lines and JSON name no format", () => {
   const { dir } = example();
   const report = JSON.parse(check(dir, "--json").stdout);
-  assert.deepEqual(Object.keys(report), ["version", "options", "counts", "totals", "images", "declined", "missed", "errors", "builds"]);
+  assert.deepEqual(Object.keys(report), ["schema", "version", "options", "counts", "totals", "images", "leftOut", "declined", "missed", "errors", "builds"]);
+  assert.equal(report.schema, 1);
   assert.deepEqual(Object.keys(report.options), ["target", "minSavedBytes", "minSavedPercent", "exclude", "cacheDir"]);
   assert.deepEqual(Object.keys(report.totals), ["images", "original", "compressed", "saved", "percent"]);
   assert.deepEqual(Object.keys(report.images[0]), ["file", "package", "original", "compressed", "saved", "percent", "outcome", "quality", "looks"]);
@@ -165,7 +169,8 @@ test("without --format, the check's lines and JSON name no format", () => {
     ...rows,
     "slimdeer: checked 6 images; 0 measured, 5 cached, 1 skipped (already optimized or below 4.1 kB), 0 errors.",
     `slimdeer: 5 images could be ${size(original - compressed)} smaller (${size(original)} → ${size(compressed)}, ${smaller(original, compressed)}% smaller). Images unchanged.`,
-    "slimdeer: to see all 5 before and after on one page first, run: npx oxlint-plugin-slimdeer --review",
+    // the photo, at 76
+    "slimdeer: to see all 5 before and after on one page first (1 below quality 80), run: npx oxlint-plugin-slimdeer --review",
     `slimdeer: to shrink them in place (lossy, so commit first), run: npx oxlint-plugin-slimdeer ${report.images.map(({ file }) => file).join(" ")}`,
     "",
   ].join("\n"));
@@ -188,7 +193,8 @@ test("with no thresholds, a JPEG and an image slimdeer can't shrink are listed t
   assert.deepEqual([heart.sameFormat.outcome, heart.quality, heart.sameFormat.savedMore], ["original", 100, heart.original - heart.compressed]);
   assert.equal(line("src/assets/heart.png"), `src/assets/heart.png: as WebP, could be ${smaller(heart.original, heart.compressed)}% smaller (${size(heart.original)} → ${size(heart.compressed)}, quality 100/100: looks identical); as PNG, slimdeer can't make it smaller`);
   assert.match(lines.stdout, /^slimdeer: as WebP, 6 images could be .*% smaller\); shrunk in place at the same quality, they would be .*\. Images unchanged\.$/m);
-  assert.match(lines.stdout, /^slimdeer: to see them before and after on one page first, run: npx oxlint-plugin-slimdeer --review --min-saved-bytes 0 --min-saved-percent 0 --format webp$/m);
+  // a copy below quality 80 is one to see first too: the photo's
+  assert.match(lines.stdout, /^slimdeer: to see them before and after on one page first \(1 below quality 80\), run: npx oxlint-plugin-slimdeer --review --min-saved-bytes 0 --min-saved-percent 0 --format webp$/m);
 });
 
 test("an image with a file where its copy would go isn't listed, said once, and doesn't fail the check", () => {
@@ -212,7 +218,9 @@ test("an image with a file where its copy would go isn't listed, said once, and 
   assert.equal(all.status, 0, all.stderr);
   assert.match(all.stdout, /^slimdeer: 3 images already have a WebP file next to them, which --format never replaces, so they aren't listed: public\/hero\.png, src\/assets\/diagram\.png, src\/assets\/crystal-ball\.png$/m);
   assert.ok(all.stdout.endsWith("\nslimdeer: as WebP, every image that would be smaller already has its WebP file. Images unchanged.\n"), all.stdout);
-  assert.doesNotMatch(all.stdout, /to write|to see/);
+  // the closing lines that offer the page and the copies: none (the note on photo.jpg, at 76, offers
+  // the page of its shrink in place)
+  assert.doesNotMatch(all.stdout, /^slimdeer: to (write|see)/m);
   // without --format, nothing is said of copies
   assert.doesNotMatch(check(dir).stdout, /already has/);
 });
@@ -282,6 +290,10 @@ test("copies that don't save enough beyond their shrink name their sizes, and th
   // at a target given, the command keeps it
   measured(dir, "other/b.png", { own: { saved: 25000, outcome: "hit", score: 81 }, target: 80, copy: { saved: 26000, score: 82 } });
   assert.match(check(dir, "--format", "webp", "other/b.png", "--target", "80").stdout, /; to shrink it in place instead, run: npx oxlint-plugin-slimdeer other\/b\.png --target 80$/m);
+  // one below quality 80 shrunk in place: the page of that shrink first, at the target and thresholds
+  // given, then the shrink
+  measured(dir, "low/e.png", { own: { saved: 25000, outcome: "hit", score: 76.4 }, target: 76, copy: { saved: 26000, score: 77 } });
+  assert.ok(check(dir, "--format", "webp", "low/e.png", "--target", "76", "--min-saved-percent", "5").stdout.endsWith("; to see it shrunk in place first (below quality 80), run: npx oxlint-plugin-slimdeer --review low/e.png --min-saved-percent 5 --target 76\nslimdeer: then, to shrink it in place (lossy, so commit first), run: npx oxlint-plugin-slimdeer low/e.png --target 76\nslimdeer: as WebP, no image here would be smaller than shrinking it in place by both thresholds. Images unchanged.\n"));
   // several, the biggest first: 3 named, then how many more; the command for those worth it
   const c = measured(dir, "public/c.png", { own: { outcome: "original", score: 100 }, copy: { saved: 100, score: 100 } });
   const d = measured(dir, "public/d.png", { own: { outcome: "original", score: 100 }, copy: { saved: 100, score: 100 } });
@@ -427,7 +439,7 @@ test("at a target given, a copy says the quality it reached, and a shrink that m
     "slimdeer: checked 1 image; 0 measured, 1 cached, 0 skipped (already optimized or below 4.1 kB), 0 errors.",
     // both aim at 80, where the shrink leaves the image as it is
     `slimdeer: as WebP, 1 image could be ${size(image - 9000)} smaller (${size(image)} → 9.0 kB, ${smaller(image, 9000)}% smaller); shrunk in place at the same quality, it would be ${size(image)}. Images unchanged.`,
-    "slimdeer: to see it before and after on one page first, run: npx oxlint-plugin-slimdeer --review --target 80 --format webp",
+    "slimdeer: to see it before and after first, run: npx oxlint-plugin-slimdeer --review --target 80 --format webp",
     "slimdeer: to write it as WebP next to the original, which stays, run: npx oxlint-plugin-slimdeer public/a.png --target 80 --format webp",
     "",
   ].join("\n"));
@@ -485,6 +497,22 @@ test("errors come with the rows, and fail the check, in lines and in JSON", () =
   const bad = check(dir, "--format", "webp", "bad.png", "public/b.png");
   assert.equal(bad.status, 2, bad.stderr);
   assert.ok(bad.stdout.endsWith("\nslimdeer: check incomplete. Images unchanged.\n"), bad.stdout);
+});
+
+test("a WebP copy a known bug of the engine fails on is left out with its report, and fails nothing", () => {
+  const dir = project({ images: [] });
+  // its own shrink reaches 87, and its copy panicked there, in the words 0.6.4 cached
+  const panic = "slimdeer couldn't write this image as WebP: unreachable (a bug in HeyDeer's slimdeer engine: please report it at https://github.com/heydeer/slimdeer/issues)";
+  measured(dir, "public/fade.png", { bytes: fade(), copy: { skipped: panic, failed: true } });
+  const reason = "slimdeer 0.3.1 fails on this PNG's fade to transparent as WebP at quality 87 (a known bug, reported with a fix: https://github.com/heydeer/slimdeer/pull/9). To stop seeing this, add --exclude public/fade.png";
+  const lines = check(dir, "--format", "webp");
+  assert.equal(lines.status, 0, lines.stderr);
+  assert.deepEqual(said(lines.stderr), [`public/fade.png: ${reason}`]);
+  assert.equal(lines.stdout, "slimdeer: checked 1 image; 0 measured, 1 cached, 0 skipped (already optimized or below 4.1 kB), 0 errors.\nslimdeer: as WebP, no image here is listed. Images unchanged.\n");
+  const json = check(dir, "--format", "webp", "--json");
+  assert.equal(json.status, 0, json.stderr);
+  const report = JSON.parse(json.stdout);
+  assert.deepEqual([report.leftOut, report.errors], [[{ file: "public/fade.png", reason, bug: "https://github.com/heydeer/slimdeer/pull/9" }], []]);
 });
 
 test("a copy another run measured while the check waited for the lock counts as cached, as an image's own result would", async () => {
@@ -596,7 +624,13 @@ ${rows.join("\n")}
 
 ${LEGEND}
 
-2 images aren't listed: as WebP they would save less than 4.1 kB or 10% more than shrinking them in place (${against}); to shrink them in place instead, run:
+2 images aren't listed: as WebP they would save less than 4.1 kB or 10% more than shrinking them in place (${against}); to see them shrunk in place first (1 below quality 80), run:
+
+\`\`\`
+npx oxlint-plugin-slimdeer --review public/photo.jpg public/unused-fire.png
+\`\`\`
+
+Then, to shrink them in place (lossy, so commit first), run:
 
 \`\`\`
 npx oxlint-plugin-slimdeer public/photo.jpg public/unused-fire.png

@@ -2,11 +2,17 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { editor, floorLine } from "../src/rule.js";
-import { eslintSummary, fade, handled, names, oxlint, oxlintSummary, plugin, slimdeer, project } from "./helpers.js";
+import { cacheDir, key, read, write } from "../src/cache.js";
+import { commands, editor, eslintCommand, floorLine, reviewSteps } from "../src/rule.js";
+import { columns } from "../src/summary.js";
+import { reviewCommand, shrinkCommand } from "../src/text.js";
+import { board, eslint, eslintSummary, fade, flatJpeg, handled, names, oxlint, oxlintSummary, plugin, slimdeer, project, tight } from "./helpers.js";
+
+// ESLint 9.34 added --concurrency, its worker threads
+const [eslintMajor, eslintMinor] = JSON.parse(readFileSync(join(plugin, "node_modules", "eslint", "package.json"), "utf8")).version.split(".").map(Number);
 
 test("warns on each reference to a compressible image, with the command that fixes it", () => {
   const dir = project();
@@ -16,9 +22,9 @@ test("warns on each reference to a compressible image, with the command that fix
   assert.deepEqual(names(first), ["crystal-ball.png", "diagram.png", "hero.png", "photo.jpg"]);
   const hero = first.found.find((d) => d.message.startsWith("hero.png"));
   assert.match(hero.message, /^hero\.png could be 70% smaller \(509 kB → 151 kB\) and look the same side by side \(quality 87\/100\)\. Run: npx oxlint-plugin-slimdeer public\/hero\.png$/);
-  // a photo that lands lower says so
+  // a photo that lands below 80 says so, and gives the page that shows it before the command that writes it
   const photo = first.found.find((d) => d.message.startsWith("photo.jpg"));
-  assert.match(photo.message, /and look close, with differences you might spot side by side \(quality 76\/100\)/);
+  assert.equal(photo.message, "photo.jpg could be 64% smaller (235 kB → 85 kB) and look close, with differences you might spot side by side (quality 76/100). Lossy, so see it first: npx oxlint-plugin-slimdeer --review public/photo.jpg; then, to shrink it, run: npx oxlint-plugin-slimdeer public/photo.jpg");
   // a second run reads the cache
   assert.deepEqual(names(oxlint(dir)), names(first));
 });
@@ -119,8 +125,8 @@ test("--flagged shrinks what the last lint flagged, at the target it measured", 
   const run = slimdeer(dir, "--flagged");
   assert.equal(run.status, 0, run.stderr);
   assert.deepEqual(handled(run.stdout).sort(), ["public/hero.png", "public/photo.jpg", "src/assets/crystal-ball.png", "src/assets/diagram.png"]);
-  assert.match(run.stderr, /^slimdeer: shrinking 4 images in place \(lossy; commit first so you can undo\)$/m);
-  assert.match(run.stderr, /^slimdeer: 4 images, 1\.0 MB → \d+ kB \(\d+ kB smaller\)\. Lint again to check\.$/m);
+  assert.match(run.stderr, /^slimdeer: shrinking 4 images in place \(lossy; git can undo committed images, and any other is copied first\)$/m);
+  assert.match(run.stderr, /^slimdeer: 4 images, 1\.0 MB → \d+ kB \(\d+ kB smaller\); kept 4 originals in node_modules\/\.cache\/slimdeer\/originals\. Lint again to check\.$/m);
   assert.deepEqual(oxlint(dir).found, []);
   assert.equal(slimdeer(dir, "--flagged").stdout.trim(), "the last lint here left no images to shrink with --flagged");
 });
@@ -151,10 +157,191 @@ test("files fixed with the command aren't flagged again, even on a fresh clone",
   assert.match(after.stderr, /measuring 3 images not in the cache yet/);
 });
 
-test("a fixed target is measured and repeated in the command", () => {
+test("a fixed target is measured and repeated in both commands, and the review it gives reads what the lint measured", () => {
   const dir = project({ files: { "src/App.jsx": 'import ball from "./assets/crystal-ball.png";\n' }, options: { target: 70 }, images: ["src/assets/crystal-ball.png"] });
   const [found] = oxlint(dir).found;
-  assert.match(found.message, / \(quality 7\d\/100\)\. Run: npx oxlint-plugin-slimdeer src\/assets\/crystal-ball\.png --target 70$/);
+  assert.match(found.message, / \(quality 7\d\/100\)\. Lossy, so see it first: npx oxlint-plugin-slimdeer --review src\/assets\/crystal-ball\.png --target 70; then, to shrink it, run: npx oxlint-plugin-slimdeer src\/assets\/crystal-ball\.png --target 70$/);
+  const review = slimdeer(dir, "--review", "src/assets/crystal-ball.png", "--target", "70");
+  assert.equal(review.status, 0, review.stderr);
+  assert.doesNotMatch(review.stderr, /measuring/);
+  assert.match(review.stdout, /^slimdeer: 1 image could be /);
+});
+
+test("the review a warning gives carries the rule's thresholds and the settings' cache folder", () => {
+  const files = { "src/App.jsx": 'import ball from "./assets/crystal-ball.png";\n' };
+  const dir = project({ files, options: { target: 70, minSavedBytes: 1000, minSavedPercent: 5 }, images: ["src/assets/crystal-ball.png"] });
+  const config = JSON.parse(readFileSync(join(dir, ".oxlintrc.json"), "utf8"));
+  config.settings = { slimdeer: { cacheDir: ".slimdeer" } };
+  writeFileSync(join(dir, ".oxlintrc.json"), JSON.stringify(config));
+  const [found] = oxlint(dir).found;
+  const command = "npx oxlint-plugin-slimdeer --review src/assets/crystal-ball.png --cache-dir .slimdeer --min-saved-bytes 1000 --min-saved-percent 5 --target 70";
+  assert.ok(found.message.endsWith(`Lossy, so see it first: ${command}; then, to shrink it, run: npx oxlint-plugin-slimdeer src/assets/crystal-ball.png --target 70`), found.message);
+  // as given, it shows the image from the lint's cache folder, without measuring it again
+  rmSync(join(dir, "node_modules"), { recursive: true, force: true });
+  const review = slimdeer(dir, ...command.split(" ").slice(2));
+  assert.equal(review.status, 0, review.stderr);
+  assert.doesNotMatch(review.stderr, /measuring/);
+  assert.match(review.stdout, /^slimdeer: 1 image could be /);
+});
+
+test("a score shown as 80 keeps the warning as it was; one shown as 79 gives the review first, and a lossless result never does", () => {
+  const ball = readFileSync(join(plugin, "example/src/assets/crystal-ball.png"));
+  const files = { "src/App.jsx": 'export const a = "/a.png";\nexport const b = "/b.png";\nexport const c = "/c.png";\n' };
+  const dir = project({ files, options: { measure: "never", scan: "referenced" }, images: [] });
+  mkdirSync(join(dir, "public"));
+  for (const [name, score, outcome] of [["a", 79.5, "hit"], ["b", 79.4, "hit"], ["c", 70, "lossless"]]) {
+    const bytes = Buffer.concat([ball, Buffer.from(name)]);
+    writeFileSync(join(dir, `public/${name}.png`), bytes);
+    write(cacheDir(dir), key(bytes), { original: bytes.length, compressed: bytes.length - 20000, outcome, score });
+  }
+  const ending = (name) => oxlint(dir).found.find((d) => d.message.startsWith(`${name}.png `)).message.split(".png could be ")[1].replace(/^.*?\)\./, "");
+  assert.equal(ending("a"), " Run: npx oxlint-plugin-slimdeer public/a.png");
+  assert.equal(ending("b"), " Lossy, so see it first: npx oxlint-plugin-slimdeer --review public/b.png; then, to shrink it, run: npx oxlint-plugin-slimdeer public/b.png");
+  assert.match(oxlint(dir).found.find((d) => d.message.startsWith("c.png ")).message, /, losslessly\. Run: npx oxlint-plugin-slimdeer public\/c\.png$/);
+});
+
+test("a warning's commands, for the platform's shell: the review first below quality 80", () => {
+  const low = { outcome: "hit", score: 76.4 };
+  assert.deepEqual(commands("public/team.jpg", { outcome: "hit", score: 79.5 }, {}, "linux"), { shrink: { text: "npx oxlint-plugin-slimdeer public/team.jpg", shell: "" } });
+  assert.equal(commands("public/team.jpg", { outcome: "lossless", score: 70 }, {}, "linux").review, undefined);
+  // the defaults are left out, and the rest is what the warning was measured with
+  assert.equal(commands("public/team.jpg", low, { minSavedBytes: 4096, minSavedPercent: 10 }, "linux").review.text, "npx oxlint-plugin-slimdeer --review public/team.jpg");
+  const steps = commands("public/team.jpg", low, { target: 76, minSavedBytes: 0, minSavedPercent: 5, cacheDir: ".slimdeer" }, "linux");
+  assert.deepEqual(steps, {
+    shrink: { text: "npx oxlint-plugin-slimdeer public/team.jpg --target 76", shell: "" },
+    review: { text: "npx oxlint-plugin-slimdeer --review public/team.jpg --cache-dir .slimdeer --min-saved-bytes 0 --min-saved-percent 5 --target 76", shell: "" },
+  });
+  assert.equal(reviewSteps(steps), "Lossy, so see it first: npx oxlint-plugin-slimdeer --review public/team.jpg --cache-dir .slimdeer --min-saved-bytes 0 --min-saved-percent 5 --target 76; then, to shrink it, run: npx oxlint-plugin-slimdeer public/team.jpg --target 76");
+  // each on a line of its own with nothing after it, as a line copied whole must run (cmd.exe would
+  // take a ";" as part of the last path)
+  const lines = reviewSteps(steps, true);
+  assert.equal(lines, "Lossy, so see it first:\nnpx oxlint-plugin-slimdeer --review public/team.jpg --cache-dir .slimdeer --min-saved-bytes 0 --min-saved-percent 5 --target 76\nThen, to shrink it, run:\nnpx oxlint-plugin-slimdeer public/team.jpg --target 76");
+  assert.equal(lines.replaceAll("\n", " ").replace(" Then,", "; then,"), reviewSteps(steps));
+  // on Windows, a name PowerShell has to quote: both in PowerShell
+  const windows = commands("public/my team.jpg", low, {}, "win32");
+  assert.deepEqual([windows.review.shell, windows.shrink.shell], [" in PowerShell", " in PowerShell"]);
+  assert.match(windows.review.text, /^& .+ --review 'public\/my team\.jpg'$/);
+  assert.equal(reviewSteps(windows), `Lossy, so see it first in PowerShell: ${windows.review.text}; then, to shrink it, run in PowerShell: ${windows.shrink.text}`);
+  // a cache folder only PowerShell takes as typed: the review alone
+  const folder = commands("public/team.jpg", low, { cacheDir: "my cache" }, "win32");
+  assert.match(reviewSteps(folder), /^Lossy, so see it first in PowerShell: & .+ --review public\/team\.jpg --cache-dir 'my cache'; then, to shrink it, run: npx oxlint-plugin-slimdeer public\/team\.jpg$/);
+});
+
+test("below quality 80, a warning too wide for oxlint's default output puts each command on a line of its own", () => {
+  const lead = "  ! slimdeer(compressible-image): ";
+  const dir = project({ files: { "src/App.jsx": 'export const p = "/p.jpg";\n' }, images: ["public/photo.jpg"] });
+  cpSync(join(dir, "public/photo.jpg"), join(dir, "public/p.jpg"));
+  // the photo's warning names it three times and its folder twice: the paths that make its one-line
+  // warning, after oxlint's lead, `width` columns wide
+  const base = columns(lead + oxlint(dir).found[0].message) - 3 * "p.jpg".length;
+  const at = (width, letter) => {
+    for (let folder = 1; ; folder++) {
+      const name = (width - base - 2 * (folder + 1)) / 3;
+      if (Number.isInteger(name)) return `${"d".repeat(folder)}/${letter.repeat(name - ".jpg".length)}.jpg`;
+    }
+  };
+  // oxlint keeps 398 columns whole and wraps 399; and a far longer path, which needs quotes
+  const wide = { 397: at(397, "a"), 398: at(398, "b"), 399: at(399, "c"), 400: at(400, "e"), far: `${"campaign-".repeat(8)}folder/team photo, final.jpg` };
+  for (const path of Object.values(wide)) {
+    mkdirSync(join(dir, "public", dirname(path)), { recursive: true });
+    cpSync(join(dir, "public/photo.jpg"), join(dir, "public", path));
+  }
+  writeFileSync(join(dir, "src/App.jsx"), Object.values(wide).map((path, i) => `export const a${i} = "/${path}";\n`).join(""));
+  // as this platform's shell takes them (a name with a space needs PowerShell on Windows)
+  const commands = (path) => {
+    const [review, shrink] = [reviewCommand([`public/${path}`]), shrinkCommand([`public/${path}`])];
+    return { review: review.text, shrink: shrink.text, see: `Lossy, so see it first${review.shell}:`, next: `to shrink it, run${shrink.shell}:` };
+  };
+  const oneLine = (path) => {
+    const { review, shrink, see, next } = commands(path);
+    return `${see} ${review}; then, ${next} ${shrink}`;
+  };
+  const named = (path) => (message) => message.startsWith(`${basename(path)} `);
+  // a format named: one line, which none of them wraps
+  const messages = oxlint(dir).found.map(({ message }) => message);
+  for (const [width, path] of Object.entries(wide)) {
+    const message = messages.find(named(path));
+    assert.ok(message.endsWith(` ${oneLine(path)}`), message);
+    if (width !== "far") assert.equal(columns(lead + message), Number(width));
+  }
+  assert.ok(eslint(dir).found.every(({ message }) => !message.includes("\n")));
+  // in ESLint's --concurrency threads too, whose process.argv names their own script: two files, as
+  // ESLint lints one file in its own thread
+  if (eslintMajor > 9 || (eslintMajor === 9 && eslintMinor >= 34)) {
+    cpSync(join(dir, "src/App.jsx"), join(dir, "src/Copy.jsx"));
+    const threads = eslint(dir, "--concurrency", "2", "src").found;
+    rmSync(join(dir, "src/Copy.jsx"));
+    assert.equal(threads.length, 2 * Object.keys(wide).length);
+    assert.ok(threads.every(({ message }) => !message.includes("\n")), threads.map(({ message }) => message).join("\n"));
+  }
+  // in GitHub Actions, oxlint prints its github format unasked, and wherever CI is set (GitHub sets it
+  // on every runner) it colors its default output even into a pipe
+  const env = { ...process.env };
+  for (const name of ["AI_AGENT", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "GITHUB_ACTIONS", "CI", "FORCE_COLOR"]) delete env[name];
+  const run = (bin, extra = {}) => spawnSync(process.execPath, [bin], { cwd: dir, env: { ...env, ...extra }, encoding: "utf8", timeout: 300_000 });
+  // ESLint's own output: one line too, as it never wraps one
+  const stylish = run(join(plugin, "node_modules", "eslint", "bin", "eslint.js"));
+  assert.equal(stylish.status, 0, stylish.stderr);
+  for (const path of Object.values(wide)) assert.ok(stylish.stdout.includes(` ${oneLine(path)} `), stylish.stdout);
+  // oxlint's default output, as a person runs it: each warning's first line and the ones that continue
+  // it ("  | "); a wrap there would cut a command
+  const lint = run(join(plugin, "node_modules", "oxlint", "bin", "oxlint"));
+  assert.equal(lint.status, 0, lint.stderr);
+  const lines = lint.stdout.split("\n");
+  const block = (path) => {
+    const first = lines.findIndex((line) => /^ {2}\S slimdeer\(compressible-image\): /.test(line) && named(path)(line.slice(lead.length)));
+    let end = first + 1;
+    while (/^ {2}[|│] /.test(lines[end])) end++;
+    return lines.slice(first, end).map((line) => line.slice(4));
+  };
+  for (const width of ["397", "398"]) assert.deepEqual(block(wide[width]), [`slimdeer(compressible-image): ${messages.find(named(wide[width]))}`], lint.stdout);
+  for (const width of ["399", "400", "far"]) {
+    const { review, shrink, see, next } = commands(wide[width]);
+    const [first, ...rest] = block(wide[width]);
+    assert.ok(first.endsWith(` ${see}`), lint.stdout);
+    assert.deepEqual(rest, [review, `Then, ${next}`, shrink], lint.stdout);
+  }
+  // the format oxlint gives coding agents puts those lines back on one, a space for each line break
+  const agent = run(join(plugin, "node_modules", "oxlint", "bin", "oxlint"), { CLAUDECODE: "1" });
+  assert.equal(agent.status, 0, agent.stderr);
+  // oxlint 1.60, the oldest the peer range allows, has no such format: agents get its default output,
+  // each command on a line of its own as above
+  if (!/^src\/App\.jsx:\d+:\d+: warning /m.test(agent.stdout)) {
+    const continued = agent.stdout.split("\n").filter((line) => /^ {2}[|│] /.test(line)).map((line) => line.slice(4));
+    for (const width of ["399", "400", "far"]) assert.ok(continued.includes(commands(wide[width]).review), agent.stdout);
+    return;
+  }
+  for (const width of ["397", "398"]) assert.ok(agent.stdout.includes(oneLine(wide[width])), agent.stdout);
+  for (const width of ["399", "400", "far"]) {
+    const { review, shrink, see, next } = commands(wide[width]);
+    assert.ok(agent.stdout.includes(`${see} ${review} Then, ${next} ${shrink}\n`), agent.stdout);
+  }
+});
+
+test("a warning's review of another package's image reads the cache folder the lint measured it into", () => {
+  const files = {
+    "packages/app/package.json": "{}",
+    "packages/app/src/App.jsx": 'import photo from "../../shared/assets/photo.jpg";\nexport default photo;\n',
+    "packages/shared/package.json": "{}",
+  };
+  const dir = project({ files, images: [] });
+  mkdirSync(join(dir, "packages/shared/assets"));
+  cpSync(join(plugin, "example/public/photo.jpg"), join(dir, "packages/shared/assets/photo.jpg"));
+  const app = join(dir, "packages/app");
+  const config = join(dir, ".oxlintrc.json");
+  // --cache-dir starts at each image's package: from there, the way to the lint's folder
+  for (const [settings, folder] of [[undefined, "../app/node_modules/.cache/slimdeer"], [{ slimdeer: { cacheDir: ".slimdeer" } }, "../app/.slimdeer"]]) {
+    writeFileSync(config, JSON.stringify({ ...JSON.parse(readFileSync(config, "utf8")), settings }));
+    const [found] = oxlint(app, "-c", config).found;
+    const review = ["--review", "../shared/assets/photo.jpg", "--cache-dir", folder];
+    assert.ok(found.message.endsWith(`Lossy, so see it first: npx oxlint-plugin-slimdeer ${review.join(" ")}; then, to shrink it, run: npx oxlint-plugin-slimdeer ../shared/assets/photo.jpg`), found.message);
+    const run = slimdeer(app, ...review);
+    assert.equal(run.status, 0, run.stderr);
+    assert.doesNotMatch(run.stderr, /measuring/);
+    assert.match(run.stdout, /^slimdeer: 1 image could be /);
+  }
+  // and leaves no cache folder in the image's package
+  assert.deepEqual(readdirSync(join(dir, "packages/shared")).sort(), ["assets", "package.json"]);
 });
 
 test("thresholds keep small savings quiet", () => {
@@ -250,6 +437,22 @@ test("editors are told apart by the linter's script, not by the project's folder
   for (const script of commands) assert.equal(editor(["node", script], {}), false, script);
 });
 
+test("ESLint's own command is told by its script, as its output never wraps a warning", () => {
+  const eslints = [
+    "/code/app/node_modules/eslint/bin/eslint.js",
+    "/code/app/node_modules/.bin/eslint",
+    "C:\\code\\app\\node_modules\\eslint\\bin\\eslint.js",
+    "/code/app/node_modules/.pnpm/eslint@10.14.0/node_modules/eslint/bin/eslint.js",
+    // a --concurrency thread's, whose process.argv is its own
+    "/code/app/node_modules/eslint/lib/eslint/worker.js",
+    "C:\\code\\app\\node_modules\\eslint\\lib\\eslint\\worker.js",
+  ];
+  for (const script of eslints) assert.equal(eslintCommand(["node", script]), true, script);
+  const others = ["/code/app/node_modules/.bin/oxlint", "/code/app/node_modules/oxlint/bin/oxlint", "/code/eslint/node_modules/.bin/nx", "/code/app/node_modules/.bin/eslint_d"];
+  for (const script of others) assert.equal(eslintCommand(["node", script]), false, script);
+  assert.equal(eslintCommand(["node"]), false);
+});
+
 test("an editor that waits for measuring still leaves a core to the editor", () => {
   const files = {
     "src/App.jsx": 'import ball from "./assets/crystal-ball.png";\n',
@@ -313,18 +516,79 @@ test("a lint whose cache folder can't be written says its images weren't checked
 });
 
 test("an image slimdeer can't take is named on stderr, not silently skipped", () => {
-  const files = {
-    "src/App.jsx": 'import fade from "./assets/fade.png";\nimport fake from "./assets/fake.png";\n',
-    // slimdeer's engine panics on this image at target 90 (a bug upstream); if it ever stops, this
-    // test needs another image it fails on
-    "src/assets/fade.png": fade(),
-    "src/assets/fake.png": "not an image ".repeat(400),
-  };
-  const dir = project({ files, options: { target: 90 }, images: [] });
+  const files = { "src/App.jsx": 'import fake from "./assets/fake.png";\n', "src/assets/fake.png": "not an image ".repeat(400) };
+  const dir = project({ files, images: [] });
   const { found, stderr } = oxlint(dir);
   assert.deepEqual(found, []);
-  assert.match(stderr, /^slimdeer: src\/assets\/fade\.png: slimdeer couldn't compress this image: unreachable \(a bug in HeyDeer's slimdeer engine: please report it at https:\/\/github\.com\/heydeer\/slimdeer\/issues\)$/m);
   assert.match(stderr, /^slimdeer: skipped src\/assets\/fake\.png: not a PNG or JPEG$/m);
+});
+
+// the engine's words for its two known bugs (known.js), as 0.6.4 cached them too, and a panic of another kind
+const FLAT = "slimdeer couldn't compress this image: no such JPEG quality or table: Options { quality: 0, quant_table: Some(2), full_chroma: false, progressive: true }";
+const PANIC = "slimdeer couldn't compress this image: unreachable (a bug in HeyDeer's slimdeer engine: please report it at https://github.com/heydeer/slimdeer/issues)";
+const KNOWN = [
+  `slimdeer: public/flat.jpg: slimdeer 0.3.1 can't measure a flat-color JPEG (a known bug, reported with a fix: https://github.com/heydeer/slimdeer/pull/10). To stop seeing this, add "public/flat.jpg" to the rule's "exclude" option`,
+  `slimdeer: src/assets/fade.png: slimdeer 0.3.1 fails on this PNG's fade to transparent at target 85 (a known bug, reported with a fix: https://github.com/heydeer/slimdeer/pull/9); at the automatic target it is measured. To stop seeing this, add "src/assets/fade.png" to the rule's "exclude" option`,
+];
+// two files name each image, and so do the files that use them
+const NAMING = 'export const flat = "/flat.jpg";\nexport const fade = "./assets/fade.png";\nexport const board = "./assets/board.png";\n';
+
+test("a known bug of the engine is named once a run, with its report and the rule's option that leaves it out, and fails nothing", () => {
+  // slimdeer's engine fails on both at target 85 (known.js); if it ever stops, known.test.js says so
+  const files = { "src/A.jsx": NAMING, "src/B.jsx": NAMING, "public/flat.jpg": flatJpeg(), "src/assets/fade.png": fade() };
+  const dir = project({ files, options: { target: 85 }, images: [] });
+  // the third image panicked another way, as a cached failure says
+  const other = join(dir, "src/assets/board.png");
+  writeFileSync(other, board());
+  write(cacheDir(dir), key(board(), 85), { skipped: PANIC, failed: true });
+  const once = (stderr, line) => stderr.split("\n").filter((each) => each === line).length;
+  for (const run of ["measured", "read from the cache"]) {
+    const { found, stderr } = oxlint(dir, "src");
+    assert.deepEqual(found, [], run);
+    for (const line of KNOWN) assert.equal(once(stderr, line), 1, `${run}\n${stderr}`);
+    // the engine's own words only for the panic no known bug explains, which asks for a report
+    assert.equal(once(stderr, `slimdeer: src/assets/board.png: ${PANIC}`), 1, `${run}\n${stderr}`);
+    assert.deepEqual([stderr.includes(FLAT), stderr.split(PANIC).length], [false, 2], `${run}\n${stderr}`);
+  }
+  // the way out it gives works
+  writeFileSync(join(dir, ".oxlintrc.json"), JSON.stringify({ jsPlugins: [join(plugin, "src", "index.js")], rules: { "slimdeer/compressible-image": ["warn", { target: 85, exclude: ["public/flat.jpg", "src/assets/fade.png"] }] } }));
+  const { stderr } = oxlint(dir, "src");
+  assert.doesNotMatch(stderr, /flat\.jpg|fade\.png/);
+});
+
+test("a failure 0.6.4 cached in the engine's words alone is named as the known bug it is in the lint", () => {
+  const files = { "src/A.jsx": NAMING, "public/flat.jpg": flatJpeg(), "src/assets/fade.png": fade() };
+  const dir = project({ files, options: { target: 85 }, images: [] });
+  write(cacheDir(dir), key(flatJpeg(), 85), { skipped: FLAT, failed: true });
+  write(cacheDir(dir), key(fade(), 85), { skipped: PANIC, failed: true });
+  const { found, stderr } = oxlint(dir, "src");
+  assert.deepEqual(found, []);
+  // nothing measured: both came from the cache
+  assert.doesNotMatch(stderr, /^slimdeer: measur/m);
+  for (const line of KNOWN) assert.ok(stderr.split("\n").includes(line), stderr);
+});
+
+test("a known bug fills a committed cacheDir as a result does, so a lint with measure \"never\" names it from there", () => {
+  const files = { "src/A.jsx": NAMING, "public/flat.jpg": flatJpeg(), "src/assets/fade.png": fade() };
+  const dir = project({ files, options: { target: 85, measure: "never" }, images: [] });
+  const config = join(dir, ".oxlintrc.json");
+  writeFileSync(config, JSON.stringify({ ...JSON.parse(readFileSync(config, "utf8")), settings: { slimdeer: { cacheDir: ".slimdeer" } } }));
+  const check = slimdeer(dir, "--check", "--cache-dir", ".slimdeer", "--target", "85");
+  assert.equal(check.status, 0, check.stderr);
+  // the same on every machine, unlike other failures, so kept where results are, and marked
+  assert.deepEqual(read(join(dir, ".slimdeer"), key(flatJpeg(), 85)), { skipped: FLAT, failed: true, known: "flat" });
+  assert.deepEqual(read(join(dir, ".slimdeer"), key(fade(), 85)), { skipped: PANIC, failed: true, known: "fade" });
+  // a fresh clone, as in CI: the committed folder alone, and no --check to ask for
+  rmSync(join(dir, "node_modules"), { recursive: true, force: true });
+  const once = (stderr, line) => stderr.split("\n").filter((each) => each === line).length;
+  const { found, stderr } = oxlint(dir, "src");
+  assert.deepEqual(found, []);
+  for (const line of KNOWN) assert.equal(once(stderr, line), 1, stderr);
+  assert.doesNotMatch(stderr, /measure is "never"|^slimdeer: measur/m);
+  // run from the folder above, the paths shown start there, and the option's at the project's folder
+  const outside = oxlint(dirname(dir), "-c", config, join(basename(dir), "src"));
+  const line = `slimdeer: ${basename(dir)}/${KNOWN[0].slice("slimdeer: ".length)} (its paths start at ${basename(dir)})`;
+  assert.ok(outside.stderr.split("\n").includes(line), outside.stderr);
 });
 
 test("a Git LFS pointer the lint measures is named as one, as --check names it", () => {
@@ -421,6 +685,85 @@ test("an explicit target has no quality floor, and the lint says nothing of one"
   assert.doesNotMatch(stderr, /visible difference/);
 });
 
+// the line a run ends with when it measured images and flags none
+const VERDICT = /^slimdeer: .*, so (?:it isn't|none is) flagged$/m;
+
+test("a lint that measured images and flags none ends saying so, once, with the rule's thresholds", () => {
+  // each saves about 1.2 kB, too little for a warning: one the code names, and one the project scan finds
+  const files = { "src/App.jsx": 'import logo from "./assets/logo.png";\n', "src/assets/logo.png": tight(1), "public/other.png": tight(2) };
+  const dir = project({ files, images: [] });
+  const first = oxlintSummary(dir).trimEnd().split("\n");
+  assert.match(first.at(-2), /^slimdeer: measured 2 images in \d+\.\d s; later runs read the cache$/);
+  assert.equal(first.at(-1), "slimdeer: none of the 2 images measured could be at least 4 KiB and 10% smaller, so none is flagged");
+  // a later run reads the cache, and says nothing: the first run said it
+  assert.doesNotMatch(oxlintSummary(dir), /slimdeer:/);
+  // a new image is measured, and the others read from the cache
+  writeFileSync(join(dir, "public/new.png"), tight(3));
+  assert.match(oxlintSummary(dir), /\nslimdeer: measured 1 image in .*\nslimdeer: none of the 3 images checked could be at least 4 KiB and 10% smaller, so none is flagged\n$/);
+  // the rule's own thresholds
+  const one = project({ files: { "src/App.jsx": files["src/App.jsx"], "src/assets/logo.png": tight(1) }, images: [], options: { minSavedBytes: 1000, minSavedPercent: 20 } });
+  assert.match(oxlintSummary(one), /^slimdeer: the image measured couldn't be at least 1\.0 kB and 20% smaller, so it isn't flagged$/m);
+});
+
+test("the line is left out when an image is flagged or a comment keeps one, with --quiet and in a machine format", () => {
+  const files = { "src/App.jsx": 'import logo from "./assets/logo.png";\nimport board from "./assets/board.png";\n', "src/assets/logo.png": tight(1), "src/assets/board.png": board() };
+  const flagged = oxlintSummary(project({ files, images: [] }));
+  assert.match(flagged, /^slimdeer: 1 flagged image could be /m);
+  assert.doesNotMatch(flagged, VERDICT);
+  // board.png would get a warning, so "none" would be untrue
+  const kept = { ...files, "src/App.jsx": 'import logo from "./assets/logo.png";\n// oxlint-disable-next-line slimdeer/compressible-image\nimport board from "./assets/board.png";\n' };
+  const quietly = oxlintSummary(project({ files: kept, images: [] }));
+  assert.match(quietly, /^slimdeer: measured 2 images in /m);
+  assert.doesNotMatch(quietly, VERDICT);
+  // as the summary is, however the format is spelled
+  const plain = { "src/App.jsx": 'import logo from "./assets/logo.png";\n', "src/assets/logo.png": tight(1) };
+  const json = (spelled) => spawnSync(process.execPath, [join(plugin, "node_modules", "oxlint", "bin", "oxlint"), spelled], { cwd: project({ files: plain, images: [] }), encoding: "utf8", timeout: 300_000 }).stderr;
+  for (const stderr of [oxlintSummary(project({ files: plain, images: [] }), "--quiet"), oxlint(project({ files: plain, images: [] })).stderr, json("-fjson"), json("-f=json")]) {
+    assert.match(stderr, /^slimdeer: measured 1 image in /m);
+    assert.doesNotMatch(stderr, VERDICT);
+  }
+});
+
+// chmod keeps neither Windows nor root out
+test("a lint where one package's measuring failed doesn't end saying no image is flagged", { skip: process.platform === "win32" || process.getuid?.() === 0 }, (t) => {
+  const files = {
+    "packages/a/package.json": "{}",
+    "packages/a/src/App.jsx": 'import logo from "./logo.png";\n',
+    "packages/a/src/logo.png": tight(1),
+    "packages/b/package.json": "{}",
+    "packages/b/src/App.jsx": 'import logo from "./logo.png";\n',
+    "packages/b/src/logo.png": tight(2),
+  };
+  const dir = project({ files, images: [] });
+  // b's batch can't write its cache, so b's image isn't checked, and "none" would be untrue
+  const modules = join(dir, "packages/b/node_modules");
+  mkdirSync(modules);
+  chmodSync(modules, 0o555);
+  t.after(() => chmodSync(modules, 0o755));
+  const stderr = oxlintSummary(dir);
+  assert.match(stderr, /^slimdeer: measured 1 image in /m);
+  assert.match(stderr, /^slimdeer: measuring failed, so the images not in the cache yet weren't checked: /m);
+  assert.doesNotMatch(stderr, VERDICT);
+});
+
+test("after the quality floor's line, the run's last line agrees with it, or the floor's line is the last", () => {
+  // fade.png's best looks visibly different: the floor's line already says why it gets no warning
+  const alone = oxlintSummary(project({ files: { "src/App.jsx": 'import fade from "./assets/fade.png";\n', "src/assets/fade.png": fade() }, images: [] })).trimEnd().split("\n");
+  assert.match(alone.at(-1), /^slimdeer: it can't be made smaller without a visible difference \(its best quality is below 70\), so it isn't reported; /);
+  // with an image that saves too little: neither could save enough without a visible difference
+  const files = { "src/App.jsx": 'import fade from "./assets/fade.png";\nimport logo from "./assets/logo.png";\n', "src/assets/fade.png": fade(), "src/assets/logo.png": tight(1) };
+  const dir = project({ files, images: [] });
+  assert.deepEqual(oxlintSummary(dir).trimEnd().split("\n").slice(-2), [
+    "slimdeer: 1 of them can't be made smaller without a visible difference (its best quality is below 70), so it isn't reported; npx oxlint-plugin-slimdeer --check names it",
+    "slimdeer: none of the 2 images measured could be at least 4 KiB and 10% smaller without a visible difference, so none is flagged",
+  ]);
+  // fade.png read from the cache, which says no floor line: the verdict still holds for it
+  writeFileSync(join(dir, "src/assets/new.png"), tight(2));
+  const later = oxlintSummary(dir);
+  assert.doesNotMatch(later, /can't be made smaller/);
+  assert.match(later, /^slimdeer: none of the 3 images checked could be at least 4 KiB and 10% smaller without a visible difference, so none is flagged$/m);
+});
+
 test("aliases resolve, including subpath imports that start with #", () => {
   const files = { "src/App.jsx": 'import a from "@/assets/crystal-ball.png";\nimport b from "#img/photo.jpg";\n' };
   const dir = project({ files, images: ["src/assets/crystal-ball.png", "public/photo.jpg"] });
@@ -462,7 +805,7 @@ test("the most specific tsconfig alias wins, with fallbacks only inside that map
   cpSync(join(dir, "public/photo.jpg"), join(dir, "src/assets/photo.jpg"));
   const { found } = oxlint(dir);
   assert.equal(found.length, 2);
-  assert.ok(found.some(({ message }) => message.endsWith("Run: npx oxlint-plugin-slimdeer public/photo.jpg")));
+  assert.ok(found.some(({ message }) => message.endsWith("run: npx oxlint-plugin-slimdeer public/photo.jpg")));
   assert.ok(found.some(({ message }) => message.endsWith("Run: npx oxlint-plugin-slimdeer public/hero.png")));
   rmSync(join(dir, "public/photo.jpg"));
   assert.deepEqual(names(oxlint(dir)), ["hero.png"], "a missing specific mapping must not use the broader alias");
@@ -609,8 +952,6 @@ test("a run out of time whose file turns the rule off reports on the next file, 
   assert.doesNotMatch(ignored.stderr, /so it fails/);
 });
 
-const [eslintMajor, eslintMinor] = JSON.parse(readFileSync(join(plugin, "node_modules", "eslint", "package.json"), "utf8")).version.split(".").map(Number);
-
 test("ESLint's --concurrency threads say once what they measure", { skip: eslintMajor < 9 || (eslintMajor === 9 && eslintMinor < 34) }, () => {
   const files = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`src/F${i}.jsx`, 'export const a = "./assets/crystal-ball.png";\n']));
   const dir = project({ files, images: ["src/assets/crystal-ball.png", "public/unused-fire.png"] });
@@ -649,17 +990,18 @@ test("an image code spells in two cases is one image: one full warning, one row,
   assert.equal(handled(slimdeer(dir, "--flagged").stdout).length, 1);
 });
 
-test("an image named in several files gets one full warning, then short ones", () => {
+test("an image named in several files gets one full warning, then short ones, which below quality 80 give the review first too", () => {
   const files = {
-    "src/A.jsx": 'import ball from "./assets/crystal-ball.png";\n',
-    "src/B.jsx": 'import ball from "./assets/crystal-ball.png";\n',
+    "src/A.jsx": 'import ball from "./assets/crystal-ball.png";\nexport const photo = "/photo.jpg";\n',
+    "src/B.jsx": 'import ball from "./assets/crystal-ball.png";\nexport const photo = "/photo.jpg";\n',
   };
-  const dir = project({ files, images: ["src/assets/crystal-ball.png"] });
+  const dir = project({ files, images: ["src/assets/crystal-ball.png", "public/photo.jpg"] });
   const { found } = oxlint(dir);
-  assert.equal(found.length, 2);
-  assert.equal(found.filter((d) => /and look .* \(quality \d+\/100\)/.test(d.message)).length, 1);
+  assert.equal(found.length, 4);
+  assert.equal(found.filter((d) => /and look .* \(quality \d+\/100\)/.test(d.message)).length, 2);
   assert.equal(found.filter((d) => d.message.endsWith("as warned where it's first used. Run: npx oxlint-plugin-slimdeer src/assets/crystal-ball.png")).length, 1);
-  assert.match(oxlintSummary(dir), /^slimdeer: 1 flagged image \(2 warnings\) could be/m);
+  assert.equal(found.filter((d) => d.message === "photo.jpg could be 64% smaller (235 kB → 85 kB), as warned where it's first used. Lossy, so see it first: npx oxlint-plugin-slimdeer --review public/photo.jpg; then, to shrink it, run: npx oxlint-plugin-slimdeer public/photo.jpg").length, 1);
+  assert.match(oxlintSummary(dir), /^slimdeer: 2 flagged images \(4 warnings\) could be/m);
 });
 
 test("packages that share a cache folder each get their images measured", () => {

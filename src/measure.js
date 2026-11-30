@@ -9,10 +9,11 @@ import { oldCacheLines } from "./compat.js";
 import { baseOf, equalTarget, FORMATS, leftOut, there } from "./convert.js";
 import { copyOf } from "./copies.js";
 import { kind, unsupported } from "./images.js";
+import { knownFailure } from "./known.js";
 import { marked } from "./marker.js";
 import { convertLine, progressLine, startLine } from "./progress.js";
 import { excluded, physical, projectImages, projectRoot } from "./scan.js";
-import { plain } from "./shrink.js";
+import { cached as inCache, plain } from "./shrink.js";
 import { pathFrom, printable } from "./text.js";
 
 // An image a failed cache folder kept from being measured: its message says why in full (for JSON,
@@ -22,13 +23,19 @@ const NOT_MEASURED = "not measured: ";
 /**
  * What a check finds under `inputs`, printing nothing on stdout: on stderr only the measuring count,
  * and why measuring failed, if it did.
- * Resolves { rows, declined, missed, errors, counts, builds }:
+ * Resolves { rows, declined, missed, known, stored, errors, counts, builds }:
  * - rows: [{ file, path, root, target, original, compressed, outcome, score }], the images that clear
  *   both thresholds, smallest saving first; `path` is from `cwd`, `root` the image's project;
  * - declined: [{ file, path, original, score }], images the automatic target turned down, as nothing
  *   it found looks better than visibly different (engine.js), and that would otherwise be listed;
  * - missed: [{ file, path, original, score }], the other images for which no smaller file reaches the
  *   target (a target given, mostly), with the best score found;
+ * - known: [{ file, path, bug, target }], the images a known bug of slimdeer's engine keeps
+ *   from being measured at `target` (known.js knownBug()), in the order found: not errors, as slimdeer
+ *   just can't make them smaller, and counted as measured or cached;
+ * - stored: [{ file, path, reason }], files in a slimdeer cache folder (shrink.js cached()), a kept
+ *   original most likely, as a find or an explicit path reaches them: nobody's image to shrink, so
+ *   neither measured nor listed, and counted as skipped;
  * - errors: [{ file, path, message }], what couldn't be checked, in the order found, each also given
  *   to `onError` then, if given;
  * - counts: { checked, measured, cached, skipped, packages };
@@ -42,8 +49,9 @@ const NOT_MEASURED = "not measured: ";
  *
  * With `format` ("webp", "avif"), each image is then measured as that format at its equal target
  * (convert.js), the results kept in its project's local cache folder alone. Resolves { format, rows, notWorthIt,
- * leftOut, missed, declined, errors, counts, builds }, the last four as without `format`, except that
- * an image whose copy this run measured counts as measured:
+ * leftOut, missed, declined, known, stored, errors, counts, builds }, the last six as without `format`, except
+ * that an image whose copy this run measured counts as measured, and `known` has the copies a known bug
+ * keeps from being measured too, each with its `format` and its copy's target:
  * - rows: [{ file, path, root, type, target, equal, original, compressed, score, sameFormat, base,
  *   output, outputExists, preview }], the copies smaller than their base by both thresholds, the
  *   smallest saving beyond it first. `type` is the image's own ("png", "jpeg"), `target` the one
@@ -78,8 +86,17 @@ export async function measureAll(inputs, { cwd = process.cwd(), target, minSaved
   const cached = new Set(); // the images counted as cached
   const groups = new Map(); // project root -> its cache folders and its images
   const left = []; // with `format`, the images not measured as that format, and why
+  const stored = [];
 
   for (const { file, root } of files.values()) {
+    // shrink() refuses these in place, so a line that offered it would lead nowhere, and a check that
+    // listed one would stay at 1 until someone deleted the only copy of an original
+    const reason = inCache(file);
+    if (reason) {
+      counts.skipped++;
+      stored.push({ file, path: pathFrom(cwd, file), reason });
+      continue;
+    }
     try {
       const bytes = readFileSync(file);
       const lint = expected?.get(file);
@@ -105,8 +122,9 @@ export async function measureAll(inputs, { cwd = process.cwd(), target, minSaved
       const dir = customCacheDir ? resolve(root, customCacheDir) : local;
       const k = lint && target === lint.target ? lint.key : key(bytes, target);
       const entry = readFirst(k, dir, local);
-      // a failure kept from an earlier run counts as the error it is, not also as cached
-      if (entry && !entry.skipped) {
+      // a failure kept from an earlier run counts as the error it is, not also as cached; a known bug
+      // of the engine is that image's result
+      if (entry && (!entry.skipped || knownFailure(entry, bytes, target))) {
         counts.cached++;
         cached.add(file);
       }
@@ -122,6 +140,7 @@ export async function measureAll(inputs, { cwd = process.cwd(), target, minSaved
   const rows = [];
   const declined = [];
   const missed = [];
+  const known = [];
   const copies = []; // with `format`, the images to measure as that format
   // the cache folders a "measuring failed" line named (batch()), which packages may share
   const named = new Set([...groups.values()].filter(({ failure }) => failure).map(({ dir }) => dir));
@@ -140,26 +159,36 @@ export async function measureAll(inputs, { cwd = process.cwd(), target, minSaved
           error(file, failure ? `${NOT_MEASURED}${failure.message ?? failure}` : `could not measure this image; run ${again} again`);
           continue;
         }
+        // --cache-dir can prepare a committed cache from results already measured locally. A folder
+        // that can't take them is the error, named once (unless the batch named it already), and
+        // the image is still listed: its result is known.
+        const share = (result) => {
+          if (dir === local || read(dir, k)) return;
+          try {
+            write(dir, k, result);
+          } catch (cause) {
+            // EEXIST or ENOTDIR: a file where the folder, or one it is in, would go
+            const why = cause.code === "EEXIST" || cause.code === "ENOTDIR" ? "a file is in the way" : plain(cause);
+            if (!named.has(dir)) error(dir, `can't write this cache folder: ${why}`);
+          }
+        };
         if (entry.skipped) {
-          error(file, entry.skipped);
+          const bug = knownFailure(entry, bytes, target);
+          if (!bug) {
+            error(file, entry.skipped);
+            continue;
+          }
+          // the same on every machine, unlike other failures (out of memory), so a committed folder
+          // gets it too, for the lint to name (rule.js), marked, as an entry 0.6.4 wrote isn't
+          share({ ...entry, known: bug });
+          known.push({ file, path: pathFrom(cwd, file), bug, target });
           continue;
         }
         if (!valid(entry, original)) {
           error(file, `invalid measurement in ${pathFrom(cwd, dir)}; remove that cache entry and run ${again} again`);
           continue;
         }
-        // --cache-dir can prepare a committed cache from results already measured locally. A folder
-        // that can't take them is the error, named once (unless the batch named it already), and
-        // the image is still listed: its result is known.
-        if (dir !== local && !read(dir, k)) {
-          try {
-            write(dir, k, entry);
-          } catch (cause) {
-            // EEXIST or ENOTDIR: a file where the folder, or one it is in, would go
-            const why = cause.code === "EEXIST" || cause.code === "ENOTDIR" ? "a file is in the way" : plain(cause);
-            if (!named.has(dir)) error(dir, `can't write this cache folder: ${why}`);
-          }
-        }
+        share(entry);
         const path = pathFrom(cwd, file);
         if (format) {
           // slimdeer's own output, which the lint takes as done, as without a format: it has no
@@ -194,7 +223,7 @@ export async function measureAll(inputs, { cwd = process.cwd(), target, minSaved
   }
   // smallest saving first, so the biggest end up next to the totals, where a long output ends
   rows.sort((a, b) => a.original - a.compressed - (b.original - b.compressed));
-  if (!format) return { rows, declined, missed, errors, counts, builds };
+  if (!format) return { rows, declined, missed, known, stored, errors, counts, builds };
   const found = await measureCopies(copies, { format, target, minSavedBytes, minSavedPercent, previewDir, again }, error);
   // an image counts as measured when this run measured its own result or its copy; a copy another
   // run measured while this one waited for the lock is read from the cache, so it counts as cached,
@@ -204,7 +233,7 @@ export async function measureAll(inputs, { cwd = process.cwd(), target, minSaved
     counts.cached--;
     counts.measured++;
   }
-  return { format, rows: found.rows, notWorthIt: found.notWorthIt, leftOut: [...left, ...found.refused], missed: found.missed, declined, errors, counts, builds };
+  return { format, rows: found.rows, notWorthIt: found.notWorthIt, leftOut: [...left, ...found.refused], missed: found.missed, declined, known: [...known, ...found.known], stored, errors, counts, builds };
 }
 
 /**
@@ -252,9 +281,9 @@ async function measure(groups, { target, format, minSavedBytes, minSavedPercent,
 /**
  * measureAll()'s second part, with `format`: measures each of `copies` as that format at its equal
  * target, what the local cache folders lack on one pool and one count, then sorts them into
- * { rows, notWorthIt, refused, missed }, as measureAll() resolves them, `refused` for its leftOut, and
- * `measured`, the images whose copy this run measured. A committed cache folder never gets these: the
- * lint doesn't read them.
+ * { rows, notWorthIt, refused, missed, known }, as measureAll() resolves them, `refused` for its
+ * leftOut, and `measured`, the images whose copy this run measured. A committed cache folder never
+ * gets these: the lint doesn't read them.
  */
 async function measureCopies(copies, { format, target, minSavedBytes, minSavedPercent, previewDir, again }, error) {
   const { name, extension } = FORMATS[format];
@@ -280,6 +309,7 @@ async function measureCopies(copies, { format, target, minSavedBytes, minSavedPe
   const notWorthIt = [];
   const refused = [];
   const missed = [];
+  const known = [];
   for (const copy of copies) {
     const { file, path, root, local, type, original, equal, k, sameFormat } = copy;
     try {
@@ -289,7 +319,9 @@ async function measureCopies(copies, { format, target, minSavedBytes, minSavedPe
         error(file, convertKey(readFileSync(file), equal, format) !== k ? `changed while checking; run ${again} again` : failure ? `${NOT_MEASURED}${failure.message ?? failure}` : `could not measure this image; run ${again} again`);
         continue;
       }
-      if (entry.failed) error(file, entry.skipped);
+      const bug = knownFailure(entry, entry.failed && readFileSync(file), equal);
+      if (bug) known.push({ file, path, bug, target: equal, format });
+      else if (entry.failed) error(file, entry.skipped);
       else if (entry.skipped) refused.push({ file, path, kind: "refused", reason: entry.skipped });
       else if (entry.outcome === "miss") missed.push({ file, path, type, original, score: entry.score, equal });
       else {
@@ -307,7 +339,7 @@ async function measureCopies(copies, { format, target, minSavedBytes, minSavedPe
   }
   // the smallest saving beyond the shrink first, so the biggest end up next to the totals
   rows.sort((a, b) => a.base - a.compressed - (b.base - b.compressed));
-  return { rows, notWorthIt, refused, missed, measured };
+  return { rows, notWorthIt, refused, missed, known, measured };
 }
 
 /**

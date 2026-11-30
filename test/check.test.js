@@ -4,13 +4,13 @@ import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { cacheDir, key, write } from "../src/cache.js";
+import { cacheDir, key, read, write } from "../src/cache.js";
 import { fill } from "../src/batch.js";
 import { compress } from "../src/engine.js";
 import { mark } from "../src/marker.js";
 import { notes } from "../src/check.js";
 import { reviewCommand, size, smaller } from "../src/text.js";
-import { fade, grayWithProfile, names, oxlint, plugin, project } from "./helpers.js";
+import { board, fade, flatJpeg, grayWithProfile, names, oxlint, plugin, project } from "./helpers.js";
 
 function check(cwd, ...args) {
   const run = spawnSync(process.execPath, [join(plugin, "bin/slimdeer.js"), "--check", ...args], { cwd, encoding: "utf8", timeout: 60_000 });
@@ -54,7 +54,8 @@ test("check finds unreferenced images, deduplicates inputs and preserves images 
   assert.match(first.stdout, /^src\/assets\/crystal-ball\.png: could be 68% smaller \(35 kB → 11 kB, quality 87\/100: looks the same side by side\)$/m);
   assert.match(first.stdout, /checked 1 image; 1 measured, 0 cached/);
   assert.match(first.stdout, /^slimdeer: 1 image could be 24 kB smaller \(35 kB → 11 kB, 68% smaller\)\. Images unchanged\.$/m);
-  assert.match(first.stdout, /^slimdeer: to preview it as a new file, run: npx oxlint-plugin-slimdeer src\/assets\/crystal-ball\.png -o crystal-ball\.preview\.png$/m);
+  // the page, for one image too, with the paths as given
+  assert.match(first.stdout, /^slimdeer: to see it before and after first, run: npx oxlint-plugin-slimdeer --review src src\/assets\/crystal-ball\.png \.\/src\/assets\/crystal-ball\.png$/m);
   assert.match(first.stdout, /^slimdeer: to shrink it in place \(lossy, so commit first\), run: npx oxlint-plugin-slimdeer src\/assets\/crystal-ball\.png$/m);
   // stderr isn't a terminal: no count rewriting its line
   assert.doesNotMatch(first.stderr, /\r/);
@@ -211,16 +212,100 @@ test("check errors override savings while still reporting valid images", () => {
   assert.equal(check(dir, "bad.png").status, 2);
 });
 
-test("check reports engine failures, including cached failures, as incomplete", () => {
-  const dir = project({ images: [], files: { "fade.png": fade() } });
-  for (let i = 0; i < 2; i++) {
-    const run = check(dir, "fade.png", "--target", "90");
+// the engine's words for its two known bugs (known.js), as 0.6.4 cached them too
+const FLAT = "slimdeer couldn't compress this image: no such JPEG quality or table: Options { quality: 0, quant_table: Some(2), full_chroma: false, progressive: true }";
+const PANIC = "slimdeer couldn't compress this image: unreachable (a bug in HeyDeer's slimdeer engine: please report it at https://github.com/heydeer/slimdeer/issues)";
+const FLAT_LINE = (path) => `${path}: slimdeer 0.3.1 can't measure a flat-color JPEG (a known bug, reported with a fix: https://github.com/heydeer/slimdeer/pull/10). To stop seeing this, add --exclude ${path}`;
+const FADE_LINE = (path, target) => `${path}: slimdeer 0.3.1 fails on this PNG's fade to transparent at --target ${target} (a known bug, reported with a fix: https://github.com/heydeer/slimdeer/pull/9); at the automatic target it is measured. To stop seeing this, add --exclude ${path}`;
+
+test("a known bug of the engine is said with its report and the way out, and the exit code goes by the other images", () => {
+  const dir = project({ images: ["src/assets/crystal-ball.png"], files: { "public/flat.jpg": flatJpeg(), "fade.png": fade() } });
+  const lines = (run) => run.stderr.split("\n");
+  // measured, then read from the cache: slimdeer's answer for that image either way, not an error
+  for (const counts of ["1 measured, 0 cached", "0 measured, 1 cached"]) {
+    const run = check(dir, "public/flat.jpg");
+    assert.equal(run.status, 0, run.stderr);
+    assert.ok(lines(run).includes(FLAT_LINE("public/flat.jpg")), run.stderr);
+    assert.doesNotMatch(run.stdout, /incomplete/);
+    assert.match(run.stdout, new RegExp(`^slimdeer: checked 1 image; ${counts}, 0 skipped .*, 0 errors\\.$`, "m"));
+    assert.match(run.stdout, /^slimdeer: no images exceed the savings thresholds\. Images unchanged\.$/m);
+  }
+  const fadeRun = check(dir, "fade.png", "--target", "85");
+  assert.equal(fadeRun.status, 0, fadeRun.stderr);
+  assert.ok(lines(fadeRun).includes(FADE_LINE("fade.png", 85)), fadeRun.stderr);
+  // with an image that clears both thresholds, the check lists it and exits 1
+  const all = check(dir, "--target", "85");
+  assert.equal(all.status, 1, all.stderr);
+  assert.ok(lines(all).includes(FLAT_LINE("public/flat.jpg")) && lines(all).includes(FADE_LINE("fade.png", 85)), all.stderr);
+  assert.match(all.stdout, /^src\/assets\/crystal-ball\.png: could be/m);
+  // the flat JPEG is measured at 85 for the first time: the ball and it, then the fade from the cache
+  assert.match(all.stdout, /^slimdeer: checked 3 images; 2 measured, 1 cached, 0 skipped .*, 0 errors\.$/m);
+  // JSON lists them with the images left out for a reason, in the lines' words, with the report's link
+  const json = check(dir, "--target", "85", "--json");
+  assert.equal(json.status, 1, json.stderr);
+  const report = JSON.parse(json.stdout);
+  assert.deepEqual(report.leftOut, [
+    { file: "fade.png", reason: FADE_LINE("fade.png", 85).slice("fade.png: ".length), bug: "https://github.com/heydeer/slimdeer/pull/9" },
+    { file: "public/flat.jpg", reason: FLAT_LINE("public/flat.jpg").slice("public/flat.jpg: ".length), bug: "https://github.com/heydeer/slimdeer/pull/10" },
+  ]);
+  assert.deepEqual([report.errors, report.counts.errors, report.images.map(({ file }) => file)], [[], 0, ["src/assets/crystal-ball.png"]]);
+  // without one that clears, it exits 0 too
+  const alone = check(dir, "fade.png", "public/flat.jpg", "--target", "85", "--json");
+  assert.equal(alone.status, 0, alone.stderr);
+  assert.deepEqual(JSON.parse(alone.stdout).leftOut.map(({ file }) => file), ["fade.png", "public/flat.jpg"]);
+  // the way out it gives works
+  const left = check(dir, "--exclude", "public/flat.jpg");
+  assert.doesNotMatch(left.stderr, /flat\.jpg/);
+  assert.equal(left.status, 1, left.stderr);
+});
+
+test("a failure 0.6.4 cached in the engine's words alone is said as the known bug it is", () => {
+  const dir = project({ images: [], files: { "flat.jpg": flatJpeg(), "fade.png": fade() } });
+  write(cacheDir(dir), key(readFileSync(join(dir, "flat.jpg"))), { skipped: FLAT, failed: true });
+  write(cacheDir(dir), key(readFileSync(join(dir, "fade.png")), 85), { skipped: PANIC, failed: true });
+  const flat = check(dir, "flat.jpg");
+  assert.equal(flat.status, 0, flat.stderr);
+  assert.ok(flat.stderr.split("\n").includes(FLAT_LINE("flat.jpg")), flat.stderr);
+  assert.match(flat.stdout, /^slimdeer: checked 1 image; 0 measured, 1 cached, 0 skipped .*, 0 errors\.$/m);
+  const png = check(dir, "fade.png", "--target", "85", "--json");
+  assert.equal(png.status, 0, png.stderr);
+  assert.ok(png.stderr.split("\n").includes(FADE_LINE("fade.png", 85)), png.stderr);
+  assert.deepEqual(JSON.parse(png.stdout).leftOut.map(({ file }) => file), ["fade.png"]);
+  // --cache-dir copies it into a folder to commit, as it copies results, and marks it there: the
+  // same on every machine, unlike other failures
+  const shared = check(dir, "flat.jpg", "--cache-dir", ".slimdeer");
+  assert.equal(shared.status, 0, shared.stderr);
+  assert.match(shared.stdout, /^slimdeer: checked 1 image; 0 measured, 1 cached, /m);
+  assert.deepEqual(read(join(dir, ".slimdeer"), key(readFileSync(join(dir, "flat.jpg")))), { skipped: FLAT, failed: true, known: "flat" });
+});
+
+test("any other engine failure is still an error that asks for a report, and leaves the check incomplete", () => {
+  const dir = project({ images: [], files: { "board.png": board(), "fade.png": fade() } });
+  // a panic on an image with nothing transparent, or at the automatic target, isn't the fade's bug
+  write(cacheDir(dir), key(readFileSync(join(dir, "board.png")), 85), { skipped: PANIC, failed: true });
+  write(cacheDir(dir), key(readFileSync(join(dir, "fade.png"))), { skipped: PANIC, failed: true });
+  for (const args of [["board.png", "--target", "85"], ["fade.png"]]) {
+    const run = check(dir, ...args);
     assert.equal(run.status, 2, run.stderr);
-    assert.match(run.stderr, /fade\.png: slimdeer couldn't compress/);
+    assert.ok(run.stderr.split("\n").includes(`${args[0]}: ${PANIC}`), run.stderr);
     assert.match(run.stdout, /check incomplete/);
     // counted once, as an error, not also as cached when the failure is read from the cache
     assert.match(run.stdout, /^slimdeer: checked 1 image; 0 measured, 0 cached, 0 skipped .*, 1 error\.$/m);
   }
+  // it may be this machine's alone (out of memory): a folder to commit never gets it
+  assert.equal(check(dir, "board.png", "--target", "85", "--cache-dir", ".slimdeer").status, 2);
+  assert.equal(existsSync(join(dir, ".slimdeer")), false);
+});
+
+test("in a job summary, the images a known bug keeps out are listed apart, and the check isn't incomplete", () => {
+  const dir = project({ images: [], files: { "public/flat.jpg": flatJpeg() } });
+  write(cacheDir(dir), key(readFileSync(join(dir, "public/flat.jpg"))), { skipped: FLAT, failed: true, known: "flat" });
+  const summary = join(dir, "summary.md");
+  const run = checkInActions(dir, summary, dir);
+  assert.equal(run.status, 0, run.stderr);
+  const text = readFileSync(summary, "utf8");
+  assert.ok(text.includes("\n1 image is left out for a known bug of slimdeer's engine:\n\n- `public/flat.jpg`: slimdeer 0.3.1 can't measure a flat-color JPEG \\(a known bug, reported with a fix: https://github.com/heydeer/slimdeer/pull/10\\). To stop seeing this, add --exclude public/flat.jpg\n"), text);
+  assert.doesNotMatch(text, /incomplete/);
 });
 
 test("check covers a monorepo's packages in one run, each with its own cache, on one count", () => {
@@ -251,7 +336,9 @@ test("check covers a monorepo's packages in one run, each with its own cache, on
   // exclusions from the folder it runs in, or from each image's package, as the rule's option
   const fromRoot = check(dir, "--exclude", "packages/b");
   assert.match(fromRoot.stdout, /^slimdeer: checked 1 image; 0 measured, 1 cached/m);
-  assert.doesNotMatch(fromRoot.stdout, /packages\/b/);
+  // listed nowhere, though the review command leaves it out again
+  assert.doesNotMatch(fromRoot.stdout, /^packages\/b/m);
+  assert.match(fromRoot.stdout, /, run: npx oxlint-plugin-slimdeer --review --exclude packages\/b$/m);
   const fromPackage = check(dir, "--exclude", "public");
   assert.match(fromPackage.stdout, /^slimdeer: checked 1 image; /m);
   assert.doesNotMatch(fromPackage.stdout, /packages\/b/);
@@ -471,27 +558,38 @@ test("check names a path it can't find before it measures", () => {
   assert.match(run.stderr, /^missing\.png: no such file or folder\nslimdeer: measuring 1 image not in the cache yet\.\.\.$/m);
 });
 
-test("check offers one page to see several images before and after, and a new file to see one", () => {
+test("check offers the page to see the images before and after, one or several, and says how many score below 80", () => {
   const dir = project({ images: [] });
   measured(dir, "public/a.png", { saved: 30000, score: 90 });
   measured(dir, "public/b.png", { saved: 20000, score: 76 });
   measured(dir, "public/c.png", { saved: 10000, score: 79.4 });
+  measured(dir, "public/d.png", { saved: 9000, score: 79.5 });
+  measured(dir, "public/e.png", { saved: 8000, outcome: "lossless", score: 70 });
   const run = check(dir);
   assert.equal(run.status, 1, run.stderr);
-  // the folder it runs in is what --review checks by itself
-  assert.match(run.stdout, /^slimdeer: to see all 3 before and after on one page first, run: npx oxlint-plugin-slimdeer --review$/m);
+  // the folder it runs in is what --review checks by itself; 79.4 reads 79, 79.5 reads 80, and a
+  // lossless result is never one to see first
+  assert.match(run.stdout, /^slimdeer: to see all 5 before and after on one page first \(2 below quality 80\), run: npx oxlint-plugin-slimdeer --review$/m);
   // before the command that writes in place, and instead of a file for one of them
   assert.ok(run.stdout.indexOf("to see") < run.stdout.indexOf("to shrink"), run.stdout);
   assert.doesNotMatch(run.stdout, / -o /);
   // two, with the paths and options of the check, so the page shows what it listed
   const both = check(dir, "public/a.png", "public/c.png", "--min-saved-percent", "5", "--exclude", "public/b.png");
-  assert.match(both.stdout, /^slimdeer: to see both before and after on one page first, run: npx oxlint-plugin-slimdeer --review public\/a\.png public\/c\.png --exclude public\/b\.png --min-saved-percent 5$/m);
-  // one: a new file, which the page would only frame
-  const one = check(dir, "public/b.png");
-  assert.match(one.stdout, /^slimdeer: to preview it as a new file, run: npx oxlint-plugin-slimdeer public\/b\.png -o b\.preview\.png$/m);
-  assert.doesNotMatch(one.stdout, /--review/);
+  assert.match(both.stdout, /^slimdeer: to see both before and after on one page first \(1 below quality 80\), run: npx oxlint-plugin-slimdeer --review public\/a\.png public\/c\.png --exclude public\/b\.png --min-saved-percent 5$/m);
+  assert.match(check(dir, "public/b.png", "public/c.png").stdout, /^slimdeer: to see both before and after on one page first \(both below quality 80\), run: /m);
+  assert.match(check(dir, "public/a.png", "public/d.png").stdout, /^slimdeer: to see both before and after on one page first, run: /m);
+  // one: the page too, which shows what the shrink writes, with the check's settings
+  assert.match(check(dir, "public/a.png").stdout, /^slimdeer: to see it before and after first, run: npx oxlint-plugin-slimdeer --review public\/a\.png$/m);
+  const fixed = project({ images: [] });
+  measured(fixed, "public/b.png", { saved: 20000, score: 76.2, target: 76 });
+  const one = check(fixed, "public/b.png", "--min-saved-bytes", "1000", "--cache-dir", ".slimdeer", "--target", "76");
+  assert.equal(one.status, 1, one.stderr);
+  assert.deepEqual(one.stdout.trim().split("\n").slice(-2), [
+    "slimdeer: to see it before and after first (below quality 80), run: npx oxlint-plugin-slimdeer --review public/b.png --cache-dir .slimdeer --min-saved-bytes 1000 --target 76",
+    "slimdeer: to shrink it in place (lossy, so commit first), run: npx oxlint-plugin-slimdeer public/b.png --target 76",
+  ]);
   // --json says none of it
-  assert.doesNotMatch(check(dir, "--json").stdout, /--review/);
+  assert.doesNotMatch(check(dir, "--json").stdout, /--review|below quality/);
 });
 
 test("check says how many images the quality floor turned down, with the command that tries them lower", () => {
@@ -559,6 +657,7 @@ test("--json prints one JSON document on stdout, biggest saving first, with the 
   const report = JSON.parse(run.stdout);
   const { version } = JSON.parse(readFileSync(join(plugin, "package.json"), "utf8"));
   assert.deepEqual(report, {
+    schema: 1,
     version,
     options: { target: "auto", minSavedBytes: 4096, minSavedPercent: 10, exclude: [], cacheDir: null },
     counts: { checked: 6, measured: 0, cached: 5, skipped: 0, packages: 2, errors: 1 },
@@ -568,6 +667,8 @@ test("--json prints one JSON document on stdout, biggest saving first, with the 
       { file: "public/c.png", package: ".", original: c.length, compressed: c.length - 20000, saved: 20000, percent: 56, outcome: "lossless", quality: null, looks: "identical" },
       { file: "public/a.png", package: ".", original: a.length, compressed: a.length - 10000, saved: 10000, percent: 28, outcome: "hit", quality: 76, looks: "close, with differences you might spot side by side" },
     ],
+    // what a known bug of the engine keeps from being measured, of which there's none here
+    leftOut: [],
     declined: [{ file: "public/e.png", original: e.length, quality: 63 }],
     missed: [],
     errors: [{ file: "bad.png", message: "not a PNG or JPEG" }],
@@ -677,8 +778,8 @@ Checked 4 images; 0 measured, 3 cached, 0 skipped (already optimized or below 4.
 
 | Image | Now | After | Saves | Quality |
 | --- | ---: | ---: | ---: | ---: |
-| \`public/hero.png\` | 35 kB | 5.5 kB | 30 kB | 87 |
-| \`public/photo.jpg\` | 35 kB | 15 kB | 20 kB | 76 |
+| \`public/hero.png\` | ${size(hero)} | ${size(hero - 30000)} | 30 kB | 87 |
+| \`public/photo.jpg\` | ${size(photo)} | ${size(photo - 20000)} | 20 kB | 76 |
 
 Quality is SSIMULACRA2, out of 100: 90+ looks identical, 80+ the same side by side, 70+ close, with differences you might spot side by side, below 70 visibly different.
 
@@ -698,7 +799,7 @@ The check is incomplete: 1 image or folder couldn't be checked:
 npx oxlint-plugin-slimdeer --check --exclude __tests__/bad.png
 \`\`\`
 
-To see both before and after on one page first, run in \`packages/web\`:
+To see both before and after on one page first (1 below quality 80), run in \`packages/web\`:
 
 \`\`\`
 npx oxlint-plugin-slimdeer --review
@@ -764,16 +865,17 @@ test("on a Windows runner, the job summary's commands are npx, quoted for a POSI
   assert.equal(run.status, 2, run.stderr);
   // the step's log is read on the runner
   assert.match(run.stdout, /^slimdeer: to shrink them in place \(lossy, so commit first\), run in PowerShell: & /m);
-  // one image: the preview's -o name too
+  // one image: the review of its path too
   const one = join(dir, "one.md");
-  assert.equal(asOnWindows(one, "public/my logo.png").status, 1);
+  assert.equal(asOnWindows(one, "public/my photo.png").status, 1);
+  assert.match(readFileSync(one, "utf8"), /^To see it before and after first \(below quality 80\), run:$/m);
   const markdown = readFileSync(summary, "utf8") + readFileSync(one, "utf8");
   assert.doesNotMatch(markdown, /PowerShell|slimdeer\.js/);
   for (const command of [
     "npx oxlint-plugin-slimdeer --check 'public/my flat.png' --target 60",
     "npx oxlint-plugin-slimdeer --check --exclude 'public/not an image.png'",
     "npx oxlint-plugin-slimdeer 'public/my logo.png' 'public/my photo.png'",
-    "npx oxlint-plugin-slimdeer 'public/my logo.png' -o 'my logo.preview.png'",
+    "npx oxlint-plugin-slimdeer --review 'public/my photo.png'",
   ]) {
     assert.ok(markdown.includes(`run:\n\n\`\`\`\n${command}\n\`\`\``), markdown);
   }

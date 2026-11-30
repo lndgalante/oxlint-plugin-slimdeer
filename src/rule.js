@@ -6,12 +6,13 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { isatty } from "node:tty";
 import { cacheDir, FLOOR, fileKey, read, readFirst, reportable, write } from "./cache.js";
-import { neverLine, OLD_RULE, oldCacheLines, oldCommentLines, pluginSettings } from "./compat.js";
+import { neverLine, notice, OLD_RULE, oldCacheLines, oldCommentLines, pluginSettings } from "./compat.js";
+import { knownFailure, knownLine } from "./known.js";
 import { excluded, physical, projectImages, projectRoot } from "./scan.js";
-import { flag, name, owe, owing, requireTarget, settle, share, summarize, watch } from "./summary.js";
+import { columns, flag, format, keep, measured, name, owe, owing, requireTarget, seen, settle, share, summarize, watch } from "./summary.js";
 import { configAliases } from "./tsconfig.js";
 import { fillInBackground, fillSync } from "./sync.js";
-import { checkCommand, count, looks, pathFrom, printable, shrinkCommand, size, smaller } from "./text.js";
+import { checkCommand, count, looks, pathFrom, printable, reviewCommand, seeFirst, shrinkCommand, size, smaller } from "./text.js";
 
 const RULE = "slimdeer/compressible-image";
 const IMAGE = /\.(png|apng|jpe?g)$/i;
@@ -40,6 +41,12 @@ const REENCODED = " Here next/image re-encodes it for visitors, so shrinking it 
 // has an API for this: it's how oxlint's language server (--lsp), ESLint's (the one VS Code, Zed
 // and Neovim use, an Electron child in VS Code) and the eslint_d daemon that editors call start.
 const EDITOR = editor(process.argv, process.env);
+// A lint whose command line names no format may print oxlint's default output, which wraps a problem's
+// text wider than this, its lead ("  ⚠ slimdeer(compressible-image): ") included, after any space,
+// hyphen or slash: its 400 columns less 2 (as measured in oxlint 1.90 and 1.93). A command it wraps
+// can't be pasted whole. ESLint's own command never wraps one.
+const WRAP = 398;
+const MAY_WRAP = !EDITOR && !eslintCommand(process.argv) && [undefined, "default"].includes(format());
 
 // Per process (the language server's lasts the whole editor session):
 const scanned = new Set(); // project scans already measured or queued, keyed by scope and settings
@@ -49,19 +56,24 @@ const told = new Set(); // outside editors: images already named on stderr
 // files get a short one. A file linted again (eslint --fix passes, watch modes) keeps its full one.
 const warned = new Map();
 
-export default {
+const rule = {
   meta: {
     type: "suggestion",
     docs: {
-      description: "Flag PNGs and JPEGs that slimdeer would make much smaller at about the same visual quality",
+      description: "Flag PNGs and JPEGs that slimdeer would make at least 4 KiB and 10% smaller at about the same visual quality",
       recommended: true,
       url: "https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/rules/compressible-image.md",
     },
     messages: {
       // {{note}} is empty, or says why the saving may not reach visitors (REENCODED)
       compressible: "{{name}} could be {{percent}}% smaller ({{before}} → {{after}}) and look {{looks}} (quality {{quality}}/100).{{note}} Run{{shell}}: {{command}}",
+      // below quality 80 (seeFirst()), {{steps}} gives the page that shows the result before the
+      // command that writes it (reviewSteps()): a warning may be all that someone fixing the lint
+      // reads, a coding agent included
+      review: "{{name}} could be {{percent}}% smaller ({{before}} → {{after}}) and look {{looks}} (quality {{quality}}/100).{{note}} {{steps}}",
       // the same image again, in another file of the same run: its first warning said the rest
       again: "{{name}} could be {{percent}}% smaller ({{before}} → {{after}}), as warned where it's first used.{{note}} Run{{shell}}: {{command}}",
+      reviewAgain: "{{name}} could be {{percent}}% smaller ({{before}} → {{after}}), as warned where it's first used.{{note}} {{steps}}",
       lossless: "{{name}} could be {{percent}}% smaller ({{before}} → {{after}}), losslessly.{{note}} Run{{shell}}: {{command}}",
       incomplete: "slimdeer stopped measuring after {{after}} with {{left}} not measured yet, so this lint is incomplete. Run it again to carry on; in CI, keep the cache between runs (settings.slimdeer.cacheDir).",
     },
@@ -116,14 +128,15 @@ export default {
       return home === root ? [] : [settings.cacheDir ? resolve(home, settings.cacheDir) : cacheDir(home), cacheDir(home)];
     };
     // slimdeer failing on an image is kept in `local` only: the failure may be this machine's alone
-    // (out of memory), and in a committed folder it would stick for the whole team
+    // (out of memory), and in a committed folder it would stick for the whole team. A known bug of
+    // its engine is the same everywhere (known.js), so it is kept as a result is (batch.js).
     const lookup = (k, file) => {
       const shared = read(dir, k);
       if (shared) return shared;
       const entry = readFirst(k, ...(dir === local ? [] : [local]), ...homes(file));
       // measured before cacheDir was set, or in the image's own package: copy it here, as measuring
       // it now would have
-      if (entry && !entry.failed) {
+      if (entry && (!entry.failed || entry.known)) {
         try {
           write(dir, k, entry);
         } catch {
@@ -220,31 +233,38 @@ export default {
       // with the key of the bytes measured (--flagged leaves alone other bytes there since), and the
       // folder it was measured into, unless it's the one --review --flagged reads by default, the
       // image's own package's local one: the settings name another, or the image is another package's
-      const measuredIn = dir === cacheDir(projectRoot(dirname(file), context.cwd)) ? undefined : dir;
+      const home = projectRoot(dirname(file), context.cwd);
+      const measuredIn = dir === cacheDir(home) ? undefined : dir;
       if (!EDITOR && !kept(at)) flag(file, from, { original: result.original, compressed: result.compressed, outcome: result.outcome, score: result.score, target, key: k, cacheDir: measuredIn });
-      // this package's own command (bin/slimdeer.js), at the target measured, so it writes exactly the
-      // file this promises; named by the package, so npx can't fetch someone else's
-      const command = shrinkCommand([shown(file)], target);
-      const seen = `${path}\0${target}`;
-      if (!EDITOR && !suppressed && !warned.has(seen)) warned.set(seen, from);
-      const repeat = !EDITOR && warned.has(seen) && warned.get(seen) !== from;
+      // one a comment keeps: the run can't end saying no image saves enough for a warning (summary.js)
+      else if (!EDITOR) keep();
+      // the review reads a --cache-dir from the image's own package: the settings' folder as typed, or
+      // for another package's image, the way from there to the folder this lint measured it into
+      const reviewCache = measuredIn && (home === root ? settings.cacheDir : pathFrom(home, measuredIn));
+      const { shrink, review } = commands(shown(file), result, { target, minSavedBytes, minSavedPercent, cacheDir: reviewCache });
+      const id = `${path}\0${target}`;
+      if (!EDITOR && !suppressed && !warned.has(id)) warned.set(id, from);
+      const repeat = !EDITOR && warned.has(id) && warned.get(id) !== from;
+      const messageId = review ? (repeat ? "reviewAgain" : "review") : repeat ? "again" : result.outcome === "hit" ? "compressible" : "lossless";
       // a file name's control characters would reach the terminal through the linter's output
-      context.report({
-        node,
-        loc: loc ?? undefined,
-        messageId: repeat ? "again" : result.outcome === "hit" ? "compressible" : "lossless",
-        data: {
-          name: printable(basename(file)),
-          percent: smaller(result.original, result.compressed),
-          before: size(result.original),
-          after: size(result.compressed),
-          looks: looks(result.score),
-          quality: Math.round(result.score),
-          command: printable(command.text),
-          shell: command.shell,
-          note,
-        },
-      });
+      const data = {
+        name: printable(basename(file)),
+        percent: smaller(result.original, result.compressed),
+        before: size(result.original),
+        after: size(result.compressed),
+        looks: looks(result.score),
+        quality: Math.round(result.score),
+        command: printable(shrink.text),
+        shell: shrink.shell,
+        note,
+      };
+      if (review) {
+        data.steps = reviewSteps({ review, shrink });
+        // too wide for oxlint's default output, after its lead: each command on a line of its own
+        const lead = `  ! ${(context.id ?? RULE).replace("/", "(")}): `;
+        if (MAY_WRAP && columns(lead + fill(rule.meta.messages[messageId], data)) > WRAP) data.steps = reviewSteps({ review, shrink }, true);
+      }
+      context.report({ node, loc: loc ?? undefined, messageId, data });
     }
 
     /**
@@ -291,13 +311,31 @@ export default {
       return false;
     }
 
-    // When the lint waits for measuring, says once per image what the warnings can't: why one is missing.
+    // When the lint waits for measuring, says once per image what the warnings can't: why one is
+    // missing. A known bug of the engine is said plainly, with the rule's option that leaves it out,
+    // once a run however many lint threads name the image (compat.js notice()), and fails nothing,
+    // as no failure does; with measure "never" too, outside editors, as it is that image's result.
     function tell(file, result) {
-      if (!wait || !result?.skipped) return;
+      if (!result?.skipped || (!wait && EDITOR)) return;
       const path = physical(file);
       if (told.has(path)) return;
+      let bug;
+      try {
+        // an entry 0.6.4 wrote says which in the engine's words alone, read with the image's bytes
+        bug = knownFailure(result, result.failed && !result.known && readFileSync(file), target);
+      } catch {
+        // gone since it was measured: the engine's own words
+      }
       told.add(path);
-      process.stderr.write(`${printable(`slimdeer: ${result.failed ? "" : "skipped "}${shown(file)}: ${result.skipped}`)}\n`);
+      if (!bug) {
+        // with measure "never", a lint that measures nothing leaves the rest to --check
+        if (wait) process.stderr.write(`${printable(`slimdeer: ${result.failed ? "" : "skipped "}${shown(file)}: ${result.skipped}`)}\n`);
+        return;
+      }
+      // "exclude" takes paths from the project's folder: named when the lint shows them from elsewhere
+      const pattern = pathFrom(root, file);
+      const start = pattern === shown(file) ? undefined : pathFrom(context.cwd, root) || ".";
+      notice(`known ${path}`, `slimdeer: ${shown(file)}: ${knownLine(bug, target, { rule: pattern, start })}`);
     }
 
     return {
@@ -378,6 +416,7 @@ export default {
           const result = results.get(id) ?? lookup(ref.k, ref.file);
           if (result) results.set(id, result);
           tell(ref.file, result);
+          if (!EDITOR) seen(ref.file, result, target, { minSavedBytes, minSavedPercent });
           report(ref, result, reencoded.size && reencoded.has(physical(ref.file)) ? REENCODED : "");
         }
         if (!EDITOR) share();
@@ -397,6 +436,7 @@ export default {
       try {
         // measure: "always" waits in an editor too: a core stays free for the editor, as in its background batches (sync.js)
         const { computed, declined, ms } = fillSync({ dir, failures: local, target, files, progress: true, minSavedBytes, minSavedPercent, spare: EDITOR ? 1 : 0 });
+        if (!EDITOR) measured({ computed, declined, files });
         if (clear) process.stderr.write(clear);
         if (computed) process.stderr.write(`slimdeer: measured ${count(computed, "image")} in ${(ms / 1000).toFixed(1)} s; later runs read the cache\n`);
         // without a word, an image the floor turns down would just be missing: said once, as it's measured
@@ -409,6 +449,7 @@ export default {
         // the images stay unmeasured (and unreported) rather than failing the lint, and the rest
         // of this run doesn't try again
         failed.add(root);
+        if (!EDITOR) measured({ stopped: true });
         // in --check's words, and what they mean here: no warning. No count: the images of the files
         // linted after this one, which aren't measured either, aren't known yet. For a folder it may
         // not write, which the error names, the way out is to let it write there: another cacheDir
@@ -441,6 +482,8 @@ export default {
   },
 };
 
+export default rule;
+
 // A run's last word, outside editors: what all the warnings add up to (summary.js).
 if (!EDITOR) process.once("exit", () => summarize());
 
@@ -463,6 +506,39 @@ export function floorLine(computed, declined, { paths = [], exclude, minSavedByt
 }
 
 /**
+ * The commands a warning ends with, for the image at `path` (as typed from where the lint runs) and
+ * what measuring it gave, `result`. The shrink is this package's own command (bin/slimdeer.js), at
+ * the rule's `target`, so it writes exactly the file the warning promises; named by the package, so
+ * npx can't fetch someone else's. Below quality 80 (seeFirst()), `review` is the page to see first,
+ * of the same image at the same target, with the rule's thresholds, so the page lists what the warning
+ * reports, and `cacheDir`, the folder the lint measured it into (from the image's package, when it
+ * isn't that package's local one), so it reads what the lint measured.
+ */
+export function commands(path, result, { target, minSavedBytes, minSavedPercent, cacheDir } = {}, platform = process.platform) {
+  const shrink = shrinkCommand([path], target, platform);
+  if (!seeFirst(result)) return { shrink };
+  return { shrink, review: reviewCommand([path], { target, minSavedBytes, minSavedPercent, cacheDir }, platform) };
+}
+
+/**
+ * The end of a warning below quality 80, from commands(): the review, then the shrink, on one line, or
+ * with `lines`, each command on a line of its own with nothing after it, as a line copied whole must
+ * run (cmd.exe would pass a trailing ";" on to the command). oxlint's format for coding agents puts
+ * those lines back on one, a space for each line break.
+ */
+export function reviewSteps({ review, shrink }, lines = false) {
+  const see = `Lossy, so see it first${review.shell}:`;
+  const then = `to shrink it, run${shrink.shell}:`;
+  if (lines) return `${see}\n${printable(review.text)}\nThen, ${then}\n${printable(shrink.text)}`;
+  return `${see} ${printable(review.text)}; then, ${then} ${printable(shrink.text)}`;
+}
+
+/** A message with its {{placeholders}} filled from `data`, as the linter fills them. */
+function fill(template, data) {
+  return template.replace(/\{\{\s*(\w+)\s*\}\}/g, (placeholder, key) => (key in data ? String(data[key]) : placeholder));
+}
+
+/**
  * Whether an editor started this linter, from the process's arguments and environment. Only the
  * script's path inside the package that ships it (after the last node_modules) counts, or else its
  * file name: a project at ~/code/yaml-language-server, or CI's checkout of it, still lints as a
@@ -472,6 +548,15 @@ export function editor(argv, env) {
   const script = (argv[1] ?? "").split(/[\\/]node_modules[\\/]/);
   const path = script.length > 1 ? script.at(-1) : script[0].split(/[\\/]/).at(-1);
   return argv.includes("--lsp") || /eslintServer|language-?serv(?:er|ice)|eslint_d/i.test(path) || env.ELECTRON_RUN_AS_NODE === "1";
+}
+
+/**
+ * Whether ESLint's own command runs this lint: its script (eslint/bin/eslint.js), or the link to it in
+ * node_modules/.bin; or one of its --concurrency threads, whose process.argv names their own script
+ * (eslint/lib/eslint/worker.js), and which see no -f either.
+ */
+export function eslintCommand(argv) {
+  return /(?:^|[\\/])(?:eslint[\\/]bin[\\/]eslint\.js|\.bin[\\/]eslint|eslint[\\/]lib[\\/]eslint[\\/]worker\.js)$/i.test(argv[1] ?? "");
 }
 
 /**
@@ -711,11 +796,11 @@ function decoded(path) {
 
 /** `files` with each file once, where code spells it in another case or Unicode form than the disk (macOS, Windows). */
 function distinct(files) {
-  const seen = new Set();
+  const paths = new Set();
   return files.filter((file) => {
     const path = physical(file);
-    if (seen.has(path)) return false;
-    seen.add(path);
+    if (paths.has(path)) return false;
+    paths.add(path);
     return true;
   });
 }

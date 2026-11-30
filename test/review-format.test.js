@@ -116,7 +116,8 @@ test("--review --format webp writes a page of the copies that beat their own shr
   const index = join(realpathSync(dir), "node_modules/.cache/slimdeer/review/index.html");
   assert.deepEqual(cold.stdout.split("\n"), [
     "slimdeer: as WebP, 3 images could be 641 kB smaller (793 kB → 152 kB, 81% smaller); shrunk in place at the same quality, they would be 225 kB. Images unchanged.",
-    "slimdeer: 2 images aren't on the page: as WebP they would save less than 4.1 kB or 10% more than shrinking them in place; to shrink them in place instead, run: npx oxlint-plugin-slimdeer public/photo.jpg public/unused-fire.png",
+    "slimdeer: 2 images aren't on the page: as WebP they would save less than 4.1 kB or 10% more than shrinking them in place; to see them shrunk in place first (1 below quality 80), run: npx oxlint-plugin-slimdeer --review public/photo.jpg public/unused-fire.png",
+    "slimdeer: then, to shrink them in place (lossy, so commit first), run: npx oxlint-plugin-slimdeer public/photo.jpg public/unused-fire.png",
     `slimdeer: the page that compares each one before and after: ${pathToFileURL(index).href}`,
     "slimdeer: open it in a browser, untick any image to keep as it is, and run the command it gives: it writes the WebP files next to the originals and lists the code that still names them.",
     "",
@@ -148,7 +149,9 @@ test("--review --format webp writes a page of the copies that beat their own shr
   // what isn't here, as the terminal says it, with the sizes
   assert.ok(text.includes(`<details class="unlisted"><summary>2 images aren&#39;t here: as WebP they would save less than 4.1 kB or 10% more than shrinking them in place.</summary>
 <ul><li><code>public/photo.jpg</code>: 83 kB as WebP, 85 kB shrunk in place</li><li><code>public/unused-fire.png</code>: 6.6 kB as WebP, 7.5 kB shrunk in place</li></ul>
-<p>To shrink them in place instead, run:</p>
+<p>To see them shrunk in place first (1 below quality 80), run:</p>
+<pre>npx oxlint-plugin-slimdeer --review public/photo.jpg public/unused-fire.png</pre>
+<p>Then, to shrink them in place, run:</p>
 <pre>npx oxlint-plugin-slimdeer public/photo.jpg public/unused-fire.png</pre>
 </details>`), text);
   // a page of copies doesn't point at itself, and shows no AVIF note
@@ -231,7 +234,8 @@ test("an image with a file where its copy would go isn't on the page, which says
   assert.equal(lines.status, 0, lines.stderr);
   assert.deepEqual(lines.stdout.split("\n").slice(0, -3), [
     "slimdeer: as WebP, 3 images could be 254 kB smaller (319 kB → 64 kB, 80% smaller); shrunk in place at the same quality, they would be 85 kB. Images unchanged.",
-    "slimdeer: 2 images aren't on the page: as WebP they would save less than 4.1 kB or 10% more than shrinking them in place; to shrink them in place instead, run: npx oxlint-plugin-slimdeer public/photo.jpg public/unused-fire.png",
+    "slimdeer: 2 images aren't on the page: as WebP they would save less than 4.1 kB or 10% more than shrinking them in place; to see them shrunk in place first (1 below quality 80), run: npx oxlint-plugin-slimdeer --review public/photo.jpg public/unused-fire.png",
+    "slimdeer: then, to shrink them in place (lossy, so commit first), run: npx oxlint-plugin-slimdeer public/photo.jpg public/unused-fire.png",
     "slimdeer: public/hero.png already has a WebP file next to it, which --format never replaces, so it isn't on the page",
     "slimdeer: 1 image this command already shrank is left out (public/shrunk.png): converting it would be a second lossy pass; convert the original instead",
     "slimdeer: public/close.png isn't on the page: as WebP, no file reaches quality 87.3/100, the PNG's (the best reaches quality 87.1/100)",
@@ -464,13 +468,15 @@ test("--review --flagged --format names what it leaves out at each target the li
   const shown = review(dir, "--flagged", "--format", "webp");
   assert.equal(shown.status, 0, shown.stderr);
   assert.deepEqual(said(shown.stderr), [astro]);
-  assert.deepEqual(shown.stdout.split("\n").slice(0, 3), [
+  assert.deepEqual(shown.stdout.split("\n").slice(0, 4), [
     `slimdeer: as WebP, 1 image could be ${size(original - 3000)} smaller (${size(original)} → 3.0 kB, ${smaller(original, 3000)}% smaller); shrunk in place at the same quality, it would be ${size(original - 5000)}. Images unchanged.`,
-    "slimdeer: public/a.png isn't on the page: as WebP it would be no smaller than shrinking it in place; to shrink it in place instead, run: npx oxlint-plugin-slimdeer public/a.png --target 70",
+    // at 72 shrunk in place: the page of that shrink first, at the target the lint flagged it at
+    "slimdeer: public/a.png isn't on the page: as WebP it would be no smaller than shrinking it in place; to see it shrunk in place first (below quality 80), run: npx oxlint-plugin-slimdeer --review public/a.png --target 70",
+    "slimdeer: then, to shrink it in place (lossy, so commit first), run: npx oxlint-plugin-slimdeer public/a.png --target 70",
     "slimdeer: public/b.png isn't on the page: as WebP, no file reaches --target 80 (the best reaches quality 78/100)",
   ]);
   const text = spaced(html(dir));
-  assert.ok(text.includes(`<summary>1 image isn&#39;t here: as WebP it would be no smaller than shrinking it in place.</summary>\n<ul><li><code>public/a.png</code>: ${size(a - 19000)} as WebP, ${size(a - 20000)} shrunk in place</li></ul>\n<p>To shrink it in place instead, run:</p>\n<pre>npx oxlint-plugin-slimdeer public/a.png --target 70</pre>`), text);
+  assert.ok(text.includes(`<summary>1 image isn&#39;t here: as WebP it would be no smaller than shrinking it in place.</summary>\n<ul><li><code>public/a.png</code>: ${size(a - 19000)} as WebP, ${size(a - 20000)} shrunk in place</li></ul>\n<p>To see it shrunk in place first (below quality 80), run:</p>\n<pre>npx oxlint-plugin-slimdeer --review public/a.png --target 70</pre>\n<p>Then, to shrink it in place, run:</p>\n<pre>npx oxlint-plugin-slimdeer public/a.png --target 70</pre>`), text);
   assert.ok(text.includes(`<summary>1 image isn&#39;t here: as WebP, no file reaches --target 80.</summary>\n<ul><li><code>public/b.png</code>: best quality 78/100</li></ul>`), text);
   assert.ok(text.includes(`<ul class="cautions"><li>This project depends on astro, which can serve images as WebP by itself; convert only images it doesn't serve, or they go through a second lossy pass.</li></ul>`), text);
   assert.equal(parse(text).command, "npx oxlint-plugin-slimdeer public/c.png --target 80 --format webp");
@@ -481,7 +487,8 @@ test("--review --flagged --format names what it leaves out at each target the li
   assert.equal(none.status, 0, none.stderr);
   assert.deepEqual(said(none.stderr), [astro]);
   assert.equal(none.stdout, [
-    `slimdeer: public/a.png isn't listed: as WebP it would be no smaller than shrinking it in place (${size(a - 19000)} against ${size(a - 20000)}); to shrink it in place instead, run: npx oxlint-plugin-slimdeer public/a.png --target 70`,
+    `slimdeer: public/a.png isn't listed: as WebP it would be no smaller than shrinking it in place (${size(a - 19000)} against ${size(a - 20000)}); to see it shrunk in place first (below quality 80), run: npx oxlint-plugin-slimdeer --review public/a.png --target 70`,
+    "slimdeer: then, to shrink it in place (lossy, so commit first), run: npx oxlint-plugin-slimdeer public/a.png --target 70",
     "slimdeer: public/c.png already has a WebP file next to it, which --format never replaces, so it isn't listed",
     "slimdeer: public/b.png isn't listed: as WebP, no file reaches --target 80 (the best reaches quality 78/100)",
     "slimdeer: no image to compare as WebP, so no page was written.",

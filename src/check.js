@@ -2,16 +2,19 @@
 // document, or as a GitHub Actions job summary; the review (review.js) says what it leaves out the
 // same way.
 import { readFileSync } from "node:fs";
-import { basename, dirname, extname, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import { FLOOR, reportable } from "./cache.js";
 import { cautions, FORMATS, missText, sameText, SUGGESTED } from "./convert.js";
 import { firstCopy, listed } from "./copies.js";
 import { LFS } from "./images.js";
+import { knownLine, reportOf } from "./known.js";
 import { appendJobSummary, block, capital, code, inCheckout, prose, table } from "./markdown.js";
 import { measureAll, shortened } from "./measure.js";
 import { mentions } from "./mentions.js";
 import { projectRoot } from "./scan.js";
-import { checkCommand, count, LEGEND, looks, pathFrom, printable, quote, reviewCommand, shrinkCommand, size, smaller } from "./text.js";
+import { offerRule } from "./setup.js";
+import { KEPT } from "./shrink.js";
+import { belowReview, checkCommand, count, LEGEND, looks, pathFrom, printable, reviewCommand, seeFirst, shrinkCommand, size, smaller } from "./text.js";
 
 // A target below FLOOR, to try the images the automatic target turned down at. It may list them, but
 // the engine searches anew at each target, so a check at it says which it still can't. The review
@@ -22,6 +25,9 @@ export const COMMAND_ROWS = 10;
 // The job summary has room for the rows a reader would scroll through; the step's log has the rest.
 const REPORT_ROWS = 200;
 const REPORT_ERRORS = 10;
+// The version of --json's contract (the rule's docs, JSON): raised only by a change that removes,
+// renames or retypes a field, or changes what one means; a new field leaves it.
+const SCHEMA = 1;
 // What images.js says of a file that isn't a PNG or JPEG.
 const NOT_IMAGE = "not a PNG or JPEG";
 // How the other reasons images.js's unsupported() gives start: a file a check finds again each time
@@ -38,8 +44,28 @@ export async function check(inputs, options = {}) {
   // an error that may clear on its own names the run to repeat, as typed
   const again = options.format ? `--check --format ${options.format}` : "--check";
   const result = await measureAll(inputs, { ...settingsOf(options), onError, again });
+  // on stderr as the errors are, though none is one: the exit code goes by the rest (print())
+  for (const line of knownLines(result.known)) console.error(printable(line));
   if (options.format) checkCopyNames([result], onError);
   return print(inputs, result, options);
+}
+
+/**
+ * What --check and --review say of each image in `known` (measureAll()), after its path: why
+ * slimdeer can't measure it, and the --exclude that leaves it out, its path being from where the
+ * command runs. With `flagged` (--review --flagged), no exclusion: it takes no --exclude, and the
+ * rule's would take off the lint an image it measures at its own target. There a target `typed` is
+ * why, and leaving it out the way out; a copy, which the lint never measures, has none.
+ */
+export function knownLines(known, options) {
+  return known.map((item) => `${item.path}: ${knownText(item, options)}`);
+}
+
+/** knownLines()'s words for one image, after its path, with the --exclude for `platform`'s shell. */
+export function knownText({ path, bug, target, format }, { flagged = false, typed = false, platform = process.platform } = {}) {
+  if (!flagged) return knownLine(bug, target, { exclude: path, format }, platform);
+  const instead = typed && !format ? "without --target, --review --flagged reviews it at the target the lint flagged it at" : undefined;
+  return knownLine(bug, target, { instead, format, option: typed ? "--target" : "target" }, platform);
 }
 
 /**
@@ -65,7 +91,7 @@ export function print(inputs, result, options = {}) {
     // GitHub Actions names a file for each step's job summary: --check makes no annotations, and the
     // lines above are deep in the step's log
     const summary = process.env.GITHUB_STEP_SUMMARY;
-    const told = [shown.rows, shown.declined, shown.missed, shown.errors, shown.notWorthIt ?? [], shown.leftOut ?? []].some((list) => list.length);
+    const told = [shown.rows, shown.declined, shown.missed, shown.known ?? [], shown.stored ?? [], shown.errors, shown.notWorthIt ?? [], shown.leftOut ?? []].some((list) => list.length);
     if (options.summary !== false && summary && told) {
       try {
         // the reader's machine has none of the node and slimdeer.js a Windows runner's PowerShell form
@@ -75,6 +101,8 @@ export function print(inputs, result, options = {}) {
         // the lines above still tell, and the exit code stays the check's
       }
     }
+    // after a list, the rule that would flag the next one where code names it, for a person at a terminal
+    if (shown.rows.length) offerRule({ cwd: settings.cwd });
   }
   return result.errors.length ? 2 : shown.rows.length ? 1 : 0;
 }
@@ -172,7 +200,9 @@ function tell(inputs, result, settings, rerun = checkCommand, platform = process
   const { cwd, target, minSavedBytes, exclude } = settings;
   const says = { lines: rows.map((each) => row(each, format)), notes: [] };
   const packages = counts.packages > 1 ? ` in ${count(counts.packages, "package")}` : "";
-  says.checked = `checked ${count(counts.checked, "image")}${packages}; ${counts.measured} measured, ${counts.cached} cached, ${counts.skipped} skipped (already optimized or below ${size(minSavedBytes)}), ${count(errors.length, "error")}`;
+  // a kept original is skipped too, where a find or a path given reaches one
+  const skips = ["already optimized", `below ${size(minSavedBytes)}`, ...(result.stored?.length ? ["in slimdeer's cache folder"] : [])];
+  says.checked = `checked ${count(counts.checked, "image")}${packages}; ${counts.measured} measured, ${counts.cached} cached, ${counts.skipped} skipped (${skips.slice(0, -1).join(", ")} or ${skips.at(-1)}), ${count(errors.length, "error")}`;
   says.lines.push(`slimdeer: ${says.checked}.`);
   // `end` closes a line that gives no command
   const part = (words, command, end = "") => {
@@ -212,6 +242,8 @@ function tell(inputs, result, settings, rerun = checkCommand, platform = process
     const left = strays.slice(0, COMMAND_ROWS).map(({ path }) => path);
     note(() => `${say} to leave ${them} out`, rerun(args, { ...settings, exclude: [...exclude, ...left] }, platform));
   }
+  // what's in a cache folder, a kept original mostly: nobody's image, which no command here shrinks
+  for (const [reason, items] of byReason(result.stored ?? [])) note((show) => `${count(items.length, "image")} left out: ${listed(items.map(({ path }) => show(path)))} (${storedText(reason, items.length)})`);
   if (format) copyNotes(result, settings, { note, place, platform });
   if (declined.length && format) {
     const one = declined.length === 1;
@@ -246,16 +278,10 @@ function tell(inputs, result, settings, rerun = checkCommand, platform = process
     says.total = saving(rows, format);
     says.lines.push(`slimdeer: ${says.total}. Images unchanged.`);
     const one = rows.length === 1;
-    if (format) says.preview = part(() => `to see ${one ? "it" : "them"} before and after on one page first`, reviewCommand(args, settings, platform));
-    else if (one) {
-      const [{ path }] = rows;
-      const extension = extname(path);
-      const preview = shrinkCommand([path], target, platform);
-      says.preview = part(() => "to preview it as a new file", { text: `${preview.text} -o ${quote(`${basename(path, extension)}.preview${extension}`, platform)}`, shell: preview.shell });
-    } else {
-      // one page shows every one, where a -o file shows one at a time (review.js)
-      says.preview = part(() => `to see ${rows.length === 2 ? "both" : `all ${rows.length}`} before and after on one page first`, reviewCommand(args, settings, platform));
-    }
+    // the page, for one image too, as it shows what the next line's command writes; with how many score
+    // below quality 80, the ones to look at first
+    const them = one ? "it before and after" : `${format ? "them" : rows.length === 2 ? "both" : `all ${rows.length}`} before and after on one page`;
+    says.preview = part(() => `to see ${them} first${belowReview(rows.filter(seeFirst).length, rows.length)}`, reviewCommand(args, settings, platform));
     // the biggest saving, beyond the image's own shrink with a format, first
     const biggest = rows.slice(-COMMAND_ROWS).reverse().map(({ path }) => path);
     const which = rows.length > COMMAND_ROWS ? `the ${COMMAND_ROWS} biggest of ${rows.length}` : one ? "it" : "them";
@@ -271,7 +297,7 @@ function tell(inputs, result, settings, rerun = checkCommand, platform = process
     // "would be smaller" or not is known only of copies measured that reach their target: the lines
     // above say why each other image isn't listed. "Nothing would be smaller" isn't true of an image
     // whose copy is there already.
-    const unknown = result.leftOut.length + declined.length + missed.length;
+    const unknown = result.leftOut.length + declined.length + missed.length + (result.known?.length ?? 0);
     says.lines.push(unknown
       ? `slimdeer: as ${name}, no image here is listed. Images unchanged.`
       : result.existing.length
@@ -291,16 +317,18 @@ function tell(inputs, result, settings, rerun = checkCommand, platform = process
 function copyNotes({ format, notWorthIt, existing, leftOut }, settings, { note, place, platform }) {
   const { name, article } = FORMATS[format];
   if (notWorthIt.length) {
-    const { images, why, command, which } = shortfall(notWorthIt, settings, platform);
+    const { images, why, command, which, review } = shortfall(notWorthIt, settings, platform);
     const one = images.length === 1;
     const it = one ? "it" : "them";
     const against = ({ compressed, base }) => `${size(compressed)} against ${size(base)}`;
     const sizes = (show) => (one ? against(images[0]) : listed(images.map((image) => `${show(image.path)}: ${against(image)}`), "; "));
+    const next = review ? `; to see ${which} shrunk in place first${review.below}` : command ? `; to shrink ${which} in place instead` : "";
     note(
-      (show) => `${one ? `${show(images[0].path)} isn't` : `${images.length} images aren't`} ${place}: as ${name} ${one ? "it" : "they"} ${why} shrinking ${it} in place${place === "listed" ? ` (${sizes(show)})` : ""}${command ? `; to shrink ${which} in place instead` : ""}`,
-      command,
+      (show) => `${one ? `${show(images[0].path)} isn't` : `${images.length} images aren't`} ${place}: as ${name} ${one ? "it" : "they"} ${why} shrinking ${it} in place${place === "listed" ? ` (${sizes(show)})` : ""}${next}`,
+      review?.command ?? command,
       ".",
     );
+    if (review) note(() => `then, to shrink ${which} in place (lossy, so commit first)`, command);
   }
   if (existing.length) {
     const paths = bySaving(existing).map(({ path }) => path);
@@ -308,9 +336,7 @@ function copyNotes({ format, notWorthIt, existing, leftOut }, settings, { note, 
       ? `${show(paths[0])} already has ${article} ${name} file next to it, which --format never replaces, so it isn't ${place}`
       : `${paths.length} images already have ${article} ${name} file next to them, which --format never replaces, so they aren't ${place}: ${listed(paths.map(show))}`));
   }
-  const reasons = new Map(); // reason -> the images left out for it, in the order found
-  for (const image of leftOut) reasons.set(image.reason, [...(reasons.get(image.reason) ?? []), image]);
-  for (const [reason, images] of reasons) {
+  for (const [reason, images] of byReason(leftOut)) {
     const one = images.length === 1;
     if (images[0].kind === "marked") note((show) => `${count(images.length, "image")} this command already shrank ${one ? "is" : "are"} left out (${listed(images.map(({ path }) => show(path)))}): converting ${one ? "it" : "them"} would be a second lossy pass; convert the ${one ? "original" : "originals"} instead`);
     else note((show) => `${count(images.length, "image")} left out: ${listed(images.map(({ path }) => show(path)))} (${reason})`);
@@ -323,12 +349,18 @@ function copyNotes({ format, notWorthIt, existing, leftOut }, settings, { note, 
  * thresholds that aren't 0 ("would save less than 4.1 kB or 10% more than"), or with none, or when
  * none is smaller, "would be no smaller than"; and, if any of them is worth shrinking in place as
  * --check would list it without a format, the `command` that does, and `which` of them it names ("it",
- * "them", "1 of them", "the 10 biggest of 12").
+ * "them", "1 of them", "the 10 biggest of 12"); when any of those scores below quality 80 shrunk in
+ * place, the `review` to run first: its `command`, and how many are `below` (belowReview()).
  */
-export function shortfall(notWorthIt, { target, minSavedBytes = 4096, minSavedPercent = 10 }, platform = process.platform) {
+export function shortfall(notWorthIt, { target, minSavedBytes = 4096, minSavedPercent = 10, cacheDir }, platform = process.platform) {
   const images = bySize(notWorthIt);
   const worth = images.filter(({ original, sameFormat }) => reportable({ ...sameFormat, original }, { minSavedBytes, minSavedPercent }));
-  const command = worth.length ? shrinkCommand(worth.slice(0, COMMAND_ROWS).map(({ path }) => path), target, platform) : undefined;
+  const biggest = worth.slice(0, COMMAND_ROWS);
+  const paths = biggest.map(({ path }) => path);
+  const command = worth.length ? shrinkCommand(paths, target, platform) : undefined;
+  // below quality 80 shrunk in place, the page that shows that shrink comes first, as in a warning
+  const low = biggest.filter(({ sameFormat }) => seeFirst(sameFormat)).length;
+  const review = low ? { command: reviewCommand(paths, { target, minSavedBytes, minSavedPercent, cacheDir }, platform), below: belowReview(low, paths.length) } : undefined;
   const which = worth.length < images.length
     ? `${worth.length > COMMAND_ROWS ? `the ${COMMAND_ROWS} biggest of ` : ""}${worth.length} of them`
     : images.length > COMMAND_ROWS ? `the ${COMMAND_ROWS} biggest of ${images.length}` : images.length === 1 ? "it" : "them";
@@ -336,7 +368,7 @@ export function shortfall(notWorthIt, { target, minSavedBytes = 4096, minSavedPe
   // base saves nothing, which "less than 4.1 kB more" would make read as a little
   const less = [minSavedBytes ? size(minSavedBytes) : "", minSavedPercent ? `${minSavedPercent}%` : ""].filter(Boolean).join(" or ");
   const bigger = images.every(({ compressed, base }) => compressed >= base);
-  return { images, why: less && !bigger ? `would save less than ${less} more than` : "would be no smaller than", command, which };
+  return { images, why: less && !bigger ? `would save less than ${less} more than` : "would be no smaller than", command, which, review };
 }
 
 /** With a format, what a check says of the images `missed` for which no copy reaches its target, as part()'s words; `place` as copyNotes() takes it. */
@@ -381,18 +413,28 @@ function where(inputs, cwd) {
 }
 
 /**
- * The check as one JSON document, for scripts and agents: every number in bytes, the images with the
- * biggest saving first (a script wants the top; the lines put the biggest last, next to the totals).
+ * The check as one JSON document, for scripts and agents, under the contract that SCHEMA numbers: a
+ * field added here goes in the rule's docs and in test/check-json.test.js's lists. Every size in
+ * bytes, the images with the biggest saving first (a script wants the top; the lines put the biggest
+ * last, next to the totals).
  * With a format, each image's copy, its own shrink, and the lines that name it, so an agent can change
  * them; paths are from the folder the check runs in.
  */
 function report(result, { cwd, target, minSavedBytes, minSavedPercent, exclude, cacheDir }) {
-  const { rows, declined, missed, errors, counts, builds, format } = result;
+  const { rows, declined, missed, known = [], stored = [], errors, counts, builds, format } = result;
   const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
   const { original, compressed, base: sameFormat } = totals(rows);
   const options = { target: target ?? "auto", ...(format && { format }), minSavedBytes, minSavedPercent, exclude, cacheDir: cacheDir ?? null };
   const sums = { images: rows.length, original, compressed, saved: original - compressed, percent: rows.length ? smaller(original, compressed) : 0 };
-  const head = { version, options, counts: { ...counts, errors: errors.length } };
+  // first, so a script reads which contract it has before anything else
+  const head = { schema: SCHEMA, version, options, counts: { ...counts, errors: errors.length } };
+  // with the images left out for another reason, if any, in the lines' words: what's in a cache folder,
+  // then what a known bug keeps from being measured, way out included, with the report's link, by
+  // which a script tells those from the rest
+  const aside = [
+    ...stored.map(({ path, reason }) => ({ file: path, reason: storedText(reason, 1) })),
+    ...known.map((item) => ({ file: item.path, reason: knownText(item), bug: reportOf(item.bug) })),
+  ];
   const tail = {
     declined: unlisted(declined),
     missed: unlisted(missed),
@@ -411,7 +453,7 @@ function report(result, { cwd, target, minSavedBytes, minSavedPercent, exclude, 
       quality: outcome === "hit" ? Math.round(score) : null,
       looks: outcome === "hit" ? looks(score) : "identical",
     }));
-    return { ...head, totals: sums, images, ...tail };
+    return { ...head, totals: sums, images, leftOut: aside, ...tail };
   }
   // the image's own shrink: no size for a miss, as no file it found reached the target
   const shrink = ({ compressed, outcome, score }) => ({ compressed: outcome === "miss" ? null : compressed, outcome, quality: outcome === "hit" ? Math.round(score) : null });
@@ -433,10 +475,16 @@ function report(result, { cwd, target, minSavedBytes, minSavedPercent, exclude, 
     totals: { ...sums, sameFormat, savedMore: sameFormat - compressed },
     images,
     notWorthIt: bySize(result.notWorthIt).map(({ path, original, compressed, sameFormat }) => ({ file: path, original, compressed, sameFormat: shrink(sameFormat) })),
-    leftOut: result.leftOut.map(({ path, reason }) => ({ file: path, reason })),
+    leftOut: [...result.leftOut.map(({ path, reason }) => ({ file: path, reason })), ...aside],
     existing: bySaving(result.existing).map(({ path, output }) => ({ file: path, output: pathFrom(cwd, output) })),
     ...tail,
   };
+}
+
+/** Why `n` files in a cache folder (measureAll()'s `stored`) for `reason` aren't measured, after their paths. */
+function storedText(reason, n) {
+  const what = n !== 1 && reason === KEPT ? "copies of originals this command kept" : reason;
+  return `${what}; ${n === 1 ? "it stays as it is" : "they stay as they are"}`;
 }
 
 /** Images measured but not listed, the biggest file first, each with its best quality, rounded down as tell() says it. */
@@ -454,19 +502,32 @@ function bySize(images) {
   return [...images].sort((a, b) => b.original - a.original);
 }
 
+/** Each reason of `items` with the items left out for it, both in the order found. */
+function byReason(items) {
+  const reasons = new Map();
+  for (const item of items) reasons.set(item.reason, [...(reasons.get(item.reason) ?? []), item]);
+  return reasons;
+}
+
 /**
  * The check in Markdown, for a GitHub Actions job summary: the savings biggest first, up to
  * REPORT_ROWS, each path as code, and each command in a block GitHub gives a copy button. With a
  * format, each copy's size next to what the image's own shrink would leave, and the `cautions`
  * (cautionsOf()) among the notes.
  */
-function markdown({ rows, errors, format }, { cwd }, says, cautions = []) {
+function markdown({ rows, known = [], errors, format }, { cwd }, says, cautions = []) {
   // a monorepo's packages may each be checked in their own folder, where their commands run
   const folder = inCheckout(cwd);
   // a path in a sentence as code, as in the table: Markdown would read __tests__ as bold "tests". The
   // commands run where the check did, so a folder the heading names is named before each one too.
   const at = folder ? ` in ${code(folder)}` : "";
   const run = ({ words, command }) => (command ? [`${capital(words(code))}, run${at}${command.shell}:`, block(command.text)] : [`${capital(words(code))}.`]);
+  // a list of the first REPORT_ERRORS of `items`, each path then `words(item)`; the step's log has the rest
+  const bullets = (items, words) => {
+    const lines = items.slice(0, REPORT_ERRORS).map((item) => `- ${code(item.path)}: ${prose(words(item))}`);
+    if (items.length > REPORT_ERRORS) lines.push(`- …and ${items.length - REPORT_ERRORS} more, in the step's log`);
+    return lines.join("\n");
+  };
   const blocks = [`### slimdeer --check${format ? ` --format ${format}` : ""}${at}`, `${capital(says.checked)}.`];
   if (rows.length) {
     const cells = format
@@ -482,11 +543,14 @@ function markdown({ rows, errors, format }, { cwd }, says, cautions = []) {
     blocks.push(`${capital(LEGEND)}.`);
   }
   for (const part of [says.declined, says.missed]) if (part) blocks.push(...run(part));
+  if (known.length) {
+    const which = known.length === 1 ? "1 image is" : `${known.length} images are`;
+    // quoted for a POSIX shell, as the summary's commands are
+    blocks.push(`${which} left out for a known bug of slimdeer's engine:`, bullets(known, (item) => knownText(item, { platform: "linux" })));
+  }
   if (errors.length) {
-    const listed = errors.slice(0, REPORT_ERRORS).map(({ path, message }) => `- ${code(path)}: ${prose(message)}`);
-    if (errors.length > REPORT_ERRORS) listed.push(`- …and ${errors.length - REPORT_ERRORS} more, in the step's log`);
     const which = errors.length === 1 ? "1 image or folder" : `${errors.length} images or folders`;
-    blocks.push(`The check is incomplete: ${which} couldn't be checked:`, listed.join("\n"));
+    blocks.push(`The check is incomplete: ${which} couldn't be checked:`, bullets(errors, ({ message }) => message));
   }
   for (const part of says.notes) blocks.push(...run(part));
   for (const caution of cautions) blocks.push(`${capital(caution.slice("slimdeer: ".length))}.`);

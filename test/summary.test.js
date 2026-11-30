@@ -4,7 +4,7 @@ import { join, relative, resolve } from "node:path";
 import { test } from "node:test";
 import { Worker } from "node:worker_threads";
 import { cacheDir, key, write } from "../src/cache.js";
-import { flaggedList, readFlagged } from "../src/summary.js";
+import { flaggedList, format, noneLine, readFlagged } from "../src/summary.js";
 import { oxlintSummary, slimdeer, project } from "./helpers.js";
 
 let runs = 0;
@@ -12,20 +12,24 @@ let runs = 0;
 /**
  * The summary a lint in `dir` would end with, where linted code names `named`, warns about each of
  * `flagged` ([path from dir, { original, compressed, score, target }]), and each of `images` is cached
- * as 9 kB smaller. The project is `root` (from `dir`), and the run linted `linted` there. With
- * `settled`, a linted file reported that the lint is incomplete.
+ * as 9 kB smaller at quality 90, or as `measured` says of it ({ path from dir: { compressed, score } }).
+ * The project is `root` (from `dir`), with the rule's `options` where they aren't the defaults (`dir`,
+ * the cache folder, a full path), and the run linted `linted` there. With `settled`, a linted file
+ * reported that the lint is incomplete. `prepare` gets the summary's module, to note more before it runs.
  */
-async function summaryIn(t, dir, images, named = [], { root = ".", linted = "src/main.js", flagged = [], settled = false } = {}) {
+async function summaryIn(t, dir, images, named = [], { root = ".", linted = "src/main.js", flagged = [], settled = false, measured = {}, options = {}, prepare = () => {} } = {}) {
   const project = join(dir, root);
+  const watched = { minSavedBytes: 4096, minSavedPercent: 10, dir: cacheDir(project), scan: "project", exclude: [], publicDirs: ["public", "static"], ...options };
   for (const image of images) {
     const bytes = readFileSync(join(dir, image));
-    write(cacheDir(project), key(bytes), { original: bytes.length, compressed: bytes.length - 9000, outcome: "hit", score: 90 });
+    write(watched.dir, key(bytes), { original: bytes.length, compressed: bytes.length - 9000, outcome: "hit", score: 90, ...measured[image] });
   }
   const summary = await import(`../src/summary.js?run=${++runs}`);
   for (const file of named) summary.name(join(dir, file));
-  summary.watch(project, { minSavedBytes: 4096, minSavedPercent: 10, dir: cacheDir(project), scan: "project", exclude: [], publicDirs: ["public", "static"] }, join(project, linted));
+  summary.watch(project, watched, join(project, linted));
   for (const [file, entry] of flagged) summary.flag(join(dir, file), join(project, linted), entry);
   if (settled) summary.settle();
+  prepare(summary);
   let stderr = "";
   const print = t.mock.method(process.stderr, "write", (text) => {
     stderr += text;
@@ -330,23 +334,177 @@ test("a lint thread's share left by a dead run with this process's PID isn't tak
   assert.deepEqual(readdirSync(threads), []);
 });
 
-test("the summary offers a look first: one page for several flagged images, a new file for one", async (t) => {
+test("the summary offers the page first, for one flagged image too, and says how many score below 80", async (t) => {
   const dir = project({ images: [] });
   const commands = async (flagged) => (await summaryIn(t, dir, [], [], { flagged })).split("\n").filter((line) => /^slimdeer: to (see|preview|shrink)/.test(line));
-  // several, at their own targets: the page of the list the shrink takes, as short as its command
+  // several, at their own targets: the page of the list the shrink takes, as short as its command;
+  // 79.5 reads 80, and 72 is below it
   assert.deepEqual(await commands([["public/a.png", saving(50000, 79.5)], ["public/b.png", saving(60000, 85)], ["public/c.jpg", saving(10000, 72, 70)]]), [
-    "slimdeer: to see the 3 flagged images before and after on one page first, run: npx oxlint-plugin-slimdeer --review --flagged",
+    "slimdeer: to see the 3 flagged images before and after on one page first (1 below quality 80), run: npx oxlint-plugin-slimdeer --review --flagged",
     "slimdeer: to shrink the 3 flagged images in place (lossy, so commit first), run: npx oxlint-plugin-slimdeer --flagged",
   ]);
   assert.deepEqual(await commands([["public/a.png", saving(50000, 90)], ["public/b.png", saving(60000, 85)]]), [
     "slimdeer: to see the 2 flagged images before and after on one page first, run: npx oxlint-plugin-slimdeer --review --flagged",
     "slimdeer: to shrink the 2 flagged images in place (lossy, so commit first), run: npx oxlint-plugin-slimdeer --flagged",
   ]);
-  // one image: "it", as a new file, at its target, as --check says
+  const lead = async (flagged) => (await commands(flagged))[0];
+  assert.equal(await lead([["public/a.png", saving(50000, 76)], ["public/b.png", saving(60000, 79.4)]]), "slimdeer: to see the 2 flagged images before and after on one page first (both below quality 80), run: npx oxlint-plugin-slimdeer --review --flagged");
+  assert.equal(await lead([["public/a.png", saving(50000, 76)], ["public/b.png", saving(60000, 64, 60)], ["public/c.png", saving(9000, 70)]]), "slimdeer: to see the 3 flagged images before and after on one page first (all below quality 80), run: npx oxlint-plugin-slimdeer --review --flagged");
+  // one image: the page too, which shows exactly what --flagged writes, at its target
   assert.deepEqual(await commands([["public/photo.jpg", saving(50000, 76, 70)]]), [
-    "slimdeer: to preview it as a new file, run: npx oxlint-plugin-slimdeer public/photo.jpg --target 70 -o photo.preview.jpg",
+    "slimdeer: to see the flagged image before and after first (below quality 80), run: npx oxlint-plugin-slimdeer --review --flagged",
     "slimdeer: to shrink the flagged image in place (lossy, so commit first), run: npx oxlint-plugin-slimdeer --flagged",
   ]);
+  assert.equal(await lead([["public/hero.png", saving(50000, 87)]]), "slimdeer: to see the flagged image before and after first, run: npx oxlint-plugin-slimdeer --review --flagged");
+  // a lossless result is never one to see first, whatever its score
+  assert.equal(await lead([["public/heart.png", { ...saving(9000, 70), outcome: "lossless" }]]), "slimdeer: to see the flagged image before and after first, run: npx oxlint-plugin-slimdeer --review --flagged");
+});
+
+test("below quality 80, images no warning points at get the page before their shrink too", async (t) => {
+  const files = { "public/bg.png": "a".repeat(20000), "public/icon.png": "b".repeat(12000) };
+  const dir = project({ images: [], files });
+  const commands = async (options) => (await summaryIn(t, dir, Object.keys(files), [], options)).split("\n").filter((line) => /^slimdeer: to (see|shrink)/.test(line));
+  // at 80 and above, the shrink alone, as a warning there gives it; the biggest saving first
+  const icon = { "public/icon.png": { compressed: 6000 } };
+  assert.deepEqual(await commands({ measured: icon }), ["slimdeer: to shrink them in place (lossy, so commit first), run: npx oxlint-plugin-slimdeer public/bg.png public/icon.png"]);
+  const low = { ...icon, "public/bg.png": { compressed: 5000, score: 76 } };
+  assert.deepEqual(await commands({ measured: low }), [
+    "slimdeer: to see them before and after on one page first (1 below quality 80), run: npx oxlint-plugin-slimdeer --review public/bg.png public/icon.png",
+    "slimdeer: to shrink them in place (lossy, so commit first), run: npx oxlint-plugin-slimdeer public/bg.png public/icon.png",
+  ]);
+  // after the flagged images' lines, the images with no warning are named so; with the rule's
+  // thresholds and cache folder, which the page needs to list them and read what was measured
+  const options = { minSavedBytes: 1000, dir: join(dir, ".slimdeer") };
+  assert.deepEqual(await commands({ measured: low, options, flagged: [["public/hero.png", saving(50000, 87)]] }), [
+    "slimdeer: to see the flagged image before and after first, run: npx oxlint-plugin-slimdeer --review --flagged",
+    "slimdeer: to shrink the flagged image in place (lossy, so commit first), run: npx oxlint-plugin-slimdeer --flagged",
+    "slimdeer: to see the 2 images with no warning before and after on one page first (1 below quality 80), run: npx oxlint-plugin-slimdeer --review public/bg.png public/icon.png --cache-dir .slimdeer --min-saved-bytes 1000",
+    "slimdeer: to shrink them too, run: npx oxlint-plugin-slimdeer public/bg.png public/icon.png",
+  ]);
+  // one image, below 80
+  const one = project({ images: [], files: { "public/bg.png": "a".repeat(20000) } });
+  const lines = (await summaryIn(t, one, ["public/bg.png"], [], { measured: low, flagged: [["public/hero.png", saving(50000, 87)]] })).split("\n");
+  assert.ok(lines.includes("slimdeer: to see the image with no warning before and after first (below quality 80), run: npx oxlint-plugin-slimdeer --review public/bg.png"), lines.join("\n"));
+  assert.ok(lines.includes("slimdeer: to shrink it too, run: npx oxlint-plugin-slimdeer public/bg.png"), lines.join("\n"));
+});
+
+test("the line a run that flags nothing ends with gives the rule's thresholds, and how the images were checked", () => {
+  const thresholds = { minSavedBytes: 4096, minSavedPercent: 10 };
+  assert.equal(noneLine(2, { thresholds }), "none of the 2 images measured could be at least 4 KiB and 10% smaller, so none is flagged");
+  assert.equal(noneLine(1, { thresholds }), "the image measured couldn't be at least 4 KiB and 10% smaller, so it isn't flagged");
+  // some read from the cache: not all of them measured
+  assert.equal(noneLine(3, { measured: false, thresholds }), "none of the 3 images checked could be at least 4 KiB and 10% smaller, so none is flagged");
+  assert.equal(noneLine(1, { measured: false, thresholds }), "the image checked couldn't be at least 4 KiB and 10% smaller, so it isn't flagged");
+  // the rule's own thresholds: whole KiB as the docs give them, others in kB when that's exact, else
+  // in bytes (an image that saves 1220 bytes is 1.2 kB smaller, short of 1240), and a 0 asks nothing
+  const at = (minSavedBytes, minSavedPercent) => noneLine(2, { thresholds: { minSavedBytes, minSavedPercent } });
+  assert.equal(at(10000, 25), "none of the 2 images measured could be at least 10 kB and 25% smaller, so none is flagged");
+  assert.equal(at(1200, 10), "none of the 2 images measured could be at least 1.2 kB and 10% smaller, so none is flagged");
+  assert.equal(at(1240, 10), "none of the 2 images measured could be at least 1240 bytes and 10% smaller, so none is flagged");
+  assert.equal(at(10400, 10), "none of the 2 images measured could be at least 10400 bytes and 10% smaller, so none is flagged");
+  assert.equal(at(1536, 10), "none of the 2 images measured could be at least 1536 bytes and 10% smaller, so none is flagged");
+  assert.equal(at(500, 10), "none of the 2 images measured could be at least 500 B and 10% smaller, so none is flagged");
+  assert.equal(at(2048, 0), "none of the 2 images measured could be at least 2 KiB smaller, so none is flagged");
+  assert.equal(at(0, 12.5), "none of the 2 images measured could be at least 12.5% smaller, so none is flagged");
+  assert.equal(at(0, 0), "none of the 2 images measured could be smaller, so none is flagged");
+  // an explicit target, which a miss is short of, or projects whose targets differ; the floor, which
+  // turns down a saving that looks visibly different; and projects whose thresholds differ
+  assert.equal(noneLine(2, { thresholds, targets: [90] }), "none of the 2 images measured could be at least 4 KiB and 10% smaller at target 90, so none is flagged");
+  assert.equal(noneLine(2, { thresholds, targets: [undefined, 90] }), "none of the 2 images measured could be at least 4 KiB and 10% smaller at the rule's targets, so none is flagged");
+  assert.equal(noneLine(2, { thresholds, turned: true }), "none of the 2 images measured could be at least 4 KiB and 10% smaller without a visible difference, so none is flagged");
+  assert.equal(noneLine(3, {}), "none of the 3 images measured could save as much as the rule's options ask, so none is flagged");
+});
+
+test("a run that measured images and lists none ends with that line, unless the line would be untrue or was said already", async (t) => {
+  const files = { "public/a.png": "a".repeat(9000), "public/b.png": "b".repeat(9000) };
+  const dir = project({ images: [], files });
+  const [a, b] = Object.keys(files).map((file) => join(dir, file));
+  // each saves too little for a warning
+  const little = { "public/a.png": { compressed: 8900 }, "public/b.png": { compressed: 8800 } };
+  const last = async (prepare, options = {}) => (await summaryIn(t, dir, Object.keys(files), [], { measured: little, prepare, ...options })).trimEnd().split("\n").at(-1);
+  assert.equal(await last((s) => s.measured({ computed: 2, declined: 0, files: [a, b] })), "slimdeer: none of the 2 images measured could be at least 4 KiB and 10% smaller, so none is flagged");
+  // b.png read from the cache, also when a.png was measured at two targets (two measurements, one image)
+  assert.equal(await last((s) => s.measured({ computed: 1, declined: 0, files: [a] })), "slimdeer: none of the 2 images checked could be at least 4 KiB and 10% smaller, so none is flagged");
+  assert.equal(await last((s) => [s.measured({ computed: 1, files: [a] }), s.measured({ computed: 1, files: [a] })]), "slimdeer: none of the 2 images checked could be at least 4 KiB and 10% smaller, so none is flagged");
+  // a run that only read the cache; one where a batch measured and another failed, or that is
+  // incomplete, which say so; and one where a comment keeps a reportable image from its warning
+  assert.equal(await last(() => {}), "");
+  assert.equal(await last((s) => [s.measured({ computed: 2, declined: 0, files: [a, b] }), s.measured({ stopped: true })]), "");
+  assert.equal(await last((s) => [s.measured({ stopped: true }), s.measured({ computed: 2, declined: 0, files: [a, b] })]), "");
+  assert.equal(await last((s) => s.measured({ computed: 2, declined: 0, files: [a, b] }), { settled: true }), "");
+  assert.equal(await last((s) => [s.measured({ computed: 2, declined: 0, files: [a, b] }), s.keep()]), "");
+  // an image the floor turned down: the verdict holds for it too, and when the batch's line turned
+  // down every image checked, that line gave it; not when another image came from the cache
+  const floored = { ...little, "public/a.png": { compressed: 3000, outcome: "miss", score: 61 } };
+  assert.equal(await last((s) => s.measured({ computed: 2, declined: 1, files: [a, b] }), { measured: floored }), "slimdeer: none of the 2 images measured could be at least 4 KiB and 10% smaller without a visible difference, so none is flagged");
+  const both = { "public/a.png": floored["public/a.png"], "public/b.png": floored["public/a.png"] };
+  assert.equal(await last((s) => s.measured({ computed: 2, declined: 2, files: [a, b] }), { measured: both }), "");
+  assert.equal(await last((s) => s.measured({ computed: 1, declined: 1, files: [a] }), { measured: floored }), "slimdeer: none of the 2 images checked could be at least 4 KiB and 10% smaller without a visible difference, so none is flagged");
+  // an image named in a project the run doesn't scan counts as linted code saw it, at that project's
+  // thresholds and target: other ones are summed up in their own words
+  const other = join(dir, "packages/other");
+  const logo = join(other, "logo.png");
+  const noted = (thresholds, target) => (s) => {
+    s.measured({ computed: 3, declined: 0, files: [a, b, logo] });
+    s.watch(other, { ...thresholds, dir: cacheDir(other), scan: "referenced", exclude: [], publicDirs: [], target }, join(other, "src/main.js"));
+    s.seen(logo, { original: 9000, compressed: 8100, outcome: "hit", score: 90 }, target, thresholds);
+    s.seen(join(other, "gone.png"), null, target, thresholds);
+  };
+  assert.equal(await last(noted({ minSavedBytes: 4096, minSavedPercent: 10 })), "slimdeer: none of the 3 images measured could be at least 4 KiB and 10% smaller, so none is flagged");
+  assert.equal(await last(noted({ minSavedBytes: 1000, minSavedPercent: 10 })), "slimdeer: none of the 3 images measured could save as much as the rule's options ask, so none is flagged");
+  assert.equal(await last(noted({ minSavedBytes: 4096, minSavedPercent: 10 }, 90)), "slimdeer: none of the 3 images measured could be at least 4 KiB and 10% smaller at the rule's targets, so none is flagged");
+});
+
+test("an ESLint lint thread's measuring reaches the main thread, which alone prints the line", async (t) => {
+  const dir = project({ images: [], files: { "public/a.png": "a".repeat(9000), "public/b.png": "b".repeat(9000) } });
+  const summary = new URL("../src/summary.js", import.meta.url).href;
+  const options = { minSavedBytes: 4096, minSavedPercent: 10, dir: cacheDir(dir), scan: "referenced", exclude: [], publicDirs: [] };
+  // what the main thread, which linted nothing itself, prints after a thread that linted src/a.js ran
+  // `lint` (source text) with the summary's module, a.png's path and b.png's
+  const after = async (lint) => {
+    const thread = new Worker(`import(${JSON.stringify(summary)}).then((summary) => {
+      summary.watch(${JSON.stringify(dir)}, ${JSON.stringify(options)}, ${JSON.stringify(join(dir, "src/a.js"))});
+      (${lint})(summary, ${JSON.stringify(join(dir, "public/a.png"))}, ${JSON.stringify(join(dir, "public/b.png"))});
+      summary.share(${JSON.stringify(dir)});
+    });`, { eval: true });
+    await new Promise((done, fail) => thread.on("error", fail).on("exit", done));
+    const fresh = await import(`../src/summary.js?run=${++runs}`);
+    let stderr = "";
+    const print = t.mock.method(process.stderr, "write", (text) => {
+      stderr += text;
+      return true;
+    });
+    fresh.summarize(dir);
+    print.mock.restore();
+    return stderr;
+  };
+  // it measured a.png, which its file names, at target 90, and saw it saves too little
+  const measured = (s, a) => {
+    s.measured({ computed: 1, declined: 0, files: [a] });
+    s.seen(a, { original: 9000, compressed: 8500, outcome: "hit", score: 90 }, 90, { minSavedBytes: 4096, minSavedPercent: 10 });
+  };
+  assert.equal(await after(measured), "slimdeer: the image measured couldn't be at least 4 KiB and 10% smaller at target 90, so it isn't flagged\n");
+  // the floor turned down a.png, and b.png came from the cache
+  const floored = (s, a, b) => {
+    s.measured({ computed: 1, declined: 1, files: [a] });
+    s.seen(a, { original: 9000, compressed: 3000, outcome: "miss", score: 61 }, undefined, { minSavedBytes: 4096, minSavedPercent: 10 });
+    s.seen(b, { original: 9000, compressed: 8500, outcome: "hit", score: 90 }, undefined, { minSavedBytes: 4096, minSavedPercent: 10 });
+  };
+  assert.equal(await after(floored), "slimdeer: none of the 2 images checked could be at least 4 KiB and 10% smaller without a visible difference, so none is flagged\n");
+  // a comment kept a reportable image from its warning
+  const kept = (s, a) => {
+    s.measured({ computed: 1, declined: 0, files: [a] });
+    s.seen(a, { original: 9000, compressed: 8500, outcome: "hit", score: 90 }, undefined, { minSavedBytes: 4096, minSavedPercent: 10 });
+    s.keep();
+  };
+  assert.equal(await after(kept), "");
+});
+
+test("the linter's format is read however its command line spells it", () => {
+  for (const args of [["-f", "json"], ["--format", "json"], ["--format=json"], ["-fjson"], ["-f=json"]]) {
+    assert.equal(format(["node", "oxlint", ...args, "src"]), "json", args.join(" "));
+  }
+  assert.equal(format(["node", "oxlint", "--fix", "src"]), undefined);
 });
 
 test("table columns line up after wide (CJK) and decomposed (NFD) file names", async (t) => {
@@ -397,7 +555,7 @@ Also 1 image with no warning could be 9.0 kB smaller (named only where this run 
 
 Quality is SSIMULACRA2, out of 100: 90+ looks identical, 80+ the same side by side, 70+ close, with differences you might spot side by side, below 70 visibly different.
 
-To see the 2 flagged images before and after on one page first, lint in the folder CI linted, then run:
+To see the 2 flagged images before and after on one page first (1 below quality 80), lint in the folder CI linted, then run:
 
 \`\`\`
 npx oxlint-plugin-slimdeer --review --flagged
@@ -436,22 +594,23 @@ test("the job summary lists every row up to 200, keeps odd names in their cells,
   assert.match(markdown, /^…and 4 more images, 20 kB in all\.$/m);
 });
 
-test("the job summary's preview command runs on the reader's machine, whatever the runner's", async (t) => {
+test("with one flagged image, the summary and the job summary give the page, which names no path, on any runner", async (t) => {
   const dir = project({ images: [] });
   const file = join(dir, "summary.md");
   inActions(t, file);
-  // on Windows, a name with a space is run through this machine's node and slimdeer.js in PowerShell,
-  // which the reader's machine doesn't have
+  // on Windows, a name with a space would need this machine's node and slimdeer.js in PowerShell,
+  // which the reader's machine doesn't have: the page's command names no path, so it needs neither
   const platform = Object.getOwnPropertyDescriptor(process, "platform");
   Object.defineProperty(process, "platform", { ...platform, value: "win32" });
   t.after(() => Object.defineProperty(process, "platform", platform));
   const stderr = await summaryIn(t, dir, [], [], { flagged: [["assets/my logo.png", saving(60000, 76)]] });
-  assert.match(stderr, /^slimdeer: to preview it as a new file, run in PowerShell: & /m);
-  // with one image, the command needs no lint first: just the folder
-  assert.match(readFileSync(file, "utf8"), /^To preview it as a new file, run:\n\n```\nnpx oxlint-plugin-slimdeer 'assets\/my logo\.png' -o 'my logo\.preview\.png'\n```$/m);
-  // several: the page, which names no path, the same everywhere
+  assert.match(stderr, /^slimdeer: to see the flagged image before and after first \(below quality 80\), run: npx oxlint-plugin-slimdeer --review --flagged$/m);
+  assert.doesNotMatch(stderr, /PowerShell| -o /);
+  // it reads the list a lint leaves, as --flagged does: lint first, there
+  assert.match(readFileSync(file, "utf8"), /^To see the flagged image before and after first \(below quality 80\), lint in the folder CI linted, then run:\n\n```\nnpx oxlint-plugin-slimdeer --review --flagged\n```$/m);
+  // several: the same page
   const several = await summaryIn(t, dir, [], [], { flagged: [["assets/my logo.png", saving(60000, 76)], ["assets/icon.png", saving(20000, 90)]] });
-  assert.match(several, /^slimdeer: to see the 2 flagged images before and after on one page first, run: npx oxlint-plugin-slimdeer --review --flagged$/m);
+  assert.match(several, /^slimdeer: to see the 2 flagged images before and after on one page first \(1 below quality 80\), run: npx oxlint-plugin-slimdeer --review --flagged$/m);
 });
 
 test("the job summary is left alone with --quiet, with nothing to say, past GitHub's limit, or when it can't be written", async (t) => {
@@ -500,7 +659,7 @@ test("oxlint in GitHub Actions writes the job summary", (t) => {
   assert.match(readFileSync(file, "utf8"), /^\| `src\/assets\/crystal-ball\.png` \| 35 kB \| 11 kB \| 24 kB \| 87 \|$/m);
 });
 
-test("lossless results read 'lossless' in the summary and job summary, and backticks in a file name don't break a fenced command", async (t) => {
+test("lossless results read 'lossless' in the summary and job summary, and backticks in a file name don't break its cell", async (t) => {
   const dir = project({ images: ["src/assets/crystal-ball.png"], files: { "src/app.js": 'import ball from "./assets/crystal-ball.png";\n' }, options: { measure: "never", scan: "referenced" } });
   const bytes = readFileSync(join(dir, "src/assets/crystal-ball.png"));
   write(cacheDir(dir), key(bytes), { original: bytes.length, compressed: 11000, outcome: "lossless", score: 100 });
@@ -510,11 +669,12 @@ test("lossless results read 'lossless' in the summary and job summary, and backt
   assert.match(stderr, /^  src\/assets\/crystal-ball\.png .* lossless$/m);
   assert.match(readFileSync(file, "utf8"), /^\| `src\/assets\/crystal-ball\.png` \| 35 kB \| 11 kB \| 24 kB \| lossless \|$/m);
 
-  // a file name with triple backticks gets a four-backtick fence in the preview command block
+  // a file name with triple backticks gets a four-backtick span in its cell; no command names it, and a
+  // lossless result is never one to see first
   const fenced = join(dir, "fenced.md");
   inActions(t, fenced);
   await summaryIn(t, dir, [], [], { flagged: [["public/a```b.png", { ...saving(9000, 100), outcome: "exact" }]] });
   const markdown = readFileSync(fenced, "utf8");
   assert.match(markdown, /^\| ````public\/a```b\.png```` \| 100 kB \| 91 kB \| 9\.0 kB \| lossless \|$/m);
-  assert.match(markdown, /\n````\nnpx oxlint-plugin-slimdeer 'public\/a```b\.png' -o 'a```b\.preview\.png'\n````\n/);
+  assert.match(markdown, /^To see the flagged image before and after first, lint in the folder CI linted, then run:$/m);
 });

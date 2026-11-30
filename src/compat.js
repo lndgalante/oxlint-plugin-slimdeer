@@ -10,6 +10,8 @@ import { pathFrom, printable } from "./text.js";
 
 const OLD = "pngdeer";
 export const OLD_RULE = `${OLD}/compressible-image`;
+// the package's old name: a project that still depends on it has the rule (setup.js)
+export const OLD_PACKAGE = `oxlint-plugin-${OLD}`;
 const RULE = "slimdeer/compressible-image";
 // the old comments a run names one by one; the rest get one line that says how to find them
 const COMMENTS = 5;

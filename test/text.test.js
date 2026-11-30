@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { marked } from "../src/marker.js";
-import { checkCommand, printable, quote, reviewCommand, shrinkCommand, size, smaller } from "../src/text.js";
+import { belowReview, checkCommand, printable, quote, restoreCommand, reviewCommand, seeFirst, shrinkCommand, size, smaller } from "../src/text.js";
 import { project } from "./helpers.js";
 
 test("a size moves to the next unit when its rounding reaches 1000", () => {
@@ -40,6 +40,14 @@ test("Windows fix commands use literal PowerShell arguments when a path needs qu
   assert.match(command.text, /^& /);
   assert.match(command.text, / 'public\/\$name''s %PATH%\.png' --target 90$/);
   assert.doesNotMatch(command.text, /npx/);
+});
+
+test("the command that puts a kept original back is cp, or Copy-Item in PowerShell, quoted for that shell", () => {
+  const kept = "node_modules/.cache/slimdeer/originals/5d1c0f2a9b3e7c44/team.jpg";
+  assert.deepEqual(restoreCommand(kept, "public/team.jpg", "linux"), { text: `cp ${kept} public/team.jpg`, shell: "" });
+  assert.deepEqual(restoreCommand(kept, "public/team.jpg", "win32"), { text: `Copy-Item -LiteralPath ${kept} -Destination public/team.jpg`, shell: " in PowerShell" });
+  assert.equal(restoreCommand("o/it's [a] *x*.png", "-it's [a] *x*.png", "darwin").text, `cp 'o/it'\\''s [a] *x*.png' './-it'\\''s [a] *x*.png'`);
+  assert.equal(restoreCommand("o/it's [a] $x.png", "public/it's [a] $x.png", "win32").text, "Copy-Item -LiteralPath 'o/it''s [a] $x.png' -Destination 'public/it''s [a] $x.png'");
 });
 
 test("the --check command it prints picks its shell the same way", () => {
@@ -99,6 +107,22 @@ test("the commands for WebP and AVIF copies end in --format, after the target, f
   }
 });
 
+test("an image to see first is a lossy result below quality 80 as it's shown, and a line says how many", () => {
+  // 79.5 shows as 80; a result with no outcome is lossy, as the summary's entries and --check's copies are
+  assert.deepEqual([79.4, 79.5, 80, 64].map((score) => seeFirst({ outcome: "hit", score })), [true, false, false, true]);
+  assert.equal(seeFirst({ score: 76 }), true);
+  for (const outcome of ["lossless", "exact"]) assert.equal(seeFirst({ outcome, score: 70 }), false);
+  assert.deepEqual([[0, 1], [1, 1], [0, 5], [1, 5], [4, 5], [2, 2], [5, 5]].map(([low, total]) => belowReview(low, total)), [
+    "",
+    " (below quality 80)",
+    "",
+    " (1 below quality 80)",
+    " (4 below quality 80)",
+    " (both below quality 80)",
+    " (all below quality 80)",
+  ]);
+});
+
 test("a line for a terminal shows each control character as one replacement character", () => {
   assert.equal(printable("public/a\x1b[31mred\x07\nline.png: ok"), "public/a\uFFFD[31mred\uFFFD\uFFFDline.png: ok");
   assert.equal(printable("tab\there"), "tab\uFFFDhere");
@@ -144,5 +168,22 @@ for (const shell of ["powershell.exe", "pwsh.exe"]) {
     assert.equal(run.status, 0, `${run.error ?? ""}\n${run.stderr}\n${run.stdout}`);
     assert.equal(marked(readFileSync(join(dir, file))), true);
     assert.equal(existsSync(join(dir, "injected.txt")), false);
+  });
+
+  test(`${shell}: the command that puts a kept original back copies it over the image, names as they are`, { skip: process.platform !== "win32" }, () => {
+    const dir = project({ images: [] });
+    // [a] as a wildcard would also match a.png, and $x and `t would be read in double quotes
+    const image = "public/it's [a] $x `t.png";
+    const kept = "node_modules/.cache/slimdeer/originals/5d1c0f2a9b3e7c44/it's [a] $x `t.png";
+    mkdirSync(join(dir, dirname(kept)), { recursive: true });
+    mkdirSync(join(dir, "public"));
+    writeFileSync(join(dir, kept), "original");
+    writeFileSync(join(dir, image), "shrunk");
+    writeFileSync(join(dir, "public/a.png"), "other");
+    const run = spawnSync(shell, ["-NoProfile", "-NonInteractive", "-Command", restoreCommand(kept, image).text], { cwd: dir, encoding: "utf8", timeout: 60_000 });
+    assert.equal(run.status, 0, `${run.error ?? ""}\n${run.stderr}\n${run.stdout}`);
+    assert.equal(readFileSync(join(dir, image), "utf8"), "original");
+    assert.equal(readFileSync(join(dir, "public/a.png"), "utf8"), "other");
+    assert.equal(readFileSync(join(dir, kept), "utf8"), "original");
   });
 }

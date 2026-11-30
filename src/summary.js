@@ -3,15 +3,15 @@
 // The table also lists images the run measured that got no warning, as they're named only where the
 // run can't warn (a stylesheet, a page, a template, code it didn't lint or resolve), each with where
 // it is named instead, if anywhere. In GitHub Actions, the job summary gets the tables too, with more
-// rows, and the commands that preview and shrink the flagged images; the other hints stay on stderr.
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+// rows, and the commands that review and shrink the flagged images; the other hints stay on stderr.
+import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { isMainThread, threadId } from "node:worker_threads";
-import { cacheDir, fileKey, read, reportable } from "./cache.js";
+import { cacheDir, fileKey, floored, makeDir, read, reportable } from "./cache.js";
 import { notice, pending } from "./compat.js";
 import { appendJobSummary, block, capital, code, inCheckout, table } from "./markdown.js";
 import { physical, projectFiles, projectImages } from "./scan.js";
-import { count, LEGEND, pathFrom, printable, quote, runner, shrinkCommand, size, smaller } from "./text.js";
+import { belowReview, count, LEGEND, pathFrom, printable, reviewCommand, runner, seeFirst, shrinkCommand, size, smaller } from "./text.js";
 
 // Rows shown per table; the rest are counted, and --flagged still takes them all.
 const ROWS = 10;
@@ -55,6 +55,14 @@ const roots = new Map(); // each distinct project/configuration pair, including 
 const kinds = new Set(); // the extensions of the files linted, like ".tsx"
 let owed = null; // the data of a lint's "incomplete" problem that no linted file could report yet (rule.js)
 let settled = false; // whether a linted file reported that problem
+// For the line that says no image is worth a warning (noneFlagged()). What this run's own batches
+// measured: how many images, how many of those the quality floor turned down, whether one failed.
+const measuring = { computed: 0, declined: 0, stopped: false };
+const fresh = new Set(); // the physical paths those batches were given
+const checked = new Set(); // the images linted code names that have a measurement, as physical paths
+const asks = new Set(); // the thresholds and target each was checked at: JSON of [minSavedBytes, minSavedPercent, target or null]
+let turnedDown = false; // whether the quality floor alone keeps one of them from a warning
+let kept = false; // whether a comment keeps a reportable image from its warning
 const SHARE_HOURS = 1; // a thread's share older than this was left by a run that died
 // When this process started, in ms by the clock that never jumps, which each of its threads reads
 // alike to within microseconds: a thread's share says which run it's from.
@@ -69,8 +77,8 @@ export function flag(file, from, entry) {
   const previous = flagged.get(path);
   const files = previous?.files ?? new Set();
   // A shared image must keep the strictest quality requested by its reported references.
-  const keep = previous && (previous.target ?? previous.score) > (entry.target ?? entry.score) ? previous : entry;
-  flagged.set(path, { ...keep, file: previous?.file ?? entry.file ?? file, files: files.add(from) });
+  const strictest = previous && (previous.target ?? previous.score) > (entry.target ?? entry.score) ? previous : entry;
+  flagged.set(path, { ...strictest, file: previous?.file ?? entry.file ?? file, files: files.add(from) });
 }
 
 /** Notes an image linted code names. */
@@ -106,6 +114,32 @@ export function settle() {
 /** The "incomplete" problem's data no file has reported yet, or null. */
 export function owing() {
   return owed;
+}
+
+/**
+ * Notes what one of this run's batches measured (batch.js fill()'s counts, one per cache key), the
+ * `files` it was given, or that it `stopped` before it was done.
+ */
+export function measured({ computed = 0, declined = 0, stopped = false, files = [] }) {
+  measuring.computed += computed;
+  measuring.declined += declined;
+  measuring.stopped ||= stopped;
+  // by path, as the line counts images: one measured at two targets is still one
+  for (const file of files) fresh.add(physical(file));
+}
+
+/** Notes what the cache holds for an image linted code names (`entry`, or null), at the rule's `target` and thresholds. */
+export function seen(file, entry, target, thresholds) {
+  // after a warning, or one a comment keeps, the run won't end with noneFlagged()'s line
+  if (flagged.size || kept || !measurement(entry)) return;
+  checked.add(physical(file));
+  asks.add(JSON.stringify([thresholds.minSavedBytes, thresholds.minSavedPercent, target ?? null]));
+  turnedDown ||= floored(entry, target, thresholds);
+}
+
+/** Notes that a comment keeps a reportable image from its warning, and from --flagged. */
+export function keep() {
+  kept = true;
 }
 
 /** The list a lint run from `cwd` leaves for --flagged. */
@@ -198,8 +232,12 @@ export function share(cwd = process.cwd()) {
   if (isMainThread || roots.size === 0) return;
   try {
     const dir = join(cacheDir(cwd), "threads");
-    mkdirSync(dir, { recursive: true });
-    const state = { started: STARTED, flagged: [...flagged].map(([file, entry]) => [file, { ...entry, files: [...entry.files] }]), named: [...named], roots: [...roots], kinds: [...kinds], targets: [...targets].map(([file, required]) => [file, [...required]]), owed, settled, notices: pending };
+    makeDir(dir);
+    // once this thread flagged or kept an image the run won't end with noneFlagged()'s line, and the
+    // paths its batches measured, as many as the project's images on a first run, would only make each
+    // share bigger
+    const done = flagged.size > 0 || kept;
+    const state = { started: STARTED, flagged: [...flagged].map(([file, entry]) => [file, { ...entry, files: [...entry.files] }]), named: [...named], roots: [...roots], kinds: [...kinds], targets: [...targets].map(([file, required]) => [file, [...required]]), owed, settled, notices: pending, measuring, fresh: done ? [] : [...fresh], checked: [...checked], asks: [...asks], turnedDown, kept };
     writeFileSync(join(dir, `${process.pid}-${threadId}.json`), JSON.stringify(state));
   } catch {
     // that thread's images go untold
@@ -235,6 +273,12 @@ function gather(cwd) {
         }
         owed ??= state.owed;
         settled ||= state.settled;
+        // each thread's own batches: a batch waits for another's lock, so no image is measured twice
+        measured({ ...state.measuring, files: state.fresh });
+        for (const file of state.checked) checked.add(file);
+        for (const ask of state.asks) asks.add(ask);
+        turnedDown ||= state.turnedDown;
+        kept ||= state.kept;
         // said here, once each, however many threads hold them
         for (const [key, text] of state.notices) notice(key, text);
       } else if (!mine && Date.now() - statSync(path).mtimeMs < SHARE_HOURS * 3600e3) continue;
@@ -274,7 +318,7 @@ export function summarize(cwd = process.cwd()) {
   // no folder just for that
   if (flagged.size || existsSync(dirname(list))) {
     try {
-      mkdirSync(dirname(list), { recursive: true });
+      makeDir(dirname(list));
       writeFileSync(list, JSON.stringify(listing(cwd, images)));
     } catch {
       // without the list, --flagged has nothing to read; the table still tells
@@ -283,7 +327,11 @@ export function summarize(cwd = process.cwd()) {
   if (process.argv.includes("--quiet") || MACHINE.has(format())) return;
 
   const unnamed = unnamedImages();
-  if (images.length === 0 && unnamed.length === 0 && held.length === 0) return;
+  if (images.length === 0 && unnamed.length === 0 && held.length === 0) {
+    const line = noneFlagged();
+    if (line) process.stderr.write(`slimdeer: ${line}\n`);
+    return;
+  }
   // GitHub Actions names a file for each step's job summary
   const report = process.env.GITHUB_STEP_SUMMARY;
   const shownUnnamed = unnamed.slice(0, UNNAMED_ROWS);
@@ -321,20 +369,31 @@ export function summarize(cwd = process.cwd()) {
   if (images.length || unnamed.length) lines.push(`slimdeer: ${LEGEND}`);
   if (images.length) {
     says.shrink = { say: `to shrink the ${images.length === 1 ? "flagged image" : `${images.length} flagged images`} in place (lossy, so commit first)`, command: { text: `${runner()} --flagged`, shell: "" } };
-    for (const { say, command } of [preview(cwd, images), says.shrink]) lines.push(`slimdeer: ${say}, run${command.shell}: ${command.text}`);
+    for (const { say, command } of [preview(images), says.shrink]) lines.push(`slimdeer: ${say}, run${command.shell}: ${command.text}`);
   }
   if (unnamed.length) {
     const which = unnamed.length === 1 ? "it" : "them";
-    const commands = new Map();
-    for (const [file, { target }] of shownUnnamed) {
-      const paths = commands.get(target) ?? [];
-      paths.push(pathFrom(cwd, file));
-      commands.set(target, paths);
+    const commands = new Map(); // the commands' options -> the paths they name, and how many are below quality 80
+    for (const [file, entry, root, { minSavedBytes, minSavedPercent, dir }] of shownUnnamed) {
+      // as the project's scan found it, the image is in that package, where --cache-dir starts
+      const settings = { target: entry.target, minSavedBytes, minSavedPercent, cacheDir: dir === cacheDir(root) ? undefined : pathFrom(root, dir) };
+      const id = JSON.stringify(settings);
+      const group = commands.get(id) ?? { settings, paths: [], low: 0 };
+      group.paths.push(pathFrom(cwd, file));
+      if (seeFirst(entry)) group.low++;
+      commands.set(id, group);
     }
     // the command takes the rows shown, as --check's takes its 10 biggest
     const shrunk = unnamed.length > UNNAMED_ROWS ? `the ${UNNAMED_ROWS} biggest of ${unnamed.length}` : which;
-    for (const [target, paths] of commands) {
-      const command = shrinkCommand(paths, target);
+    for (const { settings, paths, low } of commands.values()) {
+      // below quality 80, the page first, as a warning gives it: no warning points at these, and after
+      // the flagged images' lines, "it" would read as one of those
+      if (low) {
+        const them = images.length ? `${unnamed.length === 1 ? "the image" : shrunk === which ? `the ${unnamed.length} images` : shrunk} with no warning` : shrunk;
+        const review = reviewCommand(paths, settings);
+        lines.push(`slimdeer: to see ${them} before and after${paths.length === 1 ? "" : " on one page"} first${belowReview(low, paths.length)}, run${review.shell}: ${review.text}`);
+      }
+      const command = shrinkCommand(paths, settings.target);
       lines.push(`slimdeer: to shrink ${images.length ? `${shrunk} too` : `${shrunk} in place (lossy, so commit first)`}, run${command.shell}: ${command.text}`);
     }
     // an ESLint config that lints only .js files, say: "exclude" isn't the answer there
@@ -380,6 +439,92 @@ export function summarize(cwd = process.cwd()) {
   }
 }
 
+/**
+ * The line a run that flagged nothing and lists nothing ends with, so its silence reads as a verdict:
+ * none of the images it checked could save as much as the rule asks; or null. Only after a run
+ * whose batches measured images: a later one reads the cache, and would say it again on every lint,
+ * in every CI log and pre-commit hook, when the first run's line said it once. Not after a run that
+ * is incomplete or whose measuring failed, which say so, nor when a comment keeps a reportable image
+ * from its warning, as "none" would then be untrue; nor when the batches' own lines (rule.js
+ * floorLine()) said the quality floor turned down every image checked, as they gave the verdict.
+ */
+function noneFlagged() {
+  if (measuring.computed === 0 || measuring.stopped || owed || settled || kept) return null;
+  const { images, ask, turned } = checkedImages();
+  if (images.size === 0 || measuring.declined >= images.size) return null;
+  // the thresholds and targets the images were checked at, as the rule's options for each project give them
+  const checks = [...ask].map((json) => JSON.parse(json));
+  const [[minSavedBytes, minSavedPercent]] = checks;
+  const same = checks.every(([bytes, percent]) => bytes === minSavedBytes && percent === minSavedPercent);
+  return noneLine(images.size, {
+    measured: [...images].every((file) => fresh.has(file)),
+    thresholds: same ? { minSavedBytes, minSavedPercent } : null,
+    targets: [...new Set(checks.map(([, , target]) => target ?? undefined))],
+    turned,
+  });
+}
+
+/**
+ * That none of `count` images could save as much as the rule asks, so it flags none: all of them
+ * `measured` by this run, or some read from the cache; at `thresholds` ({ minSavedBytes,
+ * minSavedPercent }, or null where the projects' differ) and each of `targets` they were checked at
+ * (undefined for the automatic one); with `turned`, without a visible difference, as the quality
+ * floor alone keeps some of them from a warning (rule.js floorLine() says it of those it measures).
+ * "Flagged", not "no warnings": the linter's other rules may warn in the same run.
+ */
+export function noneLine(count, { measured = true, thresholds = null, targets = [undefined], turned = false } = {}) {
+  const how = measured ? "measured" : "checked";
+  const which = count === 1 ? `the image ${how} couldn't` : `none of the ${count} images ${how} could`;
+  const least = thresholds ? [thresholds.minSavedBytes ? threshold(thresholds.minSavedBytes) : "", thresholds.minSavedPercent ? `${thresholds.minSavedPercent}%` : ""].filter(Boolean).join(" and ") : "";
+  const saving = !thresholds ? "save as much as the rule's options ask" : least ? `be at least ${least} smaller` : "be smaller";
+  // a miss at an explicit target doesn't mean the image can't be smaller at a lower one
+  const at = turned ? " without a visible difference" : targets.length > 1 ? " at the rule's targets" : targets[0] !== undefined ? ` at target ${targets[0]}` : "";
+  return `${which} ${saving}${at}, so ${count === 1 ? "it isn't flagged" : "none is flagged"}`;
+}
+
+const UNITS = { B: 1, kB: 1e3, MB: 1e6, GB: 1e9 };
+
+/**
+ * A byte threshold as the rule's docs give it: 4096 is "4 KiB", 10000 "10 kB" in size()'s decimal
+ * units, and one size() would round, like 1240, in bytes, as an image may save 1220 of them.
+ */
+function threshold(bytes) {
+  if (bytes % 1024 === 0) return `${bytes / 1024} KiB`;
+  const text = size(bytes);
+  const [number, unit] = text.split(" ");
+  return Math.round(Number(number) * UNITS[unit]) === bytes ? text : `${bytes} bytes`;
+}
+
+/**
+ * The images this run has a measurement for, as physical paths, the thresholds and target each was
+ * checked at (`ask`, as asks holds them), and whether the quality floor alone keeps one of them from
+ * a warning (`turned`): those linted code names (seen()), and those in the projects it scanned, read
+ * from the cache as unnamedImages() reads them.
+ */
+function checkedImages() {
+  const images = new Set(checked);
+  const ask = new Set(asks);
+  let turned = turnedDown;
+  for (const { root, options } of roots.values()) {
+    if (options.scan === "referenced") continue;
+    for (const file of projectImages(root, options.minSavedBytes, options.exclude)) {
+      const image = fileKey(file, options.target);
+      // the command's own output, which the rule never measures
+      const entry = image && !image.marked && read(options.dir, image.key);
+      if (!measurement(entry)) continue;
+      images.add(physical(file));
+      ask.add(JSON.stringify([options.minSavedBytes, options.minSavedPercent, options.target ?? null]));
+      turned ||= floored(entry, options.target, options);
+    }
+  }
+  return { images, ask, turned };
+}
+
+/** Whether a cache entry is an image's measurement: not an image slimdeer skipped or failed on, nor the command's own output. */
+function measurement(entry) {
+  return Boolean(entry) && !entry.skipped && entry.outcome !== "output";
+}
+
 /** How an entry's quality reads in a summary table: "lossless" for a lossless result, else its rounded score. */
 function quality({ outcome, score }) {
   return outcome === "lossless" || outcome === "exact" ? "lossless" : String(Math.round(score));
@@ -393,7 +538,7 @@ function total(images) {
 }
 
 /** How many columns a terminal takes to draw `text`. */
-function columns(text) {
+export function columns(text) {
   let n = 0;
   for (const char of text) n += ZERO_WIDTH.test(char) ? 0 : WIDE.test(char) ? 2 : 1;
   return n;
@@ -414,17 +559,14 @@ function said(cwd, { what, page }) {
 }
 
 /**
- * The command to see the flagged images before they're shrunk: with several, the page that compares
- * them all, each at its own target; with one, the command that writes it as a new file, as --check
- * prints it, quoted for `platform`'s shell.
+ * The command to see the flagged images before they're shrunk: the page that compares them, each at
+ * its own target, for one image too, as it shows exactly what --flagged writes; with how many of them
+ * score below quality 80, the ones to look at first.
  */
-function preview(cwd, images, platform = process.platform) {
-  if (images.length > 1) return { say: `to see the ${images.length} flagged images before and after on one page first`, command: REVIEW_FLAGGED };
-  const [[file, { target }]] = images;
-  const path = pathFrom(cwd, file);
-  const extension = extname(path);
-  const command = shrinkCommand([path], target, platform);
-  return { say: "to preview it as a new file", command: { text: `${command.text} -o ${quote(`${basename(path, extension)}.preview${extension}`, platform)}`, shell: command.shell } };
+function preview(images) {
+  const one = images.length === 1;
+  const low = belowReview(images.filter(([, entry]) => seeFirst(entry)).length, images.length);
+  return { say: `to see ${one ? "the flagged image before and after" : `the ${images.length} flagged images before and after on one page`} first${low}`, command: REVIEW_FLAGGED };
 }
 
 /**
@@ -453,14 +595,12 @@ function markdown(cwd, { images, unnamed, places, held, says, incomplete }) {
   }
   if (images.length || unnamed.length) blocks.push(`${capital(LEGEND)}.`);
   if (images.length) {
-    // the reader's machine has neither the list that --flagged and --review --flagged read, which a
-    // lint leaves where it ran, nor the node and slimdeer.js a Windows runner's PowerShell form names:
-    // npx, quoted for a POSIX shell. The commands run where the lint did, and a page has no "this
-    // folder", so the folder is named.
+    // the reader's machine doesn't have the list that --review --flagged and --flagged read, which a
+    // lint leaves where it ran: both run there after a lint, and a page has no "this folder", so the
+    // folder is named
     const where = folder ? code(folder) : "the folder CI linted";
-    const lintFirst = `lint in ${where}, then run`;
-    for (const [{ say, command }, run] of [[preview(cwd, images, "linux"), images.length > 1 ? lintFirst : folder ? `run in ${where}` : "run"], [says.shrink, lintFirst]]) {
-      blocks.push(`${capital(say)}, ${run}${command.shell}:\n\n${block(command.text)}`);
+    for (const { say, command } of [preview(images), says.shrink]) {
+      blocks.push(`${capital(say)}, lint in ${where}, then run${command.shell}:\n\n${block(command.text)}`);
     }
   }
   if (held.length) {
@@ -587,10 +727,9 @@ function eslintCache() {
   return flag === "--cache" || flag === "--cache=true";
 }
 
-/** The linter's output format, from its command line: `-f x`, `--format x` or `--format=x`. */
-function format() {
-  const args = process.argv;
+/** The linter's output format, from its command line: `-f x`, `-fx`, `-f=x`, `--format x` or `--format=x`; undefined for its default. */
+export function format(args = process.argv) {
   const at = args.findIndex((arg) => arg === "-f" || arg === "--format");
   if (at >= 0) return args[at + 1];
-  return args.find((arg) => arg.startsWith("--format="))?.slice("--format=".length);
+  return args.map((arg) => /^(?:--format=|-f=?)(.+)$/.exec(arg)?.[1]).find((value) => value !== undefined);
 }

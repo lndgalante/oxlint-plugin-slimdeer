@@ -14,7 +14,7 @@ import { writeCopies } from "../src/copies.js";
 import { compress, convert } from "../src/engine.js";
 import { mark } from "../src/marker.js";
 import { size } from "../src/text.js";
-import { checker, gradient, plugin, project, slimdeer } from "./helpers.js";
+import { checker, fade, flatJpeg, gradient, mosaic, plugin, project, slimdeer } from "./helpers.js";
 
 const SLOW = "AVIF is slow: often about a minute per image";
 const HELP = "Run npx oxlint-plugin-slimdeer --help to see every option.";
@@ -185,6 +185,31 @@ test("an image the command shrank is left out with the reason, and with -o that 
   assert.deepEqual(hashes(dir, ["tiny.png"]), before);
 });
 
+test("an image a known bug of the engine fails on gets no copy, with the report: part of the work, unless -o asked for that file", () => {
+  const dir = project({ images: ["public/photo.jpg"], files: { "public/flat.jpg": flatJpeg(), "src/assets/fade.png": fade() } });
+  const before = hashes(dir, ["public/flat.jpg", "src/assets/fade.png"]);
+  // a copy aims at the quality of the image's own shrink, which the engine fails on
+  const flat = "public/flat.jpg: not written: slimdeer 0.3.1 can't shrink a flat-color JPEG (a known bug, reported with a fix: https://github.com/heydeer/slimdeer/pull/10)";
+  const fading = "src/assets/fade.png: not written: slimdeer 0.3.1 fails on this PNG's fade to transparent at --target 85 (a known bug, reported with a fix: https://github.com/heydeer/slimdeer/pull/9)";
+  const one = slimdeer(dir, "--format", "webp", "public/flat.jpg");
+  assert.equal(one.status, 0, one.stderr);
+  assert.deepEqual([one.stdout, one.stderr], [`${flat}\n`, ""]);
+  // on the pool, the others still get their copy
+  const several = slimdeer(dir, "--format", "webp", "--target", "85", "public/flat.jpg", "src/assets/fade.png", "public/photo.jpg");
+  assert.equal(several.status, 0, several.stderr);
+  const lines = several.stdout.split("\n").map((line) => line.replace(/^\[\d\/3\] /, ""));
+  assert.ok(lines.includes(fading) && lines.includes(flat), several.stdout);
+  assert.match(several.stdout, /^\[\d\/3\] public\/photo\.jpg → public\/photo\.webp: /m);
+  assert.doesNotMatch(several.stdout + several.stderr, /please report it/);
+  assert.deepEqual(copies(dir), ["public/photo.webp"]);
+  // -o asked for that file: nothing at OUT, and the command fails
+  const named = slimdeer(dir, "src/assets/fade.png", "--target", "85", "-o", "fade.webp");
+  assert.equal(named.status, 1);
+  assert.deepEqual([named.stdout, named.stderr], ["", `${fading}\n`]);
+  assert.equal(existsSync(join(dir, "fade.webp")), false);
+  assert.deepEqual(hashes(dir, ["public/flat.jpg", "src/assets/fade.png"]), before);
+});
+
 test("-o OUT.webp writes that file, replacing what was there, and names the lines that still use the image", () => {
   const dir = project();
   const before = hashes(dir, ["src/assets/crystal-ball.png"]);
@@ -312,6 +337,36 @@ test("with -o, a copy bigger than the image's shrink gets the command that shrin
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout, /^stored\.png → out\.avif: .*; shrunk as PNG \(lossless\): \S+ B, smaller than this AVIF\n$/);
   assert.equal(run.stderr, "slimdeer: AVIF is slow: often about a minute per image\nslimdeer: to shrink stored.png in place instead, run: npx oxlint-plugin-slimdeer stored.png\n");
+});
+
+test("with -o, a copy bigger than a shrink below quality 80 gets the review of that shrink first, which shows it", () => {
+  const dir = project({ images: [], files: { "mosaic.png": mosaic() } });
+  const before = hashes(dir, ["mosaic.png"]);
+  const run = slimdeer(dir, "mosaic.png", "-o", "out.webp");
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /^mosaic\.png → out\.webp: .*, quality 75\/100: looks close, .*; shrunk as PNG at the same quality: \S+ kB, smaller than this WebP\n$/);
+  // a warning below 80 gives the page first too, as someone fixing the lint may read only that
+  assert.equal(run.stderr, [
+    "slimdeer: to see mosaic.png shrunk in place first (below quality 80), run: npx oxlint-plugin-slimdeer --review mosaic.png --min-saved-bytes 0 --min-saved-percent 0",
+    "slimdeer: then, to shrink it in place (lossy, so commit first), run: npx oxlint-plugin-slimdeer mosaic.png",
+    "",
+  ].join("\n"));
+  // its saving is under 4 KiB, which the page leaves out at the default thresholds: at 0, it's there
+  assert.match(slimdeer(dir, "--review", "mosaic.png").stdout, /^slimdeer: no image to compare, so no page was written\.$/m);
+  const review = slimdeer(dir, "--review", "mosaic.png", "--min-saved-bytes", "0", "--min-saved-percent", "0");
+  assert.equal(review.status, 0, review.stderr);
+  assert.match(review.stdout, /^slimdeer: 1 image could be \d+ B smaller \(\S+ kB → \S+ kB, \d+% smaller\)\. Images unchanged\.$/m);
+  assert.match(review.stdout, /^slimdeer: the page that compares it before and after: file:/m);
+  assert.deepEqual(hashes(dir, ["mosaic.png"]), before);
+});
+
+test("--format on several images leaves a copy no smaller than a shrink below quality 80 with the review first", () => {
+  // on the pool's engines, at a target given, which both commands keep
+  const dir = project({ images: [], files: { "mosaic.png": mosaic(), "small.png": gradient(32) } });
+  const run = slimdeer(dir, "--format", "webp", "mosaic.png", "small.png", "--target", "75");
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /^\[[12]\/2\] mosaic\.png: not written: as WebP it would be \S+ kB, no smaller than shrinking it as PNG at the same quality \(\S+ kB\); to see it shrunk in place first \(below quality 80\), run: npx oxlint-plugin-slimdeer --review mosaic\.png --min-saved-bytes 0 --min-saved-percent 0 --target 75; then, to shrink it in place \(lossy, so commit first\), run: npx oxlint-plugin-slimdeer mosaic\.png --target 75$/m);
+  assert.deepEqual(copies(dir), ["small.webp"]);
 });
 
 test("when an engine dies, the copies written before it still get the lines that name their originals", async (t) => {

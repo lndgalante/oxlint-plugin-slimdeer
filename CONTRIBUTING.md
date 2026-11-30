@@ -29,7 +29,7 @@ When behavior or options change, update README.md, docs/rules/compressible-image
 
 ## The engine
 
-Don't edit `engine/` by hand. It is [slimdeer](https://github.com/heydeer/slimdeer)'s WebAssembly build with AVIF output, rebuilt from pinned source: see [engine/README.md](engine/README.md). An engine that writes other PNG, JPEG, WebP or AVIF files needs a new cache identity, and every image is then measured again ([the cache's identity](engine/README.md#the-caches-identity)). Note any engine change in the release notes. An error that says "a bug in HeyDeer's slimdeer engine" is reported to [slimdeer](https://github.com/heydeer/slimdeer/issues); fixes to the rule or the command come here.
+Don't edit `engine/` by hand. It is [slimdeer](https://github.com/heydeer/slimdeer)'s WebAssembly build with AVIF output, rebuilt from pinned source: see [engine/README.md](engine/README.md). An engine that writes other PNG, JPEG, WebP or AVIF files needs a new cache identity, and every image is then measured again ([the cache's identity](engine/README.md#the-caches-identity)). Note any engine change in the release notes. An error that says "a bug in HeyDeer's slimdeer engine" is reported to [slimdeer](https://github.com/heydeer/slimdeer/issues); fixes to the rule or the command come here. `src/known.js` names the bugs already reported, which the lines then say plainly instead: with a new engine, `test/known.test.js` fails until you try its images again and drop the bugs the engine fixes.
 
 ## Releasing
 
@@ -37,7 +37,7 @@ The package's new name needs its trusted publisher added on npmjs.com (the relea
 
 Right after oxlint-plugin-slimdeer 0.6.0 is published, publish the old name's last version: run `npm publish` in `legacy/oxlint-plugin-pngdeer`, then check that `npm view oxlint-plugin-pngdeer dist-tags.latest` prints 0.6.0. The rule docs' "Moving from oxlint-plugin-pngdeer" counts on it: without it, `npx oxlint-plugin-pngdeer` still runs 0.5.0, and no dependency bot offers the version that says the package moved.
 
-1. Set the version in package.json and package-lock.json (`npm version <version> --no-git-tag-version` does both). Write `docs/releases/<version>.md`, and add the version to CHANGELOG.md with the release date in place of "(unreleased)".
+1. Set the version in package.json and package-lock.json (`npm version <version> --no-git-tag-version` does both). Write `docs/releases/<version>.md`, and add the version to CHANGELOG.md with the release date in place of "(unreleased)". If `SCHEMA` in src/check.js went up, the notes' first line says so, as the rule docs' [JSON](docs/rules/compressible-image.md#json) section promises.
 2. Push to main and wait for CI to pass on that commit.
 3. Push the tag `v<version>`. The release workflow checks that CI passed on that commit, that the tag matches package.json, that the notes file exists and that CHANGELOG.md dates the version (prereleases aside). It then publishes to npm with provenance, checks the package npm serves, and creates the GitHub Release from the notes file. A prerelease like `v1.2.3-rc.1` goes out under npm's `next` tag.
 

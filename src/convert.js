@@ -3,14 +3,15 @@
 // that's smaller. The image itself is never written: the code that names it has to change to use the copy.
 import { closeSync, linkSync, lstatSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { FLOOR } from "./cache.js";
+import { FLOOR, reportable } from "./cache.js";
 import { compress, convert } from "./engine.js";
 import { dimensions, kind, refuse } from "./images.js";
+import { knownLine } from "./known.js";
 import { keepOrientation, mark, marked, turned } from "./marker.js";
 import { physical, projectRoot } from "./scan.js";
-import { plain, save } from "./shrink.js";
+import { cached, plain, save } from "./shrink.js";
 import { nextMetadata } from "./summary.js";
-import { apart, looks, pathFrom, quote, shrinkCommand, size, smaller } from "./text.js";
+import { apart, belowReview, looks, pathFrom, quote, reviewCommand, seeFirst, shrinkCommand, size, smaller } from "./text.js";
 
 // each with the article a line puts before its name ("a WebP file", "an AVIF file")
 export const FORMATS = { webp: { name: "WebP", extension: ".webp", article: "a" }, avif: { name: "AVIF", extension: ".avif", article: "an" } };
@@ -91,7 +92,7 @@ export function rootOf(image) {
  * - "written", with { text, original, written, base, sameFormat }: `text` what the command prints
  *   after "→ output: ", the sizes of the image and the copy, baseOf() the image, and `sameFormat` the
  *   image's own shrink, { compressed (mark included, as the command would write it), outcome, score };
- * - "left", with { reason }, why it wrote nothing;
+ * - "left", with { reason }, why it wrote nothing, a known bug of the engine included (known.js);
  * - in sibling mode, "already" when `output` holds these very bytes, and "inTheWay" when anything else
  *   is there (another file, a folder, a link).
  * Throws why slimdeer can't take the image (images.js refuse()), an engine bug, or why `output`
@@ -111,8 +112,15 @@ export function convertImage(input, output, { format, target, mode }) {
   if (left) return { status: "left", reason: left.reason };
   const type = kind(bytes);
 
-  // never from the cache: these are the bytes converted, read once
-  const shrunk = compress(bytes, target);
+  // never from the cache: these are the bytes converted, read once. A known bug of the engine is a
+  // reason, as the engine turning the image down is (known.js): its shrink gives the copy's quality
+  let shrunk;
+  try {
+    shrunk = compress(bytes, target);
+  } catch (error) {
+    if (error.known) return { status: "left", reason: knownLine(error.known, target, { writes: true }) };
+    throw error;
+  }
   const sameFormat = { compressed: shrunk.outcome === "original" ? bytes.length : mark(keepOrientation(bytes, shrunk.output)).length, outcome: shrunk.outcome, score: shrunk.score };
   const equal = equalTarget(target, sameFormat);
   if (equal === null) {
@@ -126,6 +134,7 @@ export function convertImage(input, output, { format, target, mode }) {
     copy = convert(bytes, format, equal);
   } catch (error) {
     if (error.refused) return { status: "left", reason: error.message };
+    if (error.known) return { status: "left", reason: knownLine(error.known, equal, { format, writes: true }) };
     throw error;
   }
   if (copy.outcome === "miss") return { status: "left", reason: missText(format, type, { equal, score: copy.score, target }) };
@@ -134,8 +143,13 @@ export function convertImage(input, output, { format, target, mode }) {
   const base = baseOf(sameFormat, bytes.length);
   // next to the image, a copy has to beat its shrink too
   if (mode === "sibling" && written >= base) {
-    const { text, shell } = shrinkCommand([input], target);
-    return { status: "left", reason: `as ${name} it would be ${size(written)}, no smaller than shrinking it as ${own(type)} at the same quality (${size(base)}); to shrink it in place instead, run${shell}: ${text}` };
+    const { shrink, review, refused } = inPlace(input, target, sameFormat, bytes.length);
+    const next = refused
+      ? `it is ${refused}, so it stays as it is`
+      : review
+        ? `to see it shrunk in place first${belowReview(1, 1)}, run${review.shell}: ${review.text}; then, to shrink it in place (lossy, so commit first), run${shrink.shell}: ${shrink.text}`
+        : `to shrink it in place instead, run${shrink.shell}: ${shrink.text}`;
+    return { status: "left", reason: `as ${name} it would be ${size(written)}, no smaller than shrinking it as ${own(type)} at the same quality (${size(base)}); ${next}` };
   }
 
   if (mode === "named") {
@@ -155,6 +169,24 @@ export function convertImage(input, output, { format, target, mode }) {
   const shrink = sameText(sameFormat, bytes.length, target, type) + (base < written ? `, smaller than this ${name}` : "");
   const text = `${size(bytes.length)} → ${size(written)} (${smaller(bytes.length, written)}% smaller, quality ${Math.round(copy.score)}/100: looks ${looks(copy.score)}); ${shrink}`;
   return { status: "written", text, original: bytes.length, written, base, sameFormat };
+}
+
+/**
+ * The commands a line gives to shrink the image at `path` (as typed) in place at `target` instead of
+ * writing its copy: { shrink }, and below quality 80 (seeFirst() of `sameFormat`, its own shrink, of
+ * an image of `original` bytes) the `review` that shows that shrink first, as a warning gives it
+ * (rule.js commands()). The page lists only savings that clear the thresholds, so a smaller one's
+ * review sets them at 0. An image the shrink would leave as it is (shrink.js cached()) gets no
+ * command: { refused }, why.
+ */
+export function inPlace(path, target, sameFormat, original, platform = process.platform) {
+  const refused = cached(path);
+  if (refused) return { refused };
+  const shrink = shrinkCommand([path], target, platform);
+  if (!seeFirst(sameFormat)) return { shrink };
+  // the defaults, which a review without the options goes by
+  const listed = reportable({ ...sameFormat, original }, { minSavedBytes: 4096, minSavedPercent: 10 });
+  return { shrink, review: reviewCommand([path], { target, ...(!listed && { minSavedBytes: 0, minSavedPercent: 0 }) }, platform) };
 }
 
 /**

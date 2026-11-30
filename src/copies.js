@@ -5,13 +5,13 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { peakOf, pool } from "./batch.js";
-import { cautions, convertImage, FORMATS, rootOf, sibling } from "./convert.js";
+import { cautions, convertImage, FORMATS, inPlace, rootOf, sibling } from "./convert.js";
 import { mentions } from "./mentions.js";
 import { SLOW } from "./progress.js";
 import { physical } from "./scan.js";
 import { plain } from "./shrink.js";
 import { ORDER } from "./summary.js";
-import { count, literal, pathFrom, printable, shrinkCommand, size } from "./text.js";
+import { belowReview, count, literal, pathFrom, printable, size } from "./text.js";
 
 // the folders a site serves as they are, where other sites and emails may link to an image
 const PUBLIC = ["public", "static"];
@@ -133,13 +133,18 @@ export async function writeCopies(images, { format, target, output }) {
 /**
  * What to do now that the copies in `written` are there, as stderr lines: with several, their sizes
  * in all; then the lines of code that still name the originals, or that none does. With -o, a copy
- * bigger than the image's shrink gets the command that shrinks it instead.
+ * bigger than the image's shrink gets the command that shrinks it instead (convert.js inPlace()), or
+ * nothing more for an image that shrink would leave as it is.
  */
 function afterwards(written, { name, mode, target }) {
   if (written.length === 0) return [];
   if (mode === "named" && written[0].result.base < written[0].result.written) {
-    const { text, shell } = shrinkCommand([written[0].image], target);
-    return [`slimdeer: to shrink ${written[0].image} in place instead, run${shell}: ${text}`];
+    const [{ image, result }] = written;
+    const { shrink, review, refused } = inPlace(image, target, result.sameFormat, result.original);
+    if (refused) return [];
+    // below quality 80, the page that shows that shrink comes first, as in a warning
+    if (review) return [`slimdeer: to see ${image} shrunk in place first${belowReview(1, 1)}, run${review.shell}: ${review.text}`, `slimdeer: then, to shrink it in place (lossy, so commit first), run${shrink.shell}: ${shrink.text}`];
+    return [`slimdeer: to shrink ${image} in place instead, run${shrink.shell}: ${shrink.text}`];
   }
   const notes = [];
   if (written.length > 1) {

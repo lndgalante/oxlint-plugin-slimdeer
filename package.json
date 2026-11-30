@@ -1,7 +1,7 @@
 {
   "name": "oxlint-plugin-slimdeer",
   "version": "0.6.4",
-  "description": "Lint rule for oxlint and ESLint: flags PNGs and JPEGs your code uses that could be at least 4 KiB and 10% smaller at about the same visual quality. Its command shows them before and after, shrinks them, or writes WebP and AVIF copies. No upload.",
+  "description": "Image linter: an oxlint plugin and ESLint plugin that flags PNG and JPEG images that could be at least 10% and 4 KiB smaller (lossy, local, no upload). Its CLI shows before and after, shrinks the ones you pick, or writes WebP and AVIF copies.",
   "keywords": [
     "oxlint",
     "oxlint-plugin",
@@ -47,7 +47,8 @@
   "files": [
     "bin",
     "src",
-    "engine"
+    "engine",
+    "skills"
   ],
   "scripts": {
     "test": "node --test",

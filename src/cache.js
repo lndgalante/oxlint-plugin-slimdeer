@@ -3,7 +3,7 @@
 // so parallel lint threads and batch workers never write the same file twice over.
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { dimensions, kind } from "./images.js";
 import { marked } from "./marker.js";
 
@@ -19,6 +19,34 @@ export const ENGINE = "ad2351d25459d45c";
 
 export function cacheDir(cwd) {
   return join(cwd, "node_modules", ".cache", "slimdeer");
+}
+
+const IGNORED = new Set(); // the default cache folders given a .gitignore by this process
+const GITIGNORE = "# oxlint-plugin-slimdeer's local cache, review page and kept originals, which stay out of git\n*\n";
+
+/**
+ * Makes the folder `dir`. When it is a package's default cache folder (cacheDir()) or inside one, that
+ * cache folder also gets a .gitignore that ignores all of it, unless it has one, so git status doesn't
+ * list node_modules/ in a repository that doesn't ignore it (a project without package.json running
+ * npx). A folder a team may commit (cacheDir, --cache-dir) gets none.
+ */
+export function makeDir(dir) {
+  const made = mkdirSync(dir, { recursive: true });
+  const top = localCache(dir);
+  if (top === undefined) return;
+  // once a process, unless that folder was just made again (node_modules deleted under an editor)
+  if (IGNORED.has(top) && (made === undefined || made.length > top.length)) return;
+  IGNORED.add(top);
+  try {
+    writeFileSync(join(top, ".gitignore"), GITIGNORE, { flag: "wx" });
+  } catch {
+    // one there already stays as it is; a folder that can't take it fails the write that follows
+  }
+}
+
+/** The default cache folder (cacheDir()) that `path` is, or is in, or undefined: the innermost, if it's in several. */
+export function localCache(path) {
+  return /^(.*[/\\]node_modules[/\\]\.cache[/\\]slimdeer)(?:[/\\]|$)/.exec(resolve(path))?.[1];
 }
 
 // What an entry holds: a change measures everything again. 2 added the score; 3 skips grayscale
@@ -56,8 +84,8 @@ export function belowFloor({ outcome, score }) {
 
 /**
  * { original, compressed, outcome, score }, compressed counting the mark the command adds;
- * { skipped } (with failed: true if slimdeer itself failed); { outcome: "output" } for bytes the
- * command writes; or null if not cached yet.
+ * { skipped } (with failed: true if slimdeer itself failed, and `known` if that is a known bug of its
+ * engine: known.js); { outcome: "output" } for bytes the command writes; or null if not cached yet.
  */
 export function read(dir, k) {
   try {
@@ -121,7 +149,7 @@ export function fileKey(file, target) {
 }
 
 export function write(dir, k, entry) {
-  mkdirSync(dir, { recursive: true });
+  makeDir(dir);
   // written whole and renamed, so a reader never sees half an entry; formatted the way Prettier
   // would, so a committed cache folder passes `prettier --check`
   const path = join(dir, `${k}.json`);

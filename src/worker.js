@@ -1,9 +1,10 @@
 // One slimdeer engine per worker thread, doing what it's sent: { file, target } measures a file and
 // reports sizes, the cache key of the bytes it actually read (the file may have changed since it was
 // queued), and the key of its own output, so that file is recognized later if someone writes it to
-// disk; { file, target, out, lint } makes the file smaller on disk, as the command does (shrink.js).
+// disk; { file, target, out, lint, committed } makes the file smaller on disk, as the command does (shrink.js).
 // With a `format` ("webp", "avif"): { file, target, format } measures the file as that format, and
-// { file, target, format, out, mode } writes it as the command does (convert.js).
+// { file, target, format, out, mode } writes it as the command does (convert.js). A reply with an
+// `error` the engine made has `known` too when that is a known bug of the engine (known.js).
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parentPort } from "node:worker_threads";
@@ -21,13 +22,13 @@ parentPort.on("message", (message) => {
   parentPort.postMessage(trapped() ? { ...reply, trapped: true } : reply);
 });
 
-function answer({ file, target, format, out, mode, lint, preview }) {
+function answer({ file, target, format, out, mode, lint, committed, preview }) {
   if (format !== undefined) return mode === undefined ? measureCopy(file, target, format, out) : writeCopy(file, out, { format, target, mode });
   if (out !== undefined) {
     try {
-      return shrink(file, out, target, lint);
+      return shrink(file, out, target, lint, committed);
     } catch (error) {
-      return { error: plain(error) };
+      return failed({}, error);
     }
   }
   let bytes;
@@ -52,8 +53,13 @@ function answer({ file, target, format, out, mode, lint, preview }) {
     }
     return result;
   } catch (error) {
-    return { input, error: plain(error) };
+    return failed({ input }, error);
   }
+}
+
+/** `reply` with `error` as a line says it, and the known bug it is, if it is one (known.js). */
+function failed(reply, error) {
+  return { ...reply, error: plain(error), ...(error?.known && { known: error.known }) };
 }
 
 /**
@@ -74,7 +80,7 @@ function measureCopy(file, target, format, out) {
   try {
     copy = convert(bytes, format, target);
   } catch (error) {
-    return { input, error: plain(error), refused: error.refused === true };
+    return failed({ input, refused: error.refused === true }, error);
   }
   const reply = { input, original: bytes.length, compressed: copy.output.length, outcome: copy.outcome, score: copy.score, target: copy.target };
   if (out === undefined || copy.outcome !== "hit") return reply;

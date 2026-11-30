@@ -10,7 +10,7 @@ import { cacheDir } from "../src/cache.js";
 import { mark, marked } from "../src/marker.js";
 import { save } from "../src/shrink.js";
 import { flaggedList } from "../src/summary.js";
-import { fade, handled, oxlintSummary, plugin, slimdeer, project } from "./helpers.js";
+import { board, fade, flatJpeg, handled, oxlintSummary, plugin, slimdeer, project } from "./helpers.js";
 
 test("--flagged keeps the lint's key when an export lands after the list is checked", () => {
   const file = "product.png";
@@ -87,7 +87,9 @@ test("makes several images smaller in place, and marks them", () => {
   // several images run in parallel, so lines come in the order they finish
   assert.match(run.stdout, /^\[[12]\/2\] src\/assets\/crystal-ball\.png: 35 kB → 11 kB \(68% smaller, quality 87\/100: looks the same side by side\)$/m);
   assert.match(run.stdout, /^\[[12]\/2\] public\/photo\.jpg: 235 kB → 85 kB \(64% smaller, quality 76\/100: looks close, with differences you might spot side by side\)$/m);
-  assert.match(run.stderr, /^slimdeer: 2 images, 271 kB → 96 kB \(174 kB smaller\)\. Lint again to check\.$/m);
+  // a temporary folder is in no repository, so each original is kept; and no lint ran here, so the
+  // line names none
+  assert.match(run.stderr, /^slimdeer: 2 images, 271 kB → 96 kB \(174 kB smaller\); kept 2 originals in node_modules\/\.cache\/slimdeer\/originals\.$/m);
   assert.equal(marked(readFileSync(join(dir, "public/photo.jpg"))), true);
   assert.match(slimdeer(dir, "public/photo.jpg").stdout, /^public\/photo\.jpg: already shrunk by this command; left as is$/m);
 });
@@ -250,18 +252,42 @@ test("errors name the file, say why, and the others still get done", () => {
   const run = slimdeer(dir, "missing.png", "fade.png", "src/assets/crystal-ball.png", "--target", "90");
   assert.equal(run.status, 1);
   assert.match(run.stderr, /^\[1\/3\] missing\.png: no such file or folder$/m);
-  assert.match(run.stderr, /^\[[23]\/3\] fade\.png: slimdeer couldn't compress this image: unreachable/m);
+  // the engine's panic on it is a known bug (known.js)
+  assert.match(run.stderr, /^\[[23]\/3\] fade\.png: slimdeer 0\.3\.1 fails on this PNG's fade to transparent at --target 90 /m);
   assert.deepEqual(handled(run.stdout), ["src/assets/crystal-ball.png"]);
+});
+
+test("an image a known bug of the engine fails on is left as it is, with the report, and the command exits 1", () => {
+  const dir = project({ files: { "public/flat.jpg": flatJpeg(), "src/assets/fade.png": fade() }, images: ["src/assets/crystal-ball.png"] });
+  const images = ["public/flat.jpg", "src/assets/fade.png"].map((path) => ({ path, before: readFileSync(join(dir, path)) }));
+  const flat = "slimdeer 0.3.1 can't shrink a flat-color JPEG (a known bug, reported with a fix: https://github.com/heydeer/slimdeer/pull/10)";
+  const fading = "slimdeer 0.3.1 fails on this PNG's fade to transparent at --target 85 (a known bug, reported with a fix: https://github.com/heydeer/slimdeer/pull/9)";
+  // asked to shrink an image it couldn't, as for one slimdeer turns down
+  const one = slimdeer(dir, "public/flat.jpg");
+  assert.equal(one.status, 1, one.stderr);
+  assert.deepEqual([one.stdout, one.stderr], ["", `public/flat.jpg: ${flat}; left as is\n`]);
+  // -o writes nothing: no file a script could take for slimdeer's
+  const preview = slimdeer(dir, "src/assets/fade.png", "-o", "fade.preview.png", "--target", "85");
+  assert.equal(preview.status, 1, preview.stderr);
+  assert.equal(preview.stderr, `src/assets/fade.png: ${fading}; nothing written\n`);
+  assert.equal(existsSync(join(dir, "fade.preview.png")), false);
+  // on the pool, the others still get done
+  const several = slimdeer(dir, "public/flat.jpg", "src/assets/fade.png", "src/assets/crystal-ball.png", "--target", "85");
+  assert.equal(several.status, 1, several.stderr);
+  assert.match(several.stderr, new RegExp(`^\\[[123]/3\\] public/flat\\.jpg: ${flat.replace(/[.()]/g, "\\$&")}; left as is$`, "m"));
+  assert.match(several.stderr, new RegExp(`^\\[[123]/3\\] src/assets/fade\\.png: ${fading.replace(/[.()]/g, "\\$&")}; left as is$`, "m"));
+  assert.doesNotMatch(several.stderr, /please report it/);
+  assert.deepEqual(handled(several.stdout), ["src/assets/crystal-ball.png"]);
+  // byte for byte, with no original kept for either: nothing was written over them
+  for (const { path, before } of images) assert.deepEqual(readFileSync(join(dir, path)), before, path);
+  const kept = join(cacheDir(dir), "originals");
+  assert.deepEqual(existsSync(kept) ? readdirSync(kept).flatMap((folder) => readdirSync(join(kept, folder))) : [], ["crystal-ball.png"]);
 });
 
 test("arguments are checked: a mistake is one line, and where the help is", () => {
   const { version } = JSON.parse(readFileSync(join(plugin, "package.json"), "utf8"));
   assert.equal(slimdeer(plugin, "--version").stdout.trim(), version);
   assert.match(slimdeer(plugin, "--help").stdout, /^usage: oxlint-plugin-slimdeer IMAGE\.\.\./);
-  // run bare, it says what it does
-  const none = slimdeer(plugin);
-  assert.equal(none.status, 2);
-  assert.match(none.stderr, /no image given[\s\S]*usage:/);
   const cases = [
     [["a.png", "--target", "200"], "--target must be auto or a number from 0 to 100, not 200"],
     [["a.png", "b.png", "-o", "c.png"], "-o takes one image; without it, each image is written in place"],
@@ -274,6 +300,102 @@ test("arguments are checked: a mistake is one line, and where the help is", () =
     // the mistake stays on screen: no usage after it
     assert.equal(run.stderr, `oxlint-plugin-slimdeer: ${message}\nRun npx oxlint-plugin-slimdeer --help to see every option.\n`);
   }
+});
+
+test("run bare, it says what it does, where to start, and where the lint rule is, on stderr", () => {
+  const { version } = JSON.parse(readFileSync(join(plugin, "package.json"), "utf8"));
+  const dir = project({ images: [] });
+  const none = slimdeer(dir);
+  assert.equal(none.status, 2);
+  assert.equal(none.stdout, "");
+  assert.equal(none.stderr, `oxlint-plugin-slimdeer ${version}
+Finds PNGs and JPEGs that could be at least 4 KiB and 10% smaller at about the same visual
+quality. It changes no image until you run a shrink command.
+
+  npx oxlint-plugin-slimdeer --review --open   show each image before and after, on a page
+  npx oxlint-plugin-slimdeer --check           list them here
+  npx oxlint-plugin-slimdeer IMAGE...          shrink images in place (lossy)
+  npx oxlint-plugin-slimdeer --help            every option
+
+The lint rule, for your editor and pull requests:
+https://github.com/lndgalante/oxlint-plugin-slimdeer#quick-start-with-oxlint
+`);
+  // the quick start that fits the project
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ devDependencies: { eslint: "^10.0.0" } }));
+  assert.match(slimdeer(dir).stderr, /\nhttps:\/\/github\.com\/lndgalante\/oxlint-plugin-slimdeer#quick-start-with-eslint\n$/);
+  // in a folder deleted from under the shell, with no package.json to go by: oxlint's (Windows can't
+  // delete a folder a process is in)
+  if (process.platform === "win32") return;
+  const gone = join(dir, "gone");
+  mkdirSync(gone);
+  const deleted = spawnSync("sh", ["-c", 'cd "$1" && rmdir "$1" && exec "$2" "$3"', "sh", gone, process.execPath, join(plugin, "bin", "slimdeer.js")], { encoding: "utf8", timeout: 60_000 });
+  assert.equal(deleted.status, 2, deleted.stderr);
+  assert.equal(deleted.stderr, none.stderr);
+});
+
+test("an unknown option close to a known one, and --dry-run, say which was meant", () => {
+  const cases = [
+    [["--chek"], "unknown option --chek; did you mean --check?"],
+    // two letters swapped are one edit
+    [["--chekc"], "unknown option --chekc; did you mean --check?"],
+    [["-check"], "unknown option -check; did you mean --check?"],
+    [["--Review"], "unknown option --Review; did you mean --review?"],
+    [["a.png", "--taget=80"], "unknown option --taget=80; did you mean --target?"],
+    [["--check", "--min-saved-byte", "1"], "unknown option --min-saved-byte; did you mean --min-saved-bytes?"],
+    [["--check", "--fromat", "webp"], "unknown option --fromat; did you mean --format?"],
+    [["--check", "--cachedir", "x"], "unknown option --cachedir; did you mean --cache-dir?"],
+    [["--check", "--excludes", "x"], "unknown option --excludes; did you mean --exclude?"],
+    [["--flaged"], "unknown option --flaged; did you mean --flagged?"],
+    [["--versoin"], "unknown option --versoin; did you mean --version?"],
+    [["--dry-run"], "unknown option --dry-run; did you mean --check? It measures and changes no image."],
+    [["public/hero.png", "--dryrun"], "unknown option --dryrun; did you mean --check? It measures and changes no image."],
+    // with an option that --check can't be combined with, or that already changes no image
+    [["--flagged", "--dry-run"], "unknown option --dry-run; did you mean --review --flagged? It shows what the lint flagged and changes no image."],
+    [["--dry-run", "--flagged", "--target", "80"], "unknown option --dry-run; did you mean --review --flagged? It shows what the lint flagged and changes no image."],
+    [["public/hero.png", "-o", "preview.png", "--dry-run"], "unknown option --dry-run; leave it out: with -o, only OUT is written, and the image stays as it is"],
+    [["--check", "--dry-run"], "unknown option --dry-run; leave it out: --check changes no image"],
+    [["--dry-run", "--review", "public"], "unknown option --dry-run; leave it out: --review changes no image"],
+    // after --, each is a path
+    [["--dry-run", "--", "--check"], "unknown option --dry-run; did you mean --check? It measures and changes no image."],
+    // more than two edits from any, or a short option, which every short typo is near
+    [["--frobnicate"], "unknown option --frobnicate"],
+    [["--check", "--min-saved-percentage", "5"], "unknown option --min-saved-percentage"],
+    [["-x"], "unknown option -x"],
+  ];
+  for (const [args, message] of cases) {
+    const run = slimdeer(plugin, ...args);
+    assert.equal(run.status, 2, args.join(" "));
+    assert.equal(run.stderr, `oxlint-plugin-slimdeer: ${message}\nRun npx oxlint-plugin-slimdeer --help to see every option.\n`, args.join(" "));
+  }
+});
+
+test("an option typed without its dashes is a mistake, unless a file has that name", () => {
+  const dir = project({ images: [], files: { "a.png": board(1) } });
+  for (const word of ["check", "review", "flagged", "help", "version", "open", "json", "format", "target"]) {
+    // before any work: a.png, named first, isn't shrunk
+    const run = slimdeer(dir, "a.png", word);
+    assert.equal(run.status, 2, word);
+    assert.equal(run.stderr, `oxlint-plugin-slimdeer: ${word} is not a file here; did you mean --${word}?\nRun npx oxlint-plugin-slimdeer --help to see every option.\n`, word);
+  }
+  assert.deepEqual(readFileSync(join(dir, "a.png")), board(1));
+  assert.equal(slimdeer(dir, "target", "80").stderr.split("\n")[0], "oxlint-plugin-slimdeer: target is not a file here; did you mean --target?");
+  // with its option given, the word is a path, missing as any other
+  const again = slimdeer(dir, "--check", "check");
+  assert.equal(again.status, 2);
+  assert.equal(again.stderr, "check: no such file or folder\n");
+  // after --, each is a path, as before
+  assert.match(slimdeer(dir, "--", "check").stderr, /^check: no such file or folder$/m);
+  // a file of that name is used as one: shrunk, or checked
+  writeFileSync(join(dir, "check"), board(2));
+  mkdirSync(join(dir, "review"));
+  writeFileSync(join(dir, "review", "b.png"), board(3));
+  const checked = slimdeer(dir, "--check", "review");
+  assert.equal(checked.status, 1, checked.stderr);
+  assert.match(checked.stdout, /^review\/b\.png: could be /m);
+  const shrunk = slimdeer(dir, "check");
+  assert.equal(shrunk.status, 0, shrunk.stderr);
+  assert.match(shrunk.stdout, /^check: 12 kB → \d+ B /m);
+  assert.equal(marked(readFileSync(join(dir, "check"))), true);
 });
 
 /** A pattern for the line the command prints for the mistake `message`, word for word. */
@@ -343,6 +465,13 @@ test("the help covers every mode and option in 100 columns", () => {
   for (const option of ["--check", "--json", "--review", "--open", "--flagged", "-o OUT", "--target", "--min-saved-bytes", "--min-saved-percent", "--exclude", "--cache-dir", "--target=80"]) assert.ok(help.includes(option), option);
   assert.match(help, /looks about the\s+same/);
   assert.match(help, /warms the lint's cache/);
+  assert.match(help, /Images git can't restore are copied to node_modules\/\.cache\/slimdeer\/originals first,\nwhere they stay until node_modules is deleted \(npm ci deletes it\)\./);
+  // -o replaces what is at OUT, as cp does, and keeps no copy of it
+  assert.match(help, /-o OUT +write to OUT, over any file there/);
+  // an image slimdeer can't measure for a known bug of its engine isn't one the check couldn't check,
+  // nor the review, which exits 2 where the check would
+  assert.match(help, /couldn't be checked \(known engine bugs aside\)\./);
+  assert.match(help, /\n--review exits 0 when it wrote the page or found nothing to review, and 2 where --check would,\n/);
   // a page that ticks every image would offer to shrink what the rule's exclude keeps
   assert.match(help, /\nLike --check, it reads no linter configuration; with --flagged, it shows what the lint flagged\.\n/);
   // a usage line names every option its mode takes, so the longest runs past 100 columns
@@ -369,7 +498,7 @@ test("a reader that stops reading stops the printing, not the work", async () =>
   assert.doesNotMatch(run.stderr, /EPIPE|Unhandled/);
   // every image shrunk, and the total said where it can still be read
   for (const image of images) assert.equal(marked(readFileSync(join(dir, image))), true, image);
-  assert.match(run.stderr, /^slimdeer: 3 images, .* smaller\)\. Lint again to check\.$/m);
+  assert.match(run.stderr, /^slimdeer: 3 images, .* smaller\); kept 3 originals in node_modules\/\.cache\/slimdeer\/originals\.$/m);
   // --check, with both streams gone: the exit code still tells, and the cache is warm
   const other = project({ images: ["src/assets/crystal-ball.png"] });
   assert.equal((await cutShort(other, ["--check"], { both: true })).status, 1);

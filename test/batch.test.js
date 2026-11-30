@@ -456,12 +456,13 @@ test("a conversion an engine panics on is kept as a failure, and one whose image
     return postMessage.call(this, message);
   });
   const cache = join(dir, "cache");
-  // fade() makes the engine panic at 70 as WebP (a bug upstream)
+  // fade() makes the engine panic at 70 as WebP, a known bug (known.js): that image's answer, so it
+  // counts as computed, and the changed one as failed
   const result = await fillConversions([{ failures: cache, format: "webp", jobs: [{ file: join(dir, "fade.png"), target: 70 }, { file: changing, target: 70 }] }]);
-  assert.deepEqual([result.computed, result.cached, result.skipped, result.failed], [0, 0, 0, 2]);
+  assert.deepEqual([result.computed, result.cached, result.skipped, result.failed], [1, 0, 0, 1]);
   const panic = "slimdeer couldn't write this image as WebP: unreachable (a bug in HeyDeer's slimdeer engine: please report it at https://github.com/heydeer/slimdeer/issues)";
   const fadeKey = convertKey(readFileSync(join(dir, "fade.png")), 70, "webp");
-  assert.deepEqual(read(cache, fadeKey), { format: "webp", skipped: panic, failed: true });
+  assert.deepEqual(read(cache, fadeKey), { format: "webp", skipped: panic, failed: true, known: "fade" });
   assert.deepEqual(readdirSync(cache), [`${fadeKey}.json`]);
 });
 

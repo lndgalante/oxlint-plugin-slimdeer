@@ -54,6 +54,24 @@ export function apart(target, best) {
   }
 }
 
+// Below this quality a difference may show side by side: the images to see before any is shrunk.
+export const REVIEW = 80;
+
+/** Whether a result is one to see before it's shrunk: a lossy one below REVIEW, as people see its score. */
+export function seeFirst({ outcome = "hit", score }) {
+  return outcome === "hit" && Math.round(score) < REVIEW;
+}
+
+/**
+ * The end of the line that offers the review page, for `low` of `total` images below quality 80
+ * (seeFirst()): " (2 below quality 80)", " (all below quality 80)", or "" for none.
+ */
+export function belowReview(low, total) {
+  if (low === 0) return "";
+  const which = total === 1 ? "" : low < total ? `${low} ` : total === 2 ? "both " : "all ";
+  return ` (${which}below quality ${REVIEW})`;
+}
+
 /** What the quality numbers mean, in looks()'s words, for a table that shows the numbers alone. */
 export const LEGEND = "quality is SSIMULACRA2, out of 100: 90+ looks identical, 80+ the same side by side, 70+ close, with differences you might spot side by side, below 70 visibly different";
 
@@ -114,6 +132,15 @@ export function runner(env = process.env) {
  */
 export function shrinkCommand(files, target, platform = process.platform, format) {
   return command([], files, { target, format }, platform);
+}
+
+/**
+ * The command that copies an original the command kept, `kept`, back over `image`, both paths from the
+ * current folder: cp, or on Windows PowerShell's Copy-Item, with `shell` " in PowerShell".
+ */
+export function restoreCommand(kept, image, platform = process.platform) {
+  if (platform === "win32") return { text: `Copy-Item -LiteralPath ${quote(kept, platform)} -Destination ${quote(image, platform)}`, shell: " in PowerShell" };
+  return { text: `cp ${quote(kept, platform)} ${quote(image, platform)}`, shell: "" };
 }
 
 /**

@@ -8,10 +8,8 @@ import { FLOOR } from "./cache.js";
 import { COMMAND_ROWS, LOWER, shortfall } from "./check.js";
 import { FORMATS, own, sameText, SUGGESTED } from "./convert.js";
 import { capital } from "./markdown.js";
-import { apart, checkCommand, count, looks, pathFrom, quote, shrinkCommand, size, smaller } from "./text.js";
+import { apart, checkCommand, count, looks, pathFrom, quote, REVIEW, seeFirst as low, shrinkCommand, size, smaller } from "./text.js";
 
-// Below this quality a difference may show side by side: the images worth a look first.
-const REVIEW = 80;
 // A command longer than this is split in two, and so on: cmd.exe takes at most 8191 characters, and
 // npx's shim on Windows passes the arguments through it.
 const LIMIT = 6000;
@@ -29,7 +27,8 @@ const UNSHOWN = "This browser can't show AVIF (Safari needs 16.4 or later).";
  * shown), before, after (URLs from the page's folder), width, height, alpha, original, compressed,
  * outcome, score (of one copy), target, total: { original, compressed } (of all copies) }; with the
  * command pieces for `platform`'s shell. `cwd` is where the command runs; `declined`, `missed` (each
- * with its target) and `errors` (as measureAll() gives them) are what isn't shown, and `settings` the
+ * with its target), `known` ({ path, reason }: what a known bug of the engine keeps from being
+ * measured) and `errors` (as measureAll() gives them) are what isn't shown, and `settings` the
  * options to check them again. A card or missed image without a target of its own has `target`.
  *
  * With `format` ("webp", "avif"), each "after" is the image's copy in that format, and its card has
@@ -38,7 +37,7 @@ const UNSHOWN = "This browser can't show AVIF (Safari needs 16.4 or later).";
  * shown, and `cautions(show)` what to keep in mind before converting (check.js cautionsOf()). Without
  * one, `hint` ({ text, shell }) is the command that reviews the images as WebP, if the page offers it.
  */
-export function page({ cwd, date, target, cards, declined = [], missed = [], errors = [], settings = {}, format, notWorthIt = [], leftOut = [], existing = [], cautions = () => [], hint = null }, platform = process.platform) {
+export function page({ cwd, date, target, cards, declined = [], missed = [], known = [], errors = [], settings = {}, format, notWorthIt = [], leftOut = [], existing = [], cautions = () => [], hint = null }, platform = process.platform) {
   const targetOf = (item) => (Object.hasOwn(item, "target") ? item.target : target);
   // a lint's list may name images at several targets: each card says its own, and each gets a command
   const targets = [...new Set(cards.map(targetOf))];
@@ -93,7 +92,7 @@ ${as ? cautioned(cautions) : ""}</div>
 <p>Quality is SSIMULACRA2, out of 100: 90+ looks identical, 80+ the same side by side, 70+ close, with differences you might spot side by side, below 70 visibly different.</p>
 <p>${as ? about(as, files) : "Each “after” is the file the command writes, byte for byte. Nothing was uploaded, and no image file was changed."}</p>
 ${hint ? `<p>As WebP or AVIF? <code>${escape(hint.text)}</code>${hint.shell ? ", run in PowerShell," : ""} compares each image as WebP at the same quality as the file above. A new format means a new file name, so the code that uses the image has to change.</p>\n` : ""}</details>
-${unlisted({ declined, missed, errors, notWorthIt, leftOut, existing, as, cwd, targetOf, settings }, platform)}
+${unlisted({ declined, missed, known, errors, notWorthIt, leftOut, existing, as, cwd, targetOf, settings }, platform)}
 </div>
 </header>
 <main id="main">
@@ -257,9 +256,10 @@ function choice(name, legend, options, more = "") {
  * (`as`), copies that wouldn't save enough beyond their image's own shrink (with the command that
  * shrinks those worth it, as --check gives), images with a file where their copy would go, and images
  * left out; those the automatic target turned down (with the command that tries them lower), those
- * that didn't reach the target, and those that couldn't be checked or previewed.
+ * that didn't reach the target, those a known bug of the engine keeps from being measured, and those
+ * that couldn't be checked or previewed.
  */
-function unlisted({ declined, missed, errors, notWorthIt, leftOut, existing, as, cwd, targetOf, settings }, platform) {
+function unlisted({ declined, missed, known, errors, notWorthIt, leftOut, existing, as, cwd, targetOf, settings }, platform) {
   const item = (path, text) => `<li><code>${escape(path)}</code>: ${escape(text)}</li>`;
   // rounded down, as --check says it: a miss's best is below its target
   const best = ({ path, score }) => item(path, `best quality ${Math.floor(score)}/100`);
@@ -300,6 +300,10 @@ function unlisted({ declined, missed, errors, notWorthIt, leftOut, existing, as,
     const each = targets.size > 1 ? (image) => item(image.path, `best quality ${Math.floor(image.score)}/100, short of ${wanted(targetOf(image))}`) : best;
     parts.push([`${count(missed.length, "image")} ${missed.length === 1 ? "isn't" : "aren't"} here: no smaller file reaches ${targets.size > 1 ? "its target" : wanted([...targets][0])}.`, `<ul>${biggest(missed).map(each).join("")}</ul>`]);
   }
+  if (known.length) {
+    const one = known.length === 1;
+    parts.push([`${count(known.length, "image")} ${one ? "isn't" : "aren't"} here, for a known bug of slimdeer's engine.`, `<ul>${known.map(({ path, reason }) => item(path, reason)).join("")}</ul>`]);
+  }
   if (errors.length) {
     const which = errors.length === 1 ? "1 image or folder" : `${errors.length} images or folders`;
     parts.push([`${which} couldn't be checked or previewed.`, `<ul>${errors.map(({ path, message }) => item(path, message)).join("")}</ul>`]);
@@ -318,13 +322,16 @@ function copyParts({ notWorthIt, leftOut, existing, as, cwd, targetOf, settings 
   const groups = new Map(); // target -> its images
   for (const image of notWorthIt) groups.set(targetOf(image), [...(groups.get(targetOf(image)) ?? []), image]);
   for (const [target, group] of groups) {
-    const { images, why, command, which } = shortfall(group, { ...settings, target }, platform);
+    const { images, why, command, which, review } = shortfall(group, { ...settings, target }, platform);
     const one = images.length === 1;
     // a shrink that leaves the image as it is gives no smaller file to name
     const sizes = ({ path, original, compressed, base }) => `<li><code>${escape(path)}</code>: ${escape(`${size(compressed)} as ${as.name}, ${size(base)} ${base === original ? "as it is" : "shrunk in place"}`)}</li>`;
+    const run = (say, { text, shell }) => `\n<p>${escape(say)}, run${shell}:</p>\n<pre>${escape(text)}</pre>`;
+    // below quality 80 shrunk in place, the page of that shrink first, as the terminal says it
+    const next = review ? `${run(`To see ${which} shrunk in place first${review.below}`, review.command)}${run(`Then, to shrink ${which} in place`, command)}` : command ? run(`To shrink ${which} in place instead`, command) : "";
     parts.push([
       `${count(images.length, "image")} ${one ? "isn't" : "aren't"} here: as ${as.name} ${one ? "it" : "they"} ${why} shrinking ${one ? "it" : "them"} in place.`,
-      `<ul>${images.map(sizes).join("")}</ul>${command ? `\n<p>To shrink ${which} in place instead, run${command.shell}:</p>\n<pre>${escape(command.text)}</pre>` : ""}`,
+      `<ul>${images.map(sizes).join("")}</ul>${next}`,
     ]);
   }
   if (existing.length) {
@@ -339,11 +346,6 @@ function copyParts({ notWorthIt, leftOut, existing, as, cwd, targetOf, settings 
     parts.push([`${count(leftOut.length, "image")} ${leftOut.length === 1 ? "is" : "are"} left out:`, `<ul>${leftOut.map(({ path, reason }) => `<li><code>${escape(path)}</code> (${escape(reason)})</li>`).join("")}</ul>`]);
   }
   return parts;
-}
-
-/** Whether the image is one to look at first: a lossy result below REVIEW, as people see it. */
-function low({ outcome, score }) {
-  return outcome === "hit" && Math.round(score) < REVIEW;
 }
 
 /**

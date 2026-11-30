@@ -37,7 +37,7 @@ The score is [SSIMULACRA2](https://github.com/cloudinary/ssimulacra2), a percept
 
 - **Where it pays:** images served as committed (plain `<img>`, CSS backgrounds, share images, `public/` in Vite and Astro). Behind `next/image`, Astro's `<Image>` or an image CDN, shrinking mostly saves repository and build size and adds a second lossy pass: leave those folders out with [`exclude`](#options).
 - **Using ESLint?** ESLint 9 and 10 run the same rule, without oxlint ([quick start](#quick-start-with-eslint)).
-- **Shrinking is lossy, so commit first.** File names and formats stay the same, so no code changes.
+- **Shrinking is lossy, so commit first.** An image git can't restore is copied to `node_modules/.cache/slimdeer/originals` first, with a line that says how to put it back. File names and formats stay the same, so no code changes.
 - **On the page**, untick any image to keep as it is, then run the command it gives. Each "after" is the file that command writes, byte for byte.
 - **The first run** takes a few seconds per image (a full-size camera photo can take a minute or two), and later runs read the cache. In a big project, start with one folder, like `--review public`. The cache and the page go in `node_modules/.cache/slimdeer`. It needs Node 20.19+ or 22.12+.
 - **WebP or AVIF?** The command also writes copies in those formats, compared at the same quality scores ([WebP and AVIF](#webp-and-avif)).
@@ -107,7 +107,7 @@ Already have one? Vite's React templates and `npx oxlint --init` create it. Add 
 }
 ```
 
-Then run `npx oxlint`. It warns on each heavy image, then sums them up. A new app may show no warning, and that can be right: the image in Vite's template would save less than 4 KiB, so it isn't flagged, and `npx oxlint-plugin-slimdeer --check` says how many images it checked. To run without oxlint's own default rules, set `"categories": { "correctness": "off" }` in the file (change the key if the file already has one): only the rules the file names then run.
+Then run `npx oxlint`. It warns on each heavy image, then sums them up. A new app may show no warning, and that can be right: the image in Vite's template would save less than 4 KiB, so it isn't flagged, and the first lint ends by saying so ([What a lint shows](#what-a-lint-shows)). To run without oxlint's own default rules, set `"categories": { "correctness": "off" }` in the file (change the key if the file already has one): only the rules the file names then run.
 
 ## Quick start with ESLint
 
@@ -160,7 +160,13 @@ Then run `vp lint`. A new Vite+ app pins its package manager, so `npm` and `npx`
 
 ## What a lint shows
 
-Each warning ends with the command that shrinks its image. After the warnings, the rule sums them up, each image once, biggest saving first (here in `example/`, shortened):
+Each warning ends with the command that shrinks its image. Below quality 80, where a difference may show side by side, it gives the command that shows the image before and after first (here in oxlint's `unix` format):
+
+```
+src/App.jsx:15:16: photo.jpg could be 64% smaller (235 kB → 85 kB) and look close, with differences you might spot side by side (quality 76/100). Lossy, so see it first: npx oxlint-plugin-slimdeer --review public/photo.jpg; then, to shrink it, run: npx oxlint-plugin-slimdeer public/photo.jpg [Warning/slimdeer(compressible-image)]
+```
+
+After the warnings, the rule sums them up, each image once, biggest saving first (here in `example/`, shortened):
 
 ```
 slimdeer: 4 flagged images could be 718 kB smaller in all (1.0 MB → 310 kB, 70% smaller):
@@ -170,19 +176,29 @@ slimdeer: 4 flagged images could be 718 kB smaller in all (1.0 MB → 310 kB, 70
   public/photo.jpg             235 kB →  85 kB  150 kB       76
   src/assets/crystal-ball.png   35 kB →  11 kB   24 kB       87
 …
-slimdeer: to see the 4 flagged images before and after on one page first, run: npx oxlint-plugin-slimdeer --review --flagged
+slimdeer: to see the 4 flagged images before and after on one page first (1 below quality 80), run: npx oxlint-plugin-slimdeer --review --flagged
 slimdeer: to shrink the 4 flagged images in place (lossy, so commit first), run: npx oxlint-plugin-slimdeer --flagged
 ```
 
-`--review --flagged` writes the review page for exactly the images the lint flagged, each at the target the lint measured it at, so images the rule's `exclude` option or a disable comment leaves out stay out. `--flagged` shrinks them in place. Both leave out, and name, an image whose bytes changed since the lint; lint again to check it. With one flagged image, the summary offers a preview as a new file instead, like `npx oxlint-plugin-slimdeer public/photo.jpg -o photo.preview.jpg`. The summary also lists images no linted code names, like a background in a CSS file, with where each one is named.
+`--review --flagged` writes the review page for exactly the images the lint flagged, each at the target the lint measured it at, so images the rule's `exclude` option or a disable comment leaves out stay out. `--flagged` shrinks them in place. Both leave out, and name, an image whose bytes changed since the lint; lint again to check it. The summary gives the page for one flagged image too, and says how many of the flagged images score below 80, the ones to look at first. The summary also lists images no linted code names, like a background in a CSS file, with where each one is named.
 
-The shrink command marks what it writes, so the rule doesn't flag it again, and keeps each file's name and format, so no code changes. Each lossy pass costs quality, so shrink an image once. An image another tool already compressed can still be flagged: look at it on the review page first. The lint keeps warning on an image you decide to keep until you add it to the rule's [`exclude` option](#options).
+The shrink command marks what it writes, so the rule doesn't flag it again, and keeps each file's name and format, so no code changes. Before it writes over an image git can't restore (untracked, ignored, or changed since the last commit), it copies the original into `node_modules/.cache/slimdeer/originals`, and the line after the image's gives the command that puts it back, like `cp node_modules/.cache/slimdeer/originals/7c5cafd64c052753/team.jpg public/team.jpg`. The copies stay there until `node_modules` is deleted ([Undo a shrink](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/rules/compressible-image.md#undo-a-shrink)). Each lossy pass costs quality, so shrink an image once. An image another tool already compressed can still be flagged: look at it on the review page first. The lint keeps warning on an image you decide to keep until you add it to the rule's [`exclude` option](#options).
 
-No warnings at all? [Go through this list](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/rules/compressible-image.md#no-warnings).
+A lint that measures images and finds none to flag or list ends with one line in place of the summary, with the rule's thresholds. In a new Vite React app, whose one PNG would save less than 4 KiB:
+
+```
+slimdeer: measuring 1 image not in the cache yet...
+slimdeer: measured 1 image in 0.9 s; later runs read the cache
+Found 0 warnings and 0 errors.
+Finished in 972ms on 3 files with 105 rules using 16 threads.
+slimdeer: the image measured couldn't be at least 4 KiB and 10% smaller, so it isn't flagged
+```
+
+Later lints, which read the cache, leave that line out. No warnings where you expect one? [Go through this list](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/rules/compressible-image.md#no-warnings).
 
 ## Check without a linter
 
-`--check` measures without changing any image and needs no linter setup. It checks every package below the folder, warms the lint's cache, and ends with the commands that review and shrink what it lists. It reads no linter configuration, and neither does plain `--review`: pass the rule's options, like its `exclude` as `--exclude`. It exits 0 when no image clears both thresholds, 1 when one does, and 2 on a mistake in the arguments or when an image or folder couldn't be checked, so a CI step can gate on it. `--json` prints one JSON document on stdout instead, for scripts. With `--format webp` or `--format avif`, it compares each image's WebP or AVIF copy with its shrink at the same quality score instead, and leaves out each image whose copy is already next to it ([WebP and AVIF](#webp-and-avif)). [Options, exit codes and the JSON](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/rules/compressible-image.md#check-images-without-changing-them)
+`--check` measures without changing any image and needs no linter setup. It checks every package below the folder, warms the lint's cache, and ends with the commands that review and shrink what it lists. It reads no linter configuration, and neither does plain `--review`: pass the rule's options, like its `exclude` as `--exclude`. It exits 0 when no image clears both thresholds, 1 when one does, and 2 on a mistake in the arguments or when an image or folder couldn't be checked (the two known engine bugs aside), so a CI step can gate on it. `--json` prints one JSON document on stdout instead, for scripts. It carries a `schema` number, now 1, and [a stated policy](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/rules/compressible-image.md#json): while the number stays, no field the docs list is removed, renamed or changed in type or meaning. With `--format webp` or `--format avif`, `--check` compares each image's WebP or AVIF copy with its shrink at the same quality score instead, and leaves out each image whose copy is already next to it ([WebP and AVIF](#webp-and-avif)). [Options, exit codes and the JSON](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/rules/compressible-image.md#check-images-without-changing-them)
 
 ## WebP and AVIF
 
@@ -224,6 +240,8 @@ An agent adds images too, and the rule warns on them in the agent's own lint run
 ```bash
 npx skills add lndgalante/oxlint-plugin-slimdeer
 ```
+
+The installer, [skills](https://github.com/vercel-labs/skills), needs Node 22.20 or later; the plugin itself runs on Node 20.19+ or 22.12+. From 0.6.5, the skill also ships inside the package, as `skills/oxlint-plugin-slimdeer/SKILL.md`, so an installer that reads `node_modules` finds it there too: in a project with the plugin installed, skills 1.9's preview command `npx skills experimental_sync` (its name may change) links it in.
 
 Without it, paste [the prompt above](#try-it-on-your-images), or ask the agent to run `npx oxlint-plugin-slimdeer --review` (after a lint, `--review --flagged`) and give you the page's address: without `--open`, it opens nothing and prints the address. The page's command shrinks only the images you keep ticked; run it, or paste it back to the agent.
 
@@ -312,13 +330,13 @@ With ESLint's recommended config, set the rule again in a config object after it
 - **Does the rule suggest WebP or AVIF?** No: its fix keeps each image's name and format, so no code changes. The command writes WebP and AVIF copies when you ask ([WebP and AVIF](#webp-and-avif)). Images that are already WebP, AVIF, GIF or SVG aren't measured.
 - **How slow is the first run?** The first lint measures every PNG and JPEG in the project, one engine per core (8 at most); later lints read the cache. On a 16-core M3 Max, the first lint of an app with 39 images (12 MB) took 14.6 s and peaked at 3.0 GB of memory. Later lints took 178 ms, against 68 ms without the plugin. That was version 0.3.0; today's engine writes the same PNG and JPEG files in about the same time ([the benchmark](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/bench/README.md)). Since 0.6.0, an image whose automatic result scores below 70 is compressed a second time, at 70: on tanstack.com's 148 images, a cold run took 718 s of CPU time, against 661 s with 0.5.0, in the same wall time ([the quality floor](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/releases/0.6.0.md#the-quality-floor)).
 - **Does it need oxlint?** No. `--check`, `--review` and the shrink command run alone, and ESLint 9 and 10 run the same rule.
-- **Where doesn't it work?** oxlint runs JS plugins only on 64-bit little-endian machines, and on some memory-constrained Linux machines any JS plugin can make oxlint run out of memory ([oxc#20331](https://github.com/oxc-project/oxc/issues/20331)). slimdeer fails on some images, like flat-color JPEGs, and the rule skips others, like grayscale PNGs with a color profile; a command-line lint names them on stderr. [What it skips](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/rules/compressible-image.md#what-it-skips)
+- **Where doesn't it work?** oxlint runs JS plugins only on 64-bit little-endian machines, and on some memory-constrained Linux machines any JS plugin can make oxlint run out of memory ([oxc#20331](https://github.com/oxc-project/oxc/issues/20331)). slimdeer 0.3.1 can't measure flat-color JPEGs ([slimdeer#10](https://github.com/heydeer/slimdeer/pull/10)), nor some PNGs with a smooth fade to transparent, at some explicit targets ([slimdeer#9](https://github.com/heydeer/slimdeer/pull/9)), two bugs reported with a fix. The lint, `--check` and `--review` name each such image once, with the way out (`--exclude`, or the rule's `exclude` option), and don't fail on it. The rule skips other images, like grayscale PNGs with a color profile; a command-line lint names them on stderr. [What it skips](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/rules/compressible-image.md#what-it-skips)
 
 ## Learn more
 
 [The rule's docs](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/rules/compressible-image.md) cover every option and setting, `--check`, `--review`, WebP and AVIF copies, paths and aliases, the cache, and upgrading. Also: [CHANGELOG.md](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/CHANGELOG.md), [FINDINGS.md](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/FINDINGS.md) (design notes) and [CONTRIBUTING.md](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/CONTRIBUTING.md).
 
-This plugin is a separate project from slimdeer. Report problems with the rule or the command in [this repository's issues](https://github.com/lndgalante/oxlint-plugin-slimdeer/issues). An error that says "a bug in HeyDeer's slimdeer engine" goes to [slimdeer's issues](https://github.com/heydeer/slimdeer/issues).
+This plugin is a separate project from slimdeer. Report problems with the rule or the command in [this repository's issues](https://github.com/lndgalante/oxlint-plugin-slimdeer/issues). An error that says "a bug in HeyDeer's slimdeer engine" goes to [slimdeer's issues](https://github.com/heydeer/slimdeer/issues); a line that says "a known bug, reported with a fix" links the report already open there.
 
 This package was formerly named oxlint-plugin-pngdeer, until 0.5.0. [Moving to the new name](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/rules/compressible-image.md#moving-from-oxlint-plugin-pngdeer) takes a few edits.
 

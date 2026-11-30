@@ -24,12 +24,13 @@ const STALE_MS = Number(process.env.SLIMDEER_STALE_MS) || 60_000;
 const HEARTBEAT_MS = STALE_MS / 6;
 
 /**
- * Computes every file of `request` ({ dir, failures = dir, target, files, spare }) not cached yet:
- * { computed, cached, skipped, failed, declined, ms }, `declined` counting the images computed that
- * the quality floor alone kept from being reported (cache.js floored(), by the request's
- * minSavedBytes and minSavedPercent, the rule's defaults if it has none). Once the batch holds the
- * lock, `onStart(total, folders)` hears how many images go to the engine, if any, and the folders
- * their results go into, and
+ * Computes every file of `request` ({ dir, failures = dir, target, files, spare }) not cached yet,
+ * into `dir`, what slimdeer fails on into `failures` but for a known bug of its engine (known.js):
+ * { computed, cached, skipped, failed, declined, ms }, `computed` counting the images a known bug
+ * keeps from being measured too, and `declined` the images computed that the quality floor alone
+ * kept from being reported (cache.js floored(), by the request's minSavedBytes and minSavedPercent,
+ * the rule's defaults if it has none). Once the batch holds the lock, `onStart(total, folders)` hears
+ * how many images go to the engine, if any, and the folders their results go into, and
  * `progress(done, total, { saved, file, request })` then hears about each one finished: the bytes it
  * could save (0 unless they clear both), its path and its request. Copies of one image count as
  * cached.
@@ -57,8 +58,9 @@ export async function fillAll(requests, progress = () => {}, onStart = () => {})
  * file is written too (the review's previews). Skips what `failures` holds already, and writes
  * entries there alone, as a committed cache folder never holds them: { format, original, compressed,
  * outcome, score, target (as the engine reports it) }; { format, original, skipped } for an image the
- * engine turns down in its own words; { format, skipped, failed: true } when it fails. Under each
- * folder's lock for copies, `onStart(total)` hears how many images go to the engine, if any, and
+ * engine turns down in its own words; { format, skipped, failed: true } when it fails, with `known`
+ * naming a known bug of the engine (known.js), which counts as computed. Under each folder's lock
+ * for copies, `onStart(total)` hears how many images go to the engine, if any, and
  * `progress(done, total, { file, request })` each one finished. Resolves and rejects as fillAll() does.
  */
 export async function fillConversions(requests, progress = () => {}, onStart = () => {}) {
@@ -157,8 +159,11 @@ async function measure(requests, progress, onStart) {
       return 0;
     }
     if (result.error) {
-      write(failures, k, { skipped: result.error, failed: true });
-      counts.failed++;
+      // a known bug of the engine is slimdeer's answer for that image, as a miss is: measured again,
+      // on any machine, it would fail again (known.js), so it goes where results go
+      if (result.known) write(dir, k, { skipped: result.error, failed: true, known: result.known });
+      else write(failures, k, { skipped: result.error, failed: true });
+      counts[result.known ? "computed" : "failed"]++;
       return 0;
     }
     counts.computed++;
@@ -234,8 +239,8 @@ async function convertAll(requests, progress, onStart) {
       counts.skipped++;
     } else {
       // a panic, kept as fill() keeps one: measured again, it would panic again
-      write(failures, k, { format, skipped: result.error, failed: true });
-      counts.failed++;
+      write(failures, k, { format, skipped: result.error, failed: true, ...(result.known && { known: result.known }) });
+      counts[result.known ? "computed" : "failed"]++;
     }
   };
 

@@ -1,0 +1,260 @@
+// Whether git can give back an image's bytes, asked before the command writes over images in place
+// (bin/slimdeer.js): yes only for a file git tracks whose bytes are the ones committed at HEAD, with
+// nothing staged or changed for it, and not marked assume-unchanged or skip-worktree. shrink() copies
+// any other before it replaces it.
+//
+// Each repository reads its images' paths on stdin, or, for `ls-files -v`, which reads none, as
+// :(literal) pathspecs in short runs, so no command line grows with them, and *, [ and : stay literal:
+// `cat-file --batch-check` gives the blobs at HEAD and in the index, `ls-files -v` the marks that hide
+// a change from git, `check-attr` the attributes that make git store or write back other bytes than
+// the file's, and `hash-object --no-filters --stdin-paths` the blob of the bytes on disk. A blob equal to HEAD's
+// and the index's is those bytes, and with no such attribute git writes them back as they are. Git LFS
+// is the one filter trusted: its pointer names the bytes by their SHA-256, so its images are hashed
+// through it. `git status --porcelain -- <paths>` would print nothing for a clean file, but also for
+// one its pathspec misses (Logo.png typed for logo.png on macOS), one marked assume-unchanged or
+// skip-worktree, one its stat cache gets wrong, or one a filter or an end-of-line rule rewrites.
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { lstatSync, readFileSync, realpathSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { physical } from "./scan.js";
+
+// A git that hangs (a network drive, a filter waiting on a server) mustn't hold the command: past
+// this, its images are copied. The tests shorten it with SLIMDEER_GIT_MS.
+const TIMEOUT = Number(process.env.SLIMDEER_GIT_MS) || 15_000;
+// What sends git to another repository or index than the image's own (a hook sets GIT_DIR and
+// GIT_INDEX_FILE): whoever puts an image back later runs git without them.
+const ELSEWHERE = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE"];
+const UNCHECKED = "git couldn't check it";
+// what git's convert.c applies to a binary file: text (or the older crlf, or an eol where neither is
+// said) turns line ends, and a PNG's first bytes hold one; ident expands $Id$ as it writes the file;
+// working-tree-encoding re-encodes it; a filter driver other than Git LFS's can do anything
+const ATTRIBUTES = ["text", "crlf", "eol", "ident", "working-tree-encoding", "filter"];
+const repositories = new Map(); // folder -> the nearest folder from it up that holds a .git, or null
+let missing = false; // git isn't there to run: asked once
+
+/**
+ * For each of `files` (absolute paths): { committed }, the SHA-256 of the bytes git can give back
+ * (shrink() keeps a copy anyway if it reads others then), or { reason } it can't, as a few words: why
+ * git can't restore the file. Each repository is asked once, for all of its files.
+ */
+export function restorable(files) {
+  const answers = new Map();
+  const groups = new Map(); // repository folder -> its files
+  for (const file of new Set(files)) {
+    let real;
+    try {
+      // the file shrink() writes, links resolved, in its letter case on disk: git is asked about that
+      real = realpathSync.native(file);
+    } catch {
+      // can't be read, so it isn't shrunk either
+      answers.set(file, { reason: UNCHECKED });
+      continue;
+    }
+    // git reads each path as a line, and git couldn't be asked about a name that holds a line break
+    if (/\p{Cc}/u.test(real)) {
+      answers.set(file, { reason: UNCHECKED });
+      continue;
+    }
+    // from the image's own folder, as git looks: a submodule or nested repository is its own
+    const repository = nearest(dirname(real));
+    if (repository === null) {
+      answers.set(file, { reason: "not in a git repository" });
+      continue;
+    }
+    const group = groups.get(repository) ?? [];
+    group.push({ file, real });
+    groups.set(repository, group);
+  }
+  for (const [repository, images] of groups) {
+    for (const [file, answer] of ask(repository, images)) answers.set(file, answer);
+  }
+  return answers;
+}
+
+/** The answers for `images` ([{ file, real }]) in the repository whose .git is in `folder`. */
+function ask(folder, images) {
+  const answers = new Map();
+  // the answers so far, and `reason` for the images still being asked about
+  const fail = (reason) => {
+    for (const { file } of images) if (!answers.has(file)) answers.set(file, { reason });
+    return answers;
+  };
+  // the bytes as git is about to read them, to tell whether they changed while it did
+  for (const image of images) {
+    try {
+      image.before = digest(readFileSync(image.real));
+    } catch {
+      answers.set(image.file, { reason: UNCHECKED });
+    }
+  }
+  images = images.filter(({ file }) => !answers.has(file));
+  if (images.length === 0) return answers;
+  const top = git(folder, ["rev-parse", "--show-toplevel"]);
+  if (top.error) return fail(top.error);
+  // as git spells it, which may differ from the .git found (one that isn't a repository is passed over)
+  const root = physical(resolve(top.stdout.replace(/\r?\n$/, "")));
+  for (const image of images) {
+    const path = relative(root, image.real);
+    if (path === "" || path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path)) answers.set(image.file, { reason: UNCHECKED });
+    else image.path = path.split(sep).join("/");
+  }
+  images = images.filter(({ file }) => !answers.has(file));
+  if (images.length === 0) return answers;
+  // On macOS, git precomposes the names it's given (core.precomposeUnicode), and keeps them so, while
+  // the disk may spell an accented name decomposed: stdin isn't precomposed, so the names are here
+  if (process.platform === "darwin" && images.some(({ path }) => path !== path.normalize("NFC"))) {
+    const precompose = git(root, ["config", "--bool", "--get", "core.precomposeunicode"], undefined, [0, 1]);
+    if (precompose.error) return fail(precompose.error);
+    if (precompose.stdout.trim() === "true") for (const image of images) image.path = image.path.normalize("NFC");
+  }
+
+  // HEAD, the index (stage 0, so a name like 0:x.png isn't read as a stage), and a merge conflict's
+  // two sides (stages 2 and 3): each takes the rest of the line as the path, as it is
+  const stages = ["HEAD:", ":0:", ":2:", ":3:"];
+  const blobs = git(root, ["cat-file", "--batch-check=%(objecttype) %(objectname)"], images.map(({ path }) => stages.map((stage) => `${stage}${path}\n`).join("")).join(""));
+  if (blobs.error) return fail(blobs.error);
+  const found = blobs.stdout.split("\n").map((line) => /^blob ([0-9a-f]{40,64})$/.exec(line.trimEnd())?.[1] ?? null);
+  if (found.length < stages.length * images.length) return fail(UNCHECKED);
+  const outside = []; // in no commit nor the index: untracked, or ignored
+  const tracked = []; // committed and in the index: the bytes on disk decide
+  images.forEach((image, i) => {
+    const [head, index, ours, theirs] = found.slice(stages.length * i, stages.length * (i + 1));
+    Object.assign(image, { head, index });
+    if (index !== null) {
+      if (head === null) answers.set(image.file, { reason: "staged but not committed" });
+      else tracked.push(image);
+    } else if (ours !== null || theirs !== null) answers.set(image.file, { reason: "in a merge conflict" });
+    // git rm --cached
+    else if (head !== null) answers.set(image.file, { reason: "staged to be deleted" });
+    else outside.push(image);
+  });
+
+  if (tracked.length) {
+    // check-attr reads each path as it is, and answers with path, attribute and value, in the order asked
+    const attributes = git(root, ["check-attr", "-z", "--stdin", ...ATTRIBUTES], tracked.map(({ path }) => `${path}\0`).join(""));
+    if (attributes.error) return fail(attributes.error);
+    const fields = attributes.stdout.split("\0");
+    for (const [i, image] of tracked.entries()) {
+      const values = {};
+      for (const [j, name] of ATTRIBUTES.entries()) {
+        const at = 3 * (ATTRIBUTES.length * i + j);
+        if (fields[at] !== image.path || fields[at + 1] !== name) return fail(UNCHECKED);
+        values[name] = fields[at + 2];
+      }
+      if (rewrites(values)) answers.set(image.file, { reason: "a .gitattributes rule rewrites its bytes" });
+      image.lfs = values.filter === "lfs";
+    }
+    // assume-unchanged and skip-worktree make git take the file on disk for the committed one: git
+    // status and git diff never show the shrink, and git restore passes over a skip-worktree file.
+    // ls-files reads no stdin, so the paths go in runs short enough for Windows' command line;
+    // :(literal) keeps *, [ and : as they are
+    const letters = new Map(); // path -> ls-files -v's letter: lowercase for assume-unchanged, S or s for skip-worktree
+    const left = tracked.filter(({ file }) => !answers.has(file));
+    const runs = [[]];
+    let length = 0;
+    for (const { path } of left) {
+      if (length + path.length > 8000 && runs.at(-1).length) {
+        runs.push([]);
+        length = 0;
+      }
+      runs.at(-1).push(`:(literal)${path}`);
+      length += path.length + 12;
+    }
+    for (const run of runs) {
+      if (run.length === 0) continue;
+      const listed = git(root, ["ls-files", "-v", "-z", "--", ...run]);
+      if (listed.error) return fail(listed.error);
+      for (const entry of listed.stdout.split("\0")) if (entry.length > 2) letters.set(entry.slice(2), entry[0]);
+    }
+    for (const image of left) {
+      const letter = letters.get(image.path);
+      if (letter === undefined) answers.set(image.file, { reason: UNCHECKED });
+      else if (letter === "S" || letter === "s") answers.set(image.file, { reason: "marked skip-worktree" });
+      else if (letter !== letter.toUpperCase()) answers.set(image.file, { reason: "marked assume-unchanged" });
+    }
+  }
+  // the bytes on disk as a blob, as they are; an LFS image's through its filter, which gives the
+  // pointer git stores for them
+  const unsure = tracked.filter(({ file }) => !answers.has(file));
+  for (const [group, flags] of [[unsure.filter(({ lfs }) => !lfs), ["--no-filters"]], [unsure.filter(({ lfs }) => lfs), []]]) {
+    if (group.length === 0) continue;
+    // hash-object reads a line that starts with " as a C-quoted path: every path goes quoted
+    const hashes = git(root, ["hash-object", ...flags, "--stdin-paths"], group.map(({ path }) => `"${path.replace(/["\\]/g, "\\$&")}"\n`).join(""));
+    if (hashes.error) return fail(hashes.error);
+    const disk = hashes.stdout.split("\n").map((line) => line.trim());
+    if (disk.length < group.length) return fail(UNCHECKED);
+    group.forEach((image, i) => (image.now = disk[i]));
+  }
+
+  for (const image of unsure) {
+    const { head, index, now } = image;
+    if (now === index && head !== index) answers.set(image.file, { reason: "staged but not committed" });
+    // git checkout and git restore put back the staged version
+    else if (now !== index) answers.set(image.file, { reason: now === head ? "another version of it is staged" : "changed since the last commit" });
+    else {
+      // hash-object read the file after `before`: bytes that changed meanwhile may not be the committed ones
+      let after = null;
+      try {
+        after = digest(readFileSync(image.real));
+      } catch {
+        // gone: not shrunk either
+      }
+      answers.set(image.file, after === image.before ? { committed: after } : { reason: "changed since the last commit" });
+    }
+  }
+  if (outside.length) {
+    // check-ignore matches each path as it is, but reads pathspec magic at its start (:x.png), and
+    // refuses GIT_LITERAL_PATHSPECS: from ./, none starts there. It only words the reason; exit 1 says
+    // none is ignored.
+    const ignored = git(root, ["check-ignore", "--stdin", "-z"], outside.map(({ path }) => `./${path}\0`).join(""), [0, 1]);
+    const names = new Set(ignored.error ? [] : ignored.stdout.split("\0"));
+    for (const { file, path } of outside) answers.set(file, { reason: names.has(`./${path}`) ? "ignored by git" : "untracked" });
+  }
+  return answers;
+}
+
+/** git run in `cwd` with `input` on stdin: { stdout }, or { error } as the reason its files can't be restored. */
+function git(cwd, args, input, statuses = [0]) {
+  if (missing) return { error: "git couldn't be run" };
+  // C: git's messages in English, which the "not a git repository" check reads
+  const env = { ...process.env, LC_ALL: "C" };
+  for (const name of ELSEWHERE) delete env[name];
+  const run = spawnSync("git", ["-C", cwd, ...args], { input, env, encoding: "utf8", timeout: TIMEOUT, maxBuffer: 256e6, windowsHide: true });
+  if (run.error?.code === "ETIMEDOUT") return { error: "git took too long to answer" };
+  if (run.error) {
+    if (run.error.code === "ENOENT") missing = true;
+    return { error: "git couldn't be run" };
+  }
+  if (!statuses.includes(run.status)) return { error: /not a git repository/i.test(run.stderr) ? "not in a git repository" : UNCHECKED };
+  return { stdout: run.stdout };
+}
+
+/** Whether check-attr's `values` (set, unset, unspecified, or a value) make git rewrite a binary file's bytes. */
+function rewrites({ text, crlf, eol, ident, "working-tree-encoding": encoding, filter }) {
+  const lines = text === "unspecified" ? crlf : text;
+  if (lines === "set" || lines === "input") return true;
+  if (lines === "unspecified" && (eol === "crlf" || eol === "lf")) return true;
+  const named = (value) => !["set", "unset", "unspecified"].includes(value);
+  return ident === "set" || named(encoding) || (named(filter) && filter !== "lfs");
+}
+
+/** The nearest folder from `dir` up with a .git in it (a folder, or a file in a submodule or worktree), or null. */
+function nearest(dir) {
+  if (!repositories.has(dir)) {
+    let here = false;
+    try {
+      lstatSync(join(dir, ".git"));
+      here = true;
+    } catch {
+      // not here
+    }
+    const parent = dirname(dir);
+    repositories.set(dir, here ? dir : parent === dir ? null : nearest(parent));
+  }
+  return repositories.get(dir);
+}
+
+function digest(bytes) {
+  return createHash("sha256").update(bytes).digest("hex");
+}

@@ -69,8 +69,8 @@ export function oxlintSummary(dir, ...args) {
   return run.stderr;
 }
 
-/** The images a run of the command says it handled, in order (without its [3/5] counters). */
-export const handled = (stdout) => stdout.trim().split("\n").map((line) => line.replace(/^\[\d+\/\d+\] /, "").split(":")[0]);
+/** The images a run of the command says it handled, in order (without its [3/5] counters, or the lines that say how to put one back). */
+export const handled = (stdout) => stdout.trim().split("\n").filter((line) => !line.startsWith("slimdeer: ")).map((line) => line.replace(/^\[\d+\/\d+\] /, "").split(":")[0]);
 
 /** ESLint's run in `dir`, in the same shape as oxlint(). */
 export function eslint(dir, ...args) {
@@ -172,6 +172,67 @@ export function checker(stored = false) {
   return Buffer.concat([SIGNATURE, chunk("IHDR", fields), chunk("IDAT", deflateSync(raw, { level: stored ? 0 : 6 })), chunk("IEND", Buffer.alloc(0))]);
 }
 
+/**
+ * A 64 × 64 checkerboard deflated at level 0, its dark squares `shade` lighter, so each shade is other
+ * bytes: big enough for the lint to flag (12 kB, shrunk to about 130 B), and shrunk in a blink.
+ */
+export function board(shade = 0) {
+  const fields = Buffer.alloc(13);
+  fields.writeUInt32BE(64, 0);
+  fields.writeUInt32BE(64, 4);
+  fields.set([8, 2], 8);
+  const raw = Buffer.alloc(193 * 64);
+  for (let y = 0; y < 64; y++) {
+    for (let x = 0; x < 64; x++) raw.set(((x >> 3) + (y >> 3)) % 2 ? [250, 250, 250] : [10 + shade, 10, 10], y * 193 + 1 + x * 3);
+  }
+  return Buffer.concat([SIGNATURE, chunk("IHDR", fields), chunk("IDAT", deflateSync(raw, { level: 0 })), chunk("IEND", Buffer.alloc(0))]);
+}
+
+/**
+ * A 128 × 128 PNG of random pixels from a palette of 16 colors, each `seed` other bytes: big enough
+ * to be measured (9.7 kB), and already so tight that slimdeer saves about 1.2 kB of it, which the
+ * rule's default thresholds never flag. Measured in a blink.
+ */
+export function tight(seed = 1) {
+  const fields = Buffer.alloc(13);
+  fields.writeUInt32BE(128, 0);
+  fields.writeUInt32BE(128, 4);
+  fields.set([8, 3], 8); // 8-bit palette indices
+  const palette = Buffer.alloc(16 * 3);
+  for (let i = 0; i < 16; i++) palette.set([(i * 97) % 256, (i * 57) % 256, (i * 31) % 256], i * 3);
+  // a fixed sequence, so each seed is the same file on every run
+  let state = seed;
+  const raw = Buffer.alloc(129 * 128);
+  for (let y = 0; y < 128; y++) {
+    // the high bits: an LCG's low ones repeat every few steps, which deflate would squeeze
+    for (let x = 0; x < 128; x++) raw[y * 129 + 1 + x] = (state = (Math.imul(state, 1103515245) + 12345) & 0x7fffffff) >>> 27;
+  }
+  return Buffer.concat([SIGNATURE, chunk("IHDR", fields), chunk("PLTE", palette), chunk("IDAT", deflateSync(raw, { level: 9 })), chunk("IEND", Buffer.alloc(0))]);
+}
+
+/**
+ * A 128 × 128 PNG of 4 × 4 blocks in 631 flat colors, too many for a palette: its shrink is lossy, at
+ * quality 75 (2.5 kB), and its WebP copy at that quality a little bigger (about 30 bytes), as for the
+ * example's diagram as AVIF at --target 75, each in under a second.
+ */
+export function mosaic() {
+  const fields = Buffer.alloc(13);
+  fields.writeUInt32BE(128, 0);
+  fields.writeUInt32BE(128, 4);
+  fields.set([8, 2], 8);
+  // a fixed sequence, as in tight(), so it is the same file on every run
+  let state = 7;
+  const cells = Array.from({ length: 32 * 32 }, () => (state = (Math.imul(state, 1103515245) + 12345) & 0x7fffffff) % 1000);
+  const raw = Buffer.alloc(385 * 128);
+  for (let y = 0; y < 128; y++) {
+    for (let x = 0; x < 128; x++) {
+      const color = cells[(y >> 2) * 32 + (x >> 2)];
+      raw.set([(color % 16) * 16, ((color >> 4) % 16) * 16, (color >> 8) * 32], y * 385 + 1 + x * 3);
+    }
+  }
+  return Buffer.concat([SIGNATURE, chunk("IHDR", fields), chunk("IDAT", deflateSync(raw, { level: 9 })), chunk("IEND", Buffer.alloc(0))]);
+}
+
 /** A 320 × 240 RGBA gradient fading to transparent, as a PNG. */
 export function fade() {
   const [width, height] = [320, 240];
@@ -187,4 +248,67 @@ export function fade() {
   header.writeUInt32BE(height, 4);
   header.set([8, 6], 8);
   return Buffer.concat([SIGNATURE, chunk("IHDR", header), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+}
+
+/**
+ * A `width` × `height` baseline JPEG of one flat color, written by hand as no test tool encodes JPEG:
+ * 4:2:0, every quantizer 1, and each 8 × 8 block only its DC coefficient, the same as the block
+ * before it. 1200 × 800 is 8.7 kB, about the size of the 1200 × 400 #3366CC banner macOS's sips
+ * saved for slimdeer#10 (8.5 kB). slimdeer 0.3.1 fails on it at the automatic target, as on that one.
+ */
+export function flatJpeg(width = 1200, height = 800, [r, g, b] = [51, 102, 204]) {
+  // each component's DC coefficient: 8 times its level, less 128, with quantizers of 1
+  const levels = [0.299 * r + 0.587 * g + 0.114 * b, 128 - 0.168736 * r - 0.331264 * g + 0.5 * b, 128 + 0.5 * r - 0.418688 * g - 0.081312 * b];
+  const dcs = levels.map((level) => Math.round(8 * (level - 128)));
+  const segment = (marker, data) => [0xff, marker, (data.length + 2) >> 8, (data.length + 2) & 0xff, ...data];
+  // JPEG's standard DC tables (Annex K), and an AC table with end-of-block alone, coded as one 0 bit
+  const DC = [[0, 1, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0], [0, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0]];
+  const AC = [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  const symbols = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+  // the canonical code of each DC category, as a table's lengths assign them
+  const codes = DC.map((lengths) => {
+    const table = [];
+    let code = 0;
+    lengths.forEach((n, i) => {
+      for (let j = 0; j < n; j++) table.push({ code: code++, bits: i + 1 });
+      code <<= 1;
+    });
+    return table;
+  });
+  const out = [];
+  let acc = 0;
+  let filled = 0;
+  const put = (value, bits) => {
+    for (let i = bits - 1; i >= 0; i--) {
+      acc = (acc << 1) | ((value >> i) & 1);
+      if (++filled < 8) continue;
+      // a 0xFF in the data is followed by a stuffed 0x00
+      out.push(acc, ...(acc === 0xff ? [0] : []));
+      acc = 0;
+      filled = 0;
+    }
+  };
+  const block = (table, diff) => {
+    const category = diff === 0 ? 0 : 32 - Math.clz32(Math.abs(diff));
+    put(codes[table][category].code, codes[table][category].bits);
+    if (category) put(diff > 0 ? diff : diff + (1 << category) - 1, category);
+    put(0, 1);
+  };
+  const mcus = Math.ceil(width / 16) * Math.ceil(height / 16);
+  for (let i = 0; i < mcus; i++) {
+    // the first block of each component carries its value, and every later one the same again
+    for (let y = 0; y < 4; y++) block(0, i === 0 && y === 0 ? dcs[0] : 0);
+    block(1, i === 0 ? dcs[1] : 0);
+    block(1, i === 0 ? dcs[2] : 0);
+  }
+  if (filled) put(0x7f, 8 - filled);
+  return Buffer.from([
+    0xff, 0xd8,
+    ...segment(0xdb, [0, ...Array(64).fill(1), 1, ...Array(64).fill(1)]),
+    ...segment(0xc0, [8, height >> 8, height & 0xff, width >> 8, width & 0xff, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]),
+    ...segment(0xc4, [0x00, ...DC[0], ...symbols, 0x10, ...AC, 0, 0x01, ...DC[1], ...symbols, 0x11, ...AC, 0]),
+    ...segment(0xda, [3, 1, 0x00, 2, 0x11, 3, 0x11, 0, 63, 0]),
+    ...out,
+    0xff, 0xd9,
+  ]);
 }

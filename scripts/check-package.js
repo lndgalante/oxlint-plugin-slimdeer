@@ -23,6 +23,8 @@ try {
     assert.ok(packed.size <= 2_000_000, `the tarball is ${packed.size} bytes, over the 2,000,000 limit`);
     const stray = packed.files.map((file) => file.path).filter((path) => /^(legacy|test|docs|example|bench)\//.test(path));
     assert.deepEqual(stray, [], "the tarball holds no legacy, test, docs, example or bench files");
+    // skills installers find the agent skill in node_modules as well as in the repository
+    assert.ok(packed.files.some((file) => file.path === "skills/oxlint-plugin-slimdeer/SKILL.md"), "the tarball holds the agent skill, skills/oxlint-plugin-slimdeer/SKILL.md");
   }
   mkdirSync(join(app, "src"), { recursive: true });
   writeFileSync(join(app, "package.json"), JSON.stringify({ private: true, type: "module" }));
@@ -31,6 +33,8 @@ try {
   const installed = join(app, "node_modules", name);
   assert.ok(statSync(join(installed, "src/index.d.ts")).isFile(), "the package includes its types");
   assert.deepEqual(readdirSync(join(installed, "engine")).sort(), ["README.md", "THIRD_PARTY_LICENSES.txt", "provenance.json", "slimdeer_wasm.js", "slimdeer_wasm_bg.wasm"], "the engine folder holds exactly its five files");
+  assert.deepEqual(readdirSync(join(installed, "skills"), { recursive: true }).sort(), ["oxlint-plugin-slimdeer", join("oxlint-plugin-slimdeer", "SKILL.md")], "the skills folder holds exactly the agent skill");
+  assert.match(readFileSync(join(installed, "skills", "oxlint-plugin-slimdeer", "SKILL.md"), "utf8"), /^---\r?\nname: oxlint-plugin-slimdeer\r?\n/, "the agent skill starts with its name");
   assert.ok(!readdirSync(installed).includes("legacy"), "the package has no legacy folder");
   // engine/ is HeyDeer's slimdeer, and MIT asks that its copyright notice go with every copy
   assert.match(readFileSync(join(installed, "LICENSE"), "utf8"), /^Copyright \(c\) 2026 The slimdeer contributors/m, "the installed LICENSE is missing the engine's notice: Copyright (c) 2026 The slimdeer contributors");
@@ -77,7 +81,7 @@ export default [{ plugins: { slimdeer }, rules: { "slimdeer/compressible-image":
   checkImages(0);
   assert.equal(oxlintWarnings(), 0, "oxlint recognizes the compressed image");
   assert.equal(eslintWarnings(), 0, "ESLint recognizes the compressed image");
-  console.log(`${published ? "Published package" : "Package"} check passed: ${name}@${version}, import, CLI, WASM, WebP copy, oxlint and ESLint.`);
+  console.log(`${published ? "Published package" : "Package"} check passed: ${name}@${version}, import, CLI, WASM, agent skill, WebP copy, oxlint and ESLint.`);
 } finally {
   rmSync(work, { recursive: true, force: true });
 }

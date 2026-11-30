@@ -1,17 +1,20 @@
 #!/usr/bin/env node
 // Checks or shrinks images with the same engine and targets as the lint rule, or writes WebP and AVIF
 // copies of them (copies.js).
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { peakOf, pool } from "../src/batch.js";
 import { fileKey } from "../src/cache.js";
 import { FORMATS, sibling } from "../src/convert.js";
 import { clash, writeCopies } from "../src/copies.js";
+import { restorable } from "../src/git.js";
 import { kind } from "../src/images.js";
+import { knownLine } from "../src/known.js";
 import { physical } from "../src/scan.js";
+import { offerRule, quickStart } from "../src/setup.js";
 import { plain, shrink } from "../src/shrink.js";
 import { readFlagged } from "../src/summary.js";
-import { count, pathFrom, printable, quote, runner, size, underVitePlus } from "../src/text.js";
+import { count, pathFrom, printable, quote, restoreCommand, runner, size, underVitePlus } from "../src/text.js";
 
 const HELP = `usage: oxlint-plugin-slimdeer IMAGE... [--target auto|T] [--format webp|avif]
        oxlint-plugin-slimdeer IMAGE -o OUT [--target auto|T]
@@ -20,11 +23,12 @@ const HELP = `usage: oxlint-plugin-slimdeer IMAGE... [--target auto|T] [--format
        oxlint-plugin-slimdeer --review [PATH...] [--format webp|avif] [--open] [options]
        oxlint-plugin-slimdeer --review --flagged [--format webp|avif] [--open] [--target auto|T] [--cache-dir PATH]
 
-Makes PNGs and JPEGs smaller with slimdeer, in place, at about the same visual quality, or
-writes a WebP or AVIF copy of each next to it. slimdeer is lossy: the picture looks about the
-same, the bytes don't, so commit first.
+Makes PNGs and JPEGs smaller with slimdeer, in place, at about the same visual quality, or writes
+a WebP or AVIF copy of each next to it. slimdeer is lossy: the picture looks about the same, the
+bytes don't. Images git can't restore are copied to node_modules/.cache/slimdeer/originals first,
+where they stay until node_modules is deleted (npm ci deletes it).
 
-  -o OUT        write to OUT instead of in place (one image only): OUT named like the image
+  -o OUT        write to OUT, over any file there (one image only): OUT named like the image
                 (.png, .jpg) previews the shrink; OUT ending in .webp or .avif gets that format
   --format F    webp or avif: write each image as a new file next to it (hero.png ->
                 hero.webp), at the quality its PNG or JPEG shrink would have, only where that
@@ -55,13 +59,12 @@ Options for --check and --review:
   -h, --help
 
 An option's value can follow it or an = sign: --target 80 or --target=80.
---check exits 0 when no image clears both thresholds, 1 when one does, and 2 on a mistake
-or when an image or folder couldn't be checked. It reads no linter configuration.
---review exits 0 when it wrote the page or found nothing to review, and 2 on a mistake,
-when --flagged finds no list, or when an image or folder couldn't be checked or previewed.
+--check exits 0 when no image clears both thresholds, 1 when one does, and 2 on a mistake or when
+an image or folder couldn't be checked (known engine bugs aside). It reads no linter configuration.
+--review exits 0 when it wrote the page or found nothing to review, and 2 where --check would,
+and when --flagged finds no list or an image couldn't be previewed.
 Like --check, it reads no linter configuration; with --flagged, it shows what the lint flagged.
-If qualifying copies share an output path, --check and --review report each conflict and exit 2.
-Review one image at a time or use -o to give a copy another name.
+--check and --review report copies that would share an output path, and exit 2: name one with -o.
 With --format, the command exits 0 when each image was written or left out for a reason it
 names, 1 when one failed or another file was in the way, and 2 on a mistake. With an OUT
 ending in .webp or .avif, it exits 0 only when it wrote OUT.
@@ -77,6 +80,12 @@ const CHECK_OPTIONS = {
 // the options that take a value, and those that take none
 const VALUED = new Set(["-o", "--target", "--format", ...Object.keys(CHECK_OPTIONS)]);
 const FLAGS = new Set(["--check", "--flagged", "--json", "--review", "--open", "--help", "--version"]);
+// what a mistyped option is matched with: the long ones, and what other tools call a run that changes
+// nothing, with what it is here
+const LONG = [...FLAGS, ...VALUED].filter((option) => option.startsWith("--"));
+const ALIASES = { "--dry-run": "--check" };
+// options people type without their dashes (slimdeer check): a mistake where no file here has that name
+const BARE = new Set(["check", "review", "flagged", "help", "version", "open", "json", "format", "target"]);
 // The format an -o file's extension names: the image's own (a preview of its shrink), or a copy's
 const NAMED = { ".png": "png", ".apng": "png", ".jpg": "jpeg", ".jpeg": "jpeg", ".webp": "webp", ".avif": "avif" };
 // What --flagged finds where no lint left a list: none ran here (or one ran in a folder above), eslint
@@ -93,12 +102,13 @@ for (const stream of [process.stdout, process.stderr]) {
 }
 
 async function main(args) {
-  // run bare, it says what it does
+  // run bare, it says what it does and where to start
   if (args.length === 0) {
-    console.error(`oxlint-plugin-slimdeer: no image given\n\n${HELP}`);
+    console.error(start());
     return 2;
   }
   const inputs = [];
+  let ended = Infinity; // how many inputs came before a --, after which each is a path
   let output;
   let format;
   let target;
@@ -113,6 +123,7 @@ async function main(args) {
     let arg = args[i];
     let value;
     if (arg === "--") {
+      ended = inputs.length;
       inputs.push(...args.slice(i + 1));
       break;
     }
@@ -125,7 +136,7 @@ async function main(args) {
       return 0;
     }
     if (arg === "-v" || arg === "--version") {
-      console.log(JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version);
+      console.log(version());
       return 0;
     }
     if (arg === "--flagged") fromLint = true;
@@ -159,9 +170,14 @@ async function main(args) {
         if (!valid) return fail(`${arg} must be ${arg === "--min-saved-bytes" ? "a nonnegative integer" : "a number from 0 to 100"}, not ${value}`);
         checkOptions[CHECK_OPTIONS[arg]] = number;
       }
-    } else if (arg.startsWith("-") && arg !== "-") return fail(`unknown option ${arg}`);
+    } else if (arg.startsWith("-") && arg !== "-") return fail(unknown(arg, args.includes("--") ? args.slice(0, args.indexOf("--")) : args));
     else inputs.push(arg);
   }
+  // before any work: `slimdeer a.png check` would shrink a.png, then say check is missing. One whose
+  // option is given (--check check) is a path, which the run then says is missing
+  const given = (word) => args.some((arg) => arg === `--${word}` || arg.startsWith(`--${word}=`));
+  const word = inputs.slice(0, ended).find((input) => BARE.has(input) && !existsSync(input) && !given(input));
+  if (word) return fail(`${word} is not a file here; did you mean --${word}?`);
   if (reviewing) {
     if (checking || output !== undefined || json) return fail("--review cannot be combined with --check, -o or --json");
     let flagged;
@@ -266,32 +282,59 @@ async function main(args) {
   );
   if (jobs.length === 0) return 1;
 
+  // the copies and images are named as the disk spells them, so the folder they're named from is too:
+  // Windows keeps the current folder as it was typed (a short name like RUNNER~1, a subst drive), and
+  // that spelling would put ../../.. before each
+  const here = physical(process.cwd());
+  // Written over in place, an image is copied first (shrink.js) unless git can give back its bytes
+  // as they are now (git.js): `committed` is their SHA-256
+  const answers = output === undefined ? restorable(jobs.map(({ input }) => resolve(input))) : new Map();
+  const committed = (input) => answers.get(resolve(input))?.committed;
+  const kept = []; // the copy of each image whose original this run kept
+  // how to put a kept original back, after the image's own line and on stdout with it: a script that
+  // keeps the results keeps this too
+  const sayKept = (input, copy) => {
+    // each as the disk spells it, and an image reached through a link as the file it leads to, which
+    // git was asked about, and which cp and Copy-Item then write rather than the link
+    copy = physical(copy);
+    kept.push(copy);
+    const image = pathFrom(here, physical(resolve(input)));
+    const reason = answers.get(resolve(input))?.reason ?? "changed since the last commit";
+    const { text, shell } = restoreCommand(pathFrom(here, copy), image);
+    console.log(printable(`slimdeer: git can't restore ${image} (${reason}), so its original is kept; to put it back, run${shell}: ${text}`));
+  };
+
   // one image runs here; several run on a pool of engines, one per core, each line printed as it lands
   if (jobs.length === 1) {
     const [{ input, target, lint }] = jobs;
     try {
+      const result = shrink(input, output ?? input, target, lint, committed(input));
       // with -o, say where it wrote, so a preview doesn't read like an in-place write
-      console.log(printable(`${output === undefined ? input : `${input} → ${output}`}: ${shrink(input, output ?? input, target, lint).text}`));
+      console.log(printable(`${output === undefined ? input : `${input} → ${output}`}: ${result.text}`));
+      if (result.kept) sayKept(input, result.kept);
+      // -o's file is a preview: the image is as it was. --flagged read the list a lint here left.
+      if (output === undefined && result.written) offerRule(fromLint ? { linted: true } : {});
       return changed.length ? 1 : 0;
     } catch (error) {
-      console.error(printable(`${input}: ${plain(error)}`));
+      console.error(printable(`${input}: ${failure(error, target, output === undefined ? "left as is" : "nothing written")}`));
       return 1;
     }
   }
-  console.error(`slimdeer: shrinking ${count(jobs.length, "image")} in place (lossy; commit first so you can undo)`);
+  console.error(`slimdeer: shrinking ${count(jobs.length, "image")} in place (lossy; git can undo committed images, and any other is copied first)`);
   let status = changed.length ? 1 : 0;
   let finished = 0;
   let original = 0;
   let compressed = 0;
   let shrunk = 0;
-  const report = (input, result) => {
+  const report = (input, result, target) => {
     const step = `[${++finished}/${jobs.length}] ${input}`;
     if (result.error) {
-      console.error(printable(`${step}: ${result.error}`));
+      console.error(printable(`${step}: ${failure(result, target, "left as is")}`));
       status = 1;
       return;
     }
     console.log(printable(`${step}: ${result.text}`));
+    if (result.kept) sayKept(input, result.kept);
     if (result.written) {
       shrunk++;
       original += result.original;
@@ -308,18 +351,40 @@ async function main(args) {
       continue;
     }
     // the pool goes by file size, the best guess of an image's time (batch.js)
-    work.push({ input, size: bytes.length, peak: peakOf(bytes), message: { file: input, target, out: input, lint } });
+    work.push({ input, size: bytes.length, peak: peakOf(bytes), message: { file: input, target, out: input, lint, committed: committed(input) } });
   }
   try {
-    await pool(work, { done: (job, result) => report(job.input, result) });
+    await pool(work, { done: (job, result) => report(job.input, result, job.message.target) });
   } catch (error) {
     console.error(printable(`oxlint-plugin-slimdeer: ${plain(error)}`));
     return 1;
   }
   if (shrunk) {
-    console.error(`slimdeer: ${count(shrunk, "image")}, ${size(original)} → ${size(compressed)} (${size(original - compressed)} smaller). Lint again to check.`);
+    // each package keeps its own: one folder is named, several are each package's
+    const folders = new Set(kept.map((copy) => dirname(dirname(copy))));
+    const where = folders.size === 1 ? pathFrom(here, [...folders][0]) : "each package's node_modules/.cache/slimdeer/originals";
+    const originals = kept.length ? `; kept ${count(kept.length, "original")} in ${where}` : "";
+    // a lint here left the list it flagged, and linting again shows what's left. Without one, the lines
+    // above are the answer: --check counts an image this command wrote as already optimized, without
+    // measuring it again, so it would confirm nothing.
+    const linted = fromLint || readFlagged(process.cwd()) !== null;
+    console.error(printable(`slimdeer: ${count(shrunk, "image")}, ${size(original)} → ${size(compressed)} (${size(original - compressed)} smaller)${originals}.${linted ? " Lint again to check." : ""}`));
+    offerRule({ linted });
   }
   return status;
+}
+
+/**
+ * Why an image wasn't shrunk at `target`, from an error or a worker's { error, known }: a known bug of
+ * the engine said plainly, with what was done instead (`left`), else as the error says it. Either
+ * way the command exits 1, as for an image slimdeer turns down (a CMYK JPEG): it was asked to shrink
+ * that image and couldn't, though nothing is wrong with it. --format, whose work includes the images
+ * it leaves out for a reason it names (no copy reaching the quality, say), takes a known bug as one
+ * of those (convert.js), so there only -o's file makes it exit 1.
+ */
+function failure(cause, target, left) {
+  if (cause?.known) return knownLine(cause.known, target, { instead: left, writes: true });
+  return typeof cause?.error === "string" ? cause.error : plain(cause);
 }
 
 /** Each image once: overlapping globs or ./ forms would shrink it twice, the second time lossily. */
@@ -351,6 +416,70 @@ function folder(path) {
     // a new file
     return false;
   }
+}
+
+/** The package's version, as --version prints it. */
+function version() {
+  return JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
+}
+
+/** What the command says run bare: what it does, the commands to start with, and the lint rule's quick start. */
+function start() {
+  const commands = [
+    ["--review --open", "show each image before and after, on a page"],
+    ["--check", "list them here"],
+    ["IMAGE...", "shrink images in place (lossy)"],
+    ["--help", "every option"],
+  ].map(([args, what]) => [`${runner()} ${args}`, what]);
+  // in columns, however long the runner is (vp exec under Vite+)
+  const width = Math.max(...commands.map(([command]) => command.length));
+  return [
+    `oxlint-plugin-slimdeer ${version()}`,
+    "Finds PNGs and JPEGs that could be at least 4 KiB and 10% smaller at about the same visual",
+    "quality. It changes no image until you run a shrink command.",
+    "",
+    ...commands.map(([command, what]) => `  ${command.padEnd(width)}   ${what}`),
+    "",
+    "The lint rule, for your editor and pull requests:",
+    quickStart(),
+  ].join("\n");
+}
+
+/**
+ * What an unknown option gets: with the known one it's two edits or fewer from, if there is one.
+ * `options` are the arguments before any --.
+ */
+function unknown(arg, options) {
+  // --taget=80 is --taget mistyped
+  const name = arg.split("=")[0];
+  let nearest;
+  let fewest = 3;
+  for (const option of [...LONG, ...Object.keys(ALIASES)]) {
+    // lengths further apart take more edits than that
+    if (Math.abs(name.length - option.length) >= fewest) continue;
+    const n = edits(name, option);
+    if (n < fewest) [nearest, fewest] = [option, n];
+  }
+  if (nearest === undefined) return `unknown option ${arg}`;
+  if (!ALIASES[nearest]) return `unknown option ${arg}; did you mean ${nearest}?`;
+  // a run that changes no image, which the options given here can be combined with
+  const given = ["--check", "--review"].find((option) => options.includes(option));
+  if (given) return `unknown option ${arg}; leave it out: ${given} changes no image`;
+  if (options.includes("-o")) return `unknown option ${arg}; leave it out: with -o, only OUT is written, and the image stays as it is`;
+  if (options.includes("--flagged")) return `unknown option ${arg}; did you mean --review --flagged? It shows what the lint flagged and changes no image.`;
+  return `unknown option ${arg}; did you mean ${ALIASES[nearest]}? It measures and changes no image.`;
+}
+
+/** How many edits turn `a` into `b`: a character added, removed or changed, or two next to each other swapped (--chekc). */
+function edits(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => Array.from({ length: b.length + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0)));
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+  }
+  return d[a.length][b.length];
 }
 
 /** A mistake in the arguments: said in one line, which the usage would scroll away. */

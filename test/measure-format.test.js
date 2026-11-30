@@ -41,7 +41,7 @@ test("as WebP, the example's copies that beat their own shrink by both threshold
   const plain = measure(dir, { cacheDir: ".slimdeer" });
   // matched by line: on a slow machine, a count follows every 30 s
   assert.match(plain.stderr, /^slimdeer: measuring 5 images not in the cache yet\.\.\.$/m);
-  assert.deepEqual(Object.keys(plain.result), ["rows", "declined", "missed", "errors", "counts", "builds"]);
+  assert.deepEqual(Object.keys(plain.result), ["rows", "declined", "missed", "known", "stored", "errors", "counts", "builds"]);
   assert.deepEqual(Object.keys(plain.result.rows[0]), ["file", "path", "root", "original", "compressed", "outcome", "score"]);
   assert.deepEqual(plain.result.counts, { checked: 6, measured: 5, cached: 0, skipped: 1, packages: 1 });
   const lint = entries(committed);
@@ -54,7 +54,7 @@ test("as WebP, the example's copies that beat their own shrink by both threshold
   // the images' own results are cached: only their copies go to the engine
   assert.match(stderr, /^slimdeer: measuring 5 images as WebP at the same quality\.\.\.$/m);
   assert.doesNotMatch(stderr, /not in the cache/);
-  assert.deepEqual(Object.keys(result), ["format", "rows", "notWorthIt", "leftOut", "missed", "declined", "errors", "counts", "builds"]);
+  assert.deepEqual(Object.keys(result), ["format", "rows", "notWorthIt", "leftOut", "missed", "declined", "known", "stored", "errors", "counts", "builds"]);
   assert.equal(result.format, "webp");
   // the smallest saving beyond the shrink first
   assert.deepEqual(result.rows.map(({ path }) => path), ["src/assets/crystal-ball.png", "src/assets/diagram.png", "public/hero.png"]);

@@ -41,12 +41,15 @@ test("a lint and the command run by Vite+ print commands that start with vp exec
   const lint = underVp(dir, "node_modules/oxlint/bin/oxlint", "--format", "unix");
   assert.equal(lint.status, 0, lint.stderr);
   assert.match(lint.stdout, /\. Run: vp exec oxlint-plugin-slimdeer public\/hero\.png \[Warning/);
+  // the photo, below quality 80, gives the review first, the same way
+  assert.match(lint.stdout, /\. Lossy, so see it first: vp exec oxlint-plugin-slimdeer --review public\/photo\.jpg; then, to shrink it, run: vp exec oxlint-plugin-slimdeer public\/photo\.jpg \[Warning/);
   assert.match(lint.stderr, /, run: vp exec oxlint-plugin-slimdeer --review --flagged$/m);
   assert.match(lint.stderr, /, run: vp exec oxlint-plugin-slimdeer --flagged$/m);
   assert.doesNotMatch(lint.stdout + lint.stderr, /npx/);
 
   const check = underVp(dir, "bin/slimdeer.js", "--check");
   assert.equal(check.status, 1, check.stderr);
+  assert.match(check.stdout, /^slimdeer: to see both before and after on one page first \(1 below quality 80\), run: vp exec oxlint-plugin-slimdeer --review$/m);
   assert.match(check.stdout, /, run: vp exec oxlint-plugin-slimdeer public\/hero\.png public\/photo\.jpg$/m);
   assert.doesNotMatch(check.stdout + check.stderr, /npx/);
 
@@ -66,4 +69,25 @@ test("a lint and the command run by Vite+ print commands that start with vp exec
   const page = readFileSync(join(cacheDir(dir), "review", "index.html"), "utf8");
   assert.ok(page.includes('"plain":"vp exec oxlint-plugin-slimdeer"'), "the page's commands start with vp exec");
   assert.doesNotMatch(page, /npx oxlint-plugin-slimdeer/);
+});
+
+test("run bare by Vite+, the command starts each line with vp exec, in columns, and links Vite+'s quick start", () => {
+  const dir = project({ images: [], files: { "package.json": JSON.stringify({ devDependencies: { "vite-plus": "^1.7.0" } }) } });
+  const run = underVp(dir, "bin/slimdeer.js");
+  assert.equal(run.status, 2);
+  assert.ok(run.stderr.includes(`
+  vp exec oxlint-plugin-slimdeer --review --open   show each image before and after, on a page
+  vp exec oxlint-plugin-slimdeer --check           list them here
+  vp exec oxlint-plugin-slimdeer IMAGE...          shrink images in place (lossy)
+  vp exec oxlint-plugin-slimdeer --help            every option
+
+The lint rule, for your editor and pull requests:
+https://github.com/lndgalante/oxlint-plugin-slimdeer#quick-start-with-vite
+`), run.stderr);
+  assert.doesNotMatch(run.stderr, /npx/);
+  // a workspace package, whose own package.json names no vite-plus: still Vite+'s, like its commands
+  const workspace = project({ images: [], files: { "package.json": JSON.stringify({ name: "web", private: true }) } });
+  assert.match(underVp(workspace, "bin/slimdeer.js").stderr, /\n {2}vp exec oxlint-plugin-slimdeer --check {11}list them here\n[\s\S]*\nhttps:\/\/github\.com\/lndgalante\/oxlint-plugin-slimdeer#quick-start-with-vite\n$/);
+  const typo = underVp(dir, "bin/slimdeer.js", "--chek");
+  assert.equal(typo.stderr, "oxlint-plugin-slimdeer: unknown option --chek; did you mean --check?\nRun vp exec oxlint-plugin-slimdeer --help to see every option.\n");
 });

@@ -3,19 +3,20 @@
 // original, so the result can be seen before any image changes. Nothing leaves the machine: the page
 // is a file, and opens only with --open.
 import { spawn } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep, win32 } from "node:path";
 import { pathToFileURL } from "node:url";
 import { peakOf, pool } from "./batch.js";
-import { cacheDir, convertKey, key } from "./cache.js";
-import { cautionsOf, checkCopyNames, listing, notes, print, saving } from "./check.js";
+import { cacheDir, convertKey, key, makeDir } from "./cache.js";
+import { cautionsOf, checkCopyNames, knownLines, knownText, listing, notes, print, saving } from "./check.js";
 import { measureAll, shortened } from "./measure.js";
 import { cautions, FORMATS } from "./convert.js";
-import { dimensions, kind, pngChunk } from "./images.js";
+import { dimensions, kind, transparent } from "./images.js";
 import { marked } from "./marker.js";
 import { unwrapped } from "./progress.js";
 import { commandCount, page } from "./review-page.js";
 import { projectRoot } from "./scan.js";
+import { offerRule } from "./setup.js";
 import { plain } from "./shrink.js";
 import { checkCommand, count, pathFrom, printable, reviewCommand } from "./text.js";
 
@@ -31,7 +32,7 @@ const SETTLE = 2000;
  * ("webp", "avif"), each preview is the image's copy in that format, as the command writes it next to
  * the image, and the page compares it with the image's own shrink too. Resolves 0 when the page was
  * written or there's nothing to review, 2 when an image couldn't be measured or previewed (the page
- * still shows the rest).
+ * still shows the rest); an image a known bug of the engine keeps from being measured is neither.
  */
 export async function review(inputs, { cwd = process.cwd(), target, minSavedBytes, minSavedPercent, exclude, cacheDir: customCacheDir, open = false, flagged, format } = {}) {
   cwd = resolve(cwd);
@@ -60,14 +61,17 @@ export async function review(inputs, { cwd = process.cwd(), target, minSavedByte
   const all = (part) => lists.flatMap(({ result }) => result[part] ?? []);
   // each image with the target it was measured at, for the page
   const each = (part) => lists.flatMap(({ settings, result }) => (result[part] ?? []).map((image) => ({ ...image, target: settings.target })));
-  const result = { format, rows: all("rows"), declined: all("declined"), missed: each("missed"), notWorthIt: each("notWorthIt"), leftOut: all("leftOut"), existing: all("existing"), errors: [...changed, ...all("errors")] };
+  const result = { format, rows: all("rows"), declined: all("declined"), missed: each("missed"), notWorthIt: each("notWorthIt"), leftOut: all("leftOut"), existing: all("existing"), known: all("known"), errors: [...changed, ...all("errors")] };
   // what the page leaves out, as --check says it (for a lint's list, of each target's images), with
   // --review where a note gives the same run again (a lint's list names each image, so it gets none)
   const unlisted = (rerun) => lists.flatMap(({ inputs, settings, result }) => notes(inputs, result, settings, rerun));
   // with a format, what to keep in mind before converting, as --check says it of the same images
   const caution = (show) => cautionsOf(result, { cwd }, show);
-  // what couldn't be checked, before the previews take their time
+  // what couldn't be checked, before the previews take their time; then what a known bug of the engine
+  // keeps from being measured, which is no error (for a lint's list, at a target given here)
+  const knownAs = { flagged: Boolean(flagged), typed: target !== undefined };
   for (const { path, message } of result.errors) console.error(printable(`${path}: ${shortened(message)}`));
+  for (const line of knownLines(result.known, knownAs)) console.error(printable(line));
   if (result.rows.length === 0) {
     try {
       // a page left from an earlier run would show savings that are gone
@@ -103,8 +107,9 @@ export async function review(inputs, { cwd = process.cwd(), target, minSavedByte
   // the options that check the images left out again
   const settings = { ...(flagged ? { cacheDir: customCacheDir } : { exclude, cacheDir: customCacheDir, minSavedBytes, minSavedPercent }), ...(format && { format }) };
   const rows = cards.flatMap((card) => card.rows);
+  const known = result.known.map((item) => ({ path: item.path, reason: knownText(item, knownAs) }));
   const html = page({
-    cwd, date: stamp(new Date()), target, cards, declined: result.declined, missed: result.missed, errors, settings,
+    cwd, date: stamp(new Date()), target, cards, declined: result.declined, missed: result.missed, known, errors, settings,
     ...(format
       ? { format, notWorthIt: result.notWorthIt, leftOut: result.leftOut, existing: result.existing, cautions: caution }
       : { hint: hint(inputs, rows, { cwd, target, exclude, cacheDir: customCacheDir, minSavedBytes, minSavedPercent }, flagged) }),
@@ -131,6 +136,8 @@ export async function review(inputs, { cwd = process.cwd(), target, minSavedByte
   const does = format ? `: ${several ? "they write" : "it writes"} the ${FORMATS[format].name} ${what} and ${several ? "list" : "lists"} the code that still names ${rows.length === 1 ? "it" : "them"}` : "";
   console.log(`slimdeer: ${open && !failure ? "opening it in your browser;" : `open it in a browser,${one ? " and" : ""}`} ${next}${does}.`);
   if (failure) console.error(printable(`slimdeer: couldn't open a browser: ${failure}`));
+  // as after --check's list, for a person at a terminal
+  offerRule({ cwd });
   return errors.length ? 2 : 0;
 }
 
@@ -218,7 +225,7 @@ function refuseLink(folder, cwd, again) {
 function prepare(folder, cwd, again) {
   refuseLink(folder, cwd, again);
   try {
-    mkdirSync(folder, { recursive: true });
+    makeDir(folder);
   } catch (cause) {
     throw new Error(`can't make the review folder ${pathFrom(cwd, folder)}: ${["EEXIST", "ENOTDIR"].includes(cause.code) ? "a file is in the way" : plain(cause)}`);
   }
@@ -367,11 +374,6 @@ function changed({ file, target, format }, k) {
   } catch {
     return true;
   }
-}
-
-/** Whether an image may hold transparent pixels: a PNG with an alpha channel, or a tRNS chunk. */
-function transparent(bytes, type) {
-  return type === "png" && (bytes[25] === 4 || bytes[25] === 6 || pngChunk(bytes, "tRNS") !== null);
 }
 
 /**

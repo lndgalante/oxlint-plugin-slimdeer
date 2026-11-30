@@ -5,11 +5,11 @@ import fs, { chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlink
 import { syncBuiltinESMExports } from "node:module";
 import { basename, join } from "node:path";
 import { test } from "node:test";
-import { AVIF_MAX_PIXELS, cautions, convertImage, equalTarget, leftOut, missText, sibling, WEBP_MAX_SIDE } from "../src/convert.js";
+import { AVIF_MAX_PIXELS, cautions, convertImage, equalTarget, inPlace, leftOut, missText, sibling, WEBP_MAX_SIDE } from "../src/convert.js";
 import { compress, convert } from "../src/engine.js";
 import { keepOrientation, mark, turned } from "../src/marker.js";
-import { looks, pathFrom, shrinkCommand, size, smaller } from "../src/text.js";
-import { animate, checker, chunk, gradient, grayWithProfile, project, turn } from "./helpers.js";
+import { looks, pathFrom, reviewCommand, shrinkCommand, size, smaller } from "../src/text.js";
+import { animate, checker, chunk, gradient, grayWithProfile, mosaic, project, turn } from "./helpers.js";
 
 const SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const ANIMATED = (name) => `animated PNGs can't be written as ${name} yet`;
@@ -197,6 +197,49 @@ test("a copy that misses its quality, or would be no smaller, is left with the r
   assert.equal(named.status, "written");
   assert.match(named.text, new RegExp(`\\); shrunk as PNG \\(lossless\\): ${size(shrunk)}, smaller than this AVIF$`));
   assert.deepEqual(files(dir), [".oxlintrc.json", "eslint.config.js", "lossless.png", "out.avif", "package.json", "small.png", "stored.png"]);
+});
+
+test("shrinking in place instead of a copy: the shrink, and below quality 80 the review of that shrink first", () => {
+  const hit = (score, saved) => [{ compressed: 100000 - saved, outcome: "hit", score }, 100000];
+  // 80 and above, as people see the score, or lossless: the shrink alone, as a warning gives it
+  for (const [sameFormat, original] of [hit(80, 50000), hit(79.5, 50000), hit(92, 50000), [{ compressed: 40000, outcome: "lossless", score: 100 }, 100000], [{ compressed: 40000, outcome: "exact", score: 71 }, 100000]]) {
+    assert.deepEqual(inPlace("public/a.png", undefined, sameFormat, original, "linux"), { shrink: { text: "npx oxlint-plugin-slimdeer public/a.png", shell: "" } });
+  }
+  // below 80: the page first, at the same target
+  assert.deepEqual(inPlace("public/a.png", 76, ...hit(76.4, 50000), "linux"), {
+    shrink: { text: "npx oxlint-plugin-slimdeer public/a.png --target 76", shell: "" },
+    review: { text: "npx oxlint-plugin-slimdeer --review public/a.png --target 76", shell: "" },
+  });
+  // a saving under either default threshold would be left off the page: its review sets them at 0
+  for (const saved of [4095, 9999]) assert.equal(inPlace("public/a.png", undefined, ...hit(75, saved), "linux").review.text, "npx oxlint-plugin-slimdeer --review public/a.png --min-saved-bytes 0 --min-saved-percent 0");
+  assert.equal(inPlace("public/a.png", undefined, ...hit(75, 10000), "linux").review.text, "npx oxlint-plugin-slimdeer --review public/a.png");
+  // each command for its shell, as the others are
+  const { review, shrink } = inPlace("public/my photo.png", undefined, ...hit(75, 50000), "win32");
+  assert.equal(review.shell, " in PowerShell");
+  assert.equal(shrink.shell, " in PowerShell");
+  assert.match(review.text, / --review 'public\/my photo\.png'$/);
+  // the shrink leaves an image in a cache folder as it is (shrink.js), so there's no command to give
+  assert.deepEqual(inPlace("node_modules/.cache/slimdeer/originals/0123456789abcdef/a.png", undefined, ...hit(75, 50000), "linux"), { refused: "a copy of an original this command kept" });
+  assert.deepEqual(inPlace("node_modules/.cache/slimdeer/review/a.png", undefined, ...hit(92, 50000), "linux"), { refused: "in slimdeer's cache folder" });
+});
+
+test("a copy no smaller than a shrink below quality 80 is left with the review of that shrink, then the shrink", () => {
+  const dir = project({ images: [], files: { "mosaic.png": mosaic() } });
+  const at = (name) => join(dir, name);
+  const bytes = readFileSync(at("mosaic.png"));
+  const shrunk = compress(bytes);
+  const base = mark(keepOrientation(bytes, shrunk.output)).length;
+  const copy = convert(bytes, "webp", shrunk.score).output.length;
+  // a lossy shrink below 80 that the copy doesn't beat, saving less than 4 KiB
+  assert.ok(shrunk.outcome === "hit" && Math.round(shrunk.score) < 80 && base <= copy && copy < bytes.length && bytes.length - base < 4096, `${shrunk.outcome} ${shrunk.score}: ${bytes.length} → ${base}, ${copy} as WebP`);
+  const review = reviewCommand([at("mosaic.png")], { minSavedBytes: 0, minSavedPercent: 0 });
+  assert.match(review.text, / --review .* --min-saved-bytes 0 --min-saved-percent 0$/);
+  const shrink = shrinkCommand([at("mosaic.png")]);
+  assert.deepEqual(convertImage(at("mosaic.png"), sibling(at("mosaic.png"), "webp"), { format: "webp", mode: "sibling" }), {
+    status: "left",
+    reason: `as WebP it would be ${size(copy)}, no smaller than shrinking it as PNG at the same quality (${size(base)}); to see it shrunk in place first (below quality 80), run${review.shell}: ${review.text}; then, to shrink it in place (lossy, so commit first), run${shrink.shell}: ${shrink.text}`,
+  });
+  assert.ok(!files(dir).includes("mosaic.webp"));
 });
 
 test("a copy that misses its target names it apart from the best it reached, even where they round alike", () => {

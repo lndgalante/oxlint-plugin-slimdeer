@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { cacheDir, key, write } from "../src/cache.js";
 import { flaggedList, readFlagged } from "../src/summary.js";
-import { eslint, eslintSummary, handled, names, oxlint, plugin, slimdeer, project } from "./helpers.js";
+import { board, eslint, eslintSummary, flatJpeg, handled, names, oxlint, plugin, slimdeer, project, tight } from "./helpers.js";
 
 test("ESLint gives the same warnings as oxlint, and waits for a cold cache the same way", () => {
   const dir = project();
@@ -36,10 +36,19 @@ test("a CommonJS config can require() the plugin", () => {
   assert.equal(createRequire(import.meta.url)("../src/index.js").default.meta.name, "slimdeer");
 });
 
+test("the rule's description states its default thresholds, as the README does", () => {
+  const rule = createRequire(import.meta.url)("../src/index.js").default.rules["compressible-image"];
+  const [{ minSavedBytes, minSavedPercent }] = rule.meta.defaultOptions;
+  // what editors and rule listings show: the thresholds a warning goes by
+  assert.equal(rule.meta.docs.description, `Flag PNGs and JPEGs that slimdeer would make at least ${minSavedBytes / 1024} KiB and ${minSavedPercent}% smaller at about the same visual quality`);
+  assert.ok(readFileSync(join(plugin, "README.md"), "utf8").includes(`could be at least ${minSavedBytes / 1024} KiB and ${minSavedPercent}% smaller at about the same visual quality`));
+});
+
 test("ESLint takes the rule's options", () => {
   const dir = project({ files: { "src/App.jsx": 'import ball from "./assets/crystal-ball.png";\n' }, options: { target: 70, minSavedPercent: 50 }, images: ["src/assets/crystal-ball.png"] });
   const [found] = eslint(dir, "src").found;
-  assert.match(found.message, / \(quality 7\d\/100\)\. Run: npx oxlint-plugin-slimdeer src\/assets\/crystal-ball\.png --target 70$/);
+  // below 80: the review first, with the target and the threshold that differs from the default
+  assert.match(found.message, / \(quality 7\d\/100\)\. Lossy, so see it first: npx oxlint-plugin-slimdeer --review src\/assets\/crystal-ball\.png --min-saved-percent 50 --target 70; then, to shrink it, run: npx oxlint-plugin-slimdeer src\/assets\/crystal-ball\.png --target 70$/);
 });
 
 test("ESLint owns suppression so used disable comments are not reported as unused", () => {
@@ -152,6 +161,49 @@ test("ESLint --concurrency: one summary, and --flagged still has the list", { sk
   assert.equal(stderr.match(/flagged images? .*could be/g)?.length, 1, stderr);
   assert.match(stderr, /^slimdeer: 2 flagged images \(16 warnings\) could be/m);
   assert.deepEqual(handled(slimdeer(dir, "--flagged").stdout).sort(), ["public/photo.jpg", "src/assets/crystal-ball.png"]);
+});
+
+// the line a run ends with when it measured images and flags none
+const VERDICT = /^slimdeer: .*, so (?:it isn't|none is) flagged$/m;
+
+// The floor's line, a comment that keeps an image and --quiet are oxlint's tests (rule.test.js): the
+// summary that prints the line or leaves it out is the same under ESLint.
+test("ESLint ends a lint that measured images and flags none saying so, once, as oxlint does", () => {
+  // each saves about 1.2 kB, too little for a warning
+  const files = { "src/App.jsx": 'import logo from "./assets/logo.png";\n', "src/assets/logo.png": tight(1), "public/other.png": tight(2) };
+  const dir = project({ files, images: [] });
+  assert.match(eslintSummary(dir, "src"), /^slimdeer: none of the 2 images measured could be at least 4 KiB and 10% smaller, so none is flagged$/m);
+  assert.doesNotMatch(eslintSummary(dir, "src"), VERDICT);
+  // a format other programs read leaves it out
+  const json = eslint(project({ files, images: [] }), "src");
+  assert.match(json.stderr, /^slimdeer: measured 2 images in /m);
+  assert.doesNotMatch(json.stderr, VERDICT);
+  // and so does an image that clears the thresholds
+  const heavy = { ...files, "src/App.jsx": 'import logo from "./assets/logo.png";\nimport board from "./assets/board.png";\n', "src/assets/board.png": board() };
+  const flagged = eslintSummary(project({ files: heavy, images: [] }), "src");
+  assert.match(flagged, /^slimdeer: 1 flagged image could be /m);
+  assert.doesNotMatch(flagged, VERDICT);
+});
+
+test("ESLint --concurrency: what each thread measured adds up in one line", { skip: major < 9 || (major === 9 && minor < 34) }, () => {
+  // each file names an image of its own, which the thread that lints it measures
+  const files = {};
+  for (let i = 0; i < 8; i++) Object.assign(files, { [`src/F${i}.jsx`]: `import image from "./assets/i${i}.png";\n`, [`src/assets/i${i}.png`]: tight(i + 1) });
+  const dir = project({ files, images: [], options: { scan: "referenced" } });
+  const stderr = eslintSummary(dir, "--concurrency", "2", "src");
+  assert.equal(stderr.match(new RegExp(VERDICT, "gm"))?.length, 1, stderr);
+  assert.match(stderr, /^slimdeer: none of the 8 images measured could be at least 4 KiB and 10% smaller, so none is flagged$/m);
+  assert.doesNotMatch(eslintSummary(dir, "--concurrency", "2", "src"), VERDICT);
+});
+
+test("ESLint --concurrency: a known bug of the engine is named once a run, however many threads name the image", { skip: major < 9 || (major === 9 && minor < 34) }, () => {
+  const files = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`src/F${i}.jsx`, 'export const flat = "/flat.jpg";\n']));
+  const dir = project({ files: { ...files, "public/flat.jpg": flatJpeg() }, images: [] });
+  const line = `slimdeer: public/flat.jpg: slimdeer 0.3.1 can't measure a flat-color JPEG (a known bug, reported with a fix: https://github.com/heydeer/slimdeer/pull/10). To stop seeing this, add "public/flat.jpg" to the rule's "exclude" option`;
+  for (const run of ["measured", "read from the cache"]) {
+    const stderr = eslintSummary(dir, "--concurrency", "4", "src");
+    assert.equal(stderr.split("\n").filter((each) => each === line).length, 1, `${run}\n${stderr}`);
+  }
 });
 
 test("eslint --cache: one notice instead of a summary, and --flagged keeps the last full run's list", () => {

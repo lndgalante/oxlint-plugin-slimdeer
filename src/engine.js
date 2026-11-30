@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { compress as compressPng, compress_avif as compressAvif, compress_jpeg as compressJpeg, compress_webp as compressWebp, initSync } from "../engine/slimdeer_wasm.js";
 import { belowFloor, FLOOR } from "./cache.js";
 import { kind } from "./images.js";
+import { knownBug } from "./known.js";
 
 let started = false;
 // A panic skips the engine's cleanup, so what it held for that image stays allocated for good
@@ -14,7 +15,8 @@ const BUG = " (a bug in HeyDeer's slimdeer engine: please report it at https://g
  * slimdeer's file for a PNG or JPEG, its outcome ("hit", "miss" when no file reaches the target,
  * "exact", "lossless", or "original" when nothing smaller does) and its SSIMULACRA2 score. The
  * automatic target settles for no less than FLOOR: an image it would make visibly different is
- * compressed again at FLOOR, and is a miss if nothing reaches it.
+ * compressed again at FLOOR, and is a miss if nothing reaches it. Throws an engine failure, with
+ * `known` set when it is a known bug of the engine (known.js).
  */
 export function compress(bytes, target) {
   const result = run(bytes, target);
@@ -25,7 +27,7 @@ export function compress(bytes, target) {
     // "visibly different" too
     return belowFloor(retry) ? { ...retry, outcome: "miss" } : retry;
   } catch {
-    // the engine can fail at a target it handles automatically (a fade to transparent, from 62 up)
+    // the engine can fail at a target it handles automatically (a fade to transparent: known.js)
     return { ...result, outcome: "miss" };
   }
 }
@@ -52,7 +54,7 @@ export function convert(bytes, format, target) {
   } catch (error) {
     if (error instanceof WebAssembly.RuntimeError) {
       panicked = true;
-      throw new Error(`slimdeer couldn't write this image as ${webp ? "WebP" : "AVIF"}: ${error.message}${BUG}`);
+      throw failure(`slimdeer couldn't write this image as ${webp ? "WebP" : "AVIF"}: ${error.message}${BUG}`, bytes, target);
     }
     // the engine turns an image down with a plain Error in its own words; anything else is a mistake in the call
     if (error.constructor !== Error) throw error;
@@ -79,6 +81,15 @@ function start() {
   started = true;
 }
 
+/**
+ * An engine failure as an Error with `message`, and `known` naming the known bug it is, if it is one
+ * (known.js): the batch keeps that in the failure's cache entry, and the lines say it plainly.
+ */
+function failure(message, bytes, target) {
+  const known = knownBug(message, bytes, target);
+  return Object.assign(new Error(message), known && { known });
+}
+
 function run(bytes, target) {
   start();
   const jpeg = kind(bytes) === "jpeg";
@@ -89,7 +100,7 @@ function run(bytes, target) {
     // a panic inside the engine surfaces as a bare "unreachable"
     const bug = error instanceof WebAssembly.RuntimeError;
     if (bug) panicked = true;
-    throw new Error(`slimdeer couldn't compress this image: ${error.message}${bug ? BUG : ""}`);
+    throw failure(`slimdeer couldn't compress this image: ${error.message}${bug ? BUG : ""}`, bytes, target);
   }
   const output = jpeg ? out.jpeg : out.png;
   const { outcome, score } = JSON.parse(out.report);
