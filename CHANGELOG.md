@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.6 (2026-11-30)
+
+- Shrinking an image or writing a WebP/AVIF copy now reuses the verified preview file left by an earlier `--review` when the source bytes, target/quality, and cached measurement still match, avoiding a second compression pass (especially helpful for AVIF).
+- Added CLI workflow options: `--config FILE` (reads `target`, thresholds, `exclude`, and `cacheDir` from an oxlint JSON/JSONC config and its relative `extends` chain for `--check` and `--review`), `--init` (prints tailored Vite+, ESLint, or oxlint setup steps without modifying files), `--staged` / `--since REF` / `--stdin` (check or review only changed or piped images), and `--jobs N` / `SLIMDEER_JOBS` (caps worker threads).
+- The `--review` page adds a **Hold for before** flicker button (or hold `Space` on a focused card) and a collapsible follow-up helper listing `exclude` JSON and `--exclude` flags for any unticked images.
+- The lint rule now notes framework re-encoding for `astro:assets` (`<Image>`, `<Picture>`, `getImage`) and `@nuxt/image` (`<NuxtImg>`, `<NuxtPicture>`) alongside `next/image`.
+- Split the reference docs into focused guides (`docs/cli.md`, `docs/webp-avif.md`, `docs/ci.md`, `docs/migration.md`, and `docs/roadmap.md`), refreshed `bench/README.md` numbers for `0.6.5`, and added `npm run test:fast` for fast local test runs.
+
+[Release notes](docs/releases/0.6.6.md)
+
 ## 0.6.5 (2026-11-30)
 
 - Before the command shrinks an image in place, it asks git whether it can give back that image's bytes. If git can't (untracked, ignored, changed since the last commit, marked assume-unchanged or skip-worktree, and the like), it copies the original into `node_modules/.cache/slimdeer/originals` first and prints the `cp` (on Windows, `Copy-Item`) that puts it back. If the copy can't be written, the image is left as it is. `--check` and `--review` leave out files in slimdeer's cache folder, so they never list a kept copy or offer to shrink one. The default cache folder gets a `.gitignore` of its own.
