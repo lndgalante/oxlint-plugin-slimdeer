@@ -3,10 +3,11 @@
 // images.
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { compileFunction } from "node:vm";
 import { OLD_PACKAGE } from "./compat.js";
 import { projectRoot } from "./scan.js";
 import { readFlagged } from "./summary.js";
-import { underVitePlus } from "./text.js";
+import { runner, underVitePlus } from "./text.js";
 
 const README = "https://github.com/lndgalante/oxlint-plugin-slimdeer";
 // a project that depends on either has the rule: the package's name, and its name before 0.6.0
@@ -25,7 +26,7 @@ export const AGENTS = ["AI_AGENT", "CLAUDECODE", "CLAUDE_CODE", "CURSOR_AGENT", 
 export function quickStart(cwd, env = process.env) {
   let names;
   try {
-    names = dependencies(cwd ?? process.cwd());
+    names = readPackage(cwd ?? process.cwd())?.names;
   } catch {
     // run in a folder deleted from under the shell: no package.json to go by
   }
@@ -41,15 +42,15 @@ export function quickStart(cwd, env = process.env) {
  */
 export function ruleLine({ cwd = process.cwd(), tty = Boolean(process.stdout.isTTY || process.stderr.isTTY), env = process.env, linted } = {}) {
   if (!tty || on(env.CI) || agent(env)) return null;
-  const names = dependencies(cwd);
+  const names = readPackage(cwd)?.names;
   if (!names || PACKAGES.some((name) => names.has(name))) return null;
   for (let root = projectRoot(resolve(cwd), null); root !== null && dirname(root) !== root;) {
     root = projectRoot(dirname(root), null);
-    const above = root === null ? null : dependencies(root);
+    const above = root === null ? null : readPackage(root)?.names;
     if (above && PACKAGES.some((name) => above.has(name))) return null;
   }
   if (linted ?? (readFlagged(cwd) !== null)) return null;
-  return `slimdeer: to get a warning on the line of code that names the next heavy image, add the lint rule: ${link(names, env)}`;
+  return `slimdeer: for editor warnings on the next heavy image, run ${runner(env)} --init. ${link(names, env)}`;
 }
 
 /** Prints ruleLine() on stderr, where there is one. */
@@ -65,7 +66,8 @@ export function offerRule(options) {
 export function initGuide(cwd = process.cwd(), env = process.env) {
   const dir = resolve(cwd);
   const root = projectRoot(dir, dir);
-  const names = dependencies(dir) ?? new Set();
+  const pkg = readPackage(dir);
+  const names = pkg?.names ?? new Set();
   const tool = detectTool(names, env);
   const installed = PACKAGES.some((name) => names.has(name));
   const lines = [];
@@ -89,16 +91,16 @@ export function initGuide(cwd = process.cwd(), env = process.env) {
   }
 
   if (tool === "eslint") {
-    const config = ["eslint.config.js", "eslint.config.mjs", "eslint.config.ts", "eslint.config.cjs"].find((file) => existsSync(join(root, file))) ?? "eslint.config.js";
-    const hasConfig = existsSync(join(root, config));
+    const config = ["js", "mjs", "cjs", "ts", "mts", "cts"].map((ext) => `eslint.config.${ext}`).find((file) => existsSync(join(root, file)));
+    const commonjs = usesCommonJS(root, config, pkg?.type);
     lines.push("oxlint-plugin-slimdeer setup (ESLint)");
     if (!installed) lines.push("", "1. Install:", "   npm install --save-dev oxlint-plugin-slimdeer");
     lines.push(
       "",
-      `${installed ? "1" : "2"}. ${hasConfig ? `Add to ${config}` : `Create ${config}`}:`,
-      '   import slimdeer from "oxlint-plugin-slimdeer";',
+      `${installed ? "1" : "2"}. ${config ? `Merge into ${config}` : "Create eslint.config.mjs"}:`,
+      commonjs ? '   const slimdeer = require("oxlint-plugin-slimdeer").default;' : '   import slimdeer from "oxlint-plugin-slimdeer";',
       "",
-      "   export default [",
+      commonjs ? "   module.exports = [" : "   export default [",
       "     // ...your config, which parses your JSX or TypeScript",
       "     slimdeer.configs.recommended,",
       "   ];",
@@ -133,6 +135,18 @@ export function initGuide(cwd = process.cwd(), env = process.env) {
   return lines.join("\n");
 }
 
+function usesCommonJS(root, config, type) {
+  if (config !== "eslint.config.js") return config?.endsWith(".cjs") || config?.endsWith(".cts");
+  if (type) return type === "commonjs";
+  // Node tries the CommonJS wrapper first in a typeless package. Only parse the config here.
+  try {
+    compileFunction(readFileSync(join(root, config), "utf8"), ["exports", "require", "module", "__filename", "__dirname"]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function detectTool(names, env) {
   return underVitePlus(env) || names.has("vite-plus") ? "vite" : names.has("eslint") && !names.has("oxlint") ? "eslint" : "oxlint";
 }
@@ -156,10 +170,10 @@ function link(names, env) {
 }
 
 /**
- * The names the nearest package.json from `cwd` up depends on, in any of its dependency fields, and
- * its own name (this package's repository has the rule); null where there is none or it can't be read.
+ * Reads the nearest package's module type, name and dependencies. This package's own name counts
+ * as a dependency because its repository already has the rule.
  */
-function dependencies(cwd) {
+function readPackage(cwd) {
   const root = projectRoot(resolve(cwd), null);
   if (root === null) return null;
   try {
@@ -167,7 +181,8 @@ function dependencies(cwd) {
     // not an object: what it depends on isn't known
     if (!manifest || typeof manifest !== "object" || Array.isArray(manifest)) return null;
     const names = FIELDS.flatMap((field) => (manifest[field] && typeof manifest[field] === "object" ? Object.keys(manifest[field]) : []));
-    return new Set(typeof manifest.name === "string" ? [...names, manifest.name] : names);
+    if (typeof manifest.name === "string") names.push(manifest.name);
+    return { type: manifest.type, names: new Set(names) };
   } catch {
     // unreadable, or not JSON
     return null;

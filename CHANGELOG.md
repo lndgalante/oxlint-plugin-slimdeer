@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.7 (2026-12-01)
+
+- `--check --staged` measures the bytes Git will commit, even when the working copy has changed or is missing. `--review --staged` reports a mismatch before offering to shrink that file.
+- `--init` prints a matching CommonJS or ES module snippet for ESLint. The first review now points to setup for editor warnings.
+- The documented PR-comment workflow fails the check on findings or errors, updates its comment on a new result and removes the comment when the check passes.
+
+[Release notes](docs/releases/0.6.7.md)
+
 ## 0.6.6 (2026-11-30)
 
 - Shrinking an image or writing a WebP/AVIF copy now reuses the verified preview file left by an earlier `--review` when the source bytes, target/quality, and cached measurement still match, avoiding a second compression pass (especially helpful for AVIF).

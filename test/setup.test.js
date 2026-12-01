@@ -12,7 +12,7 @@ import { AGENTS, quickStart, ruleLine } from "../src/setup.js";
 import { board, oxlint, plugin, project } from "./helpers.js";
 
 const QUICK_START = "https://github.com/lndgalante/oxlint-plugin-slimdeer#quick-start-with-";
-const LINE = `slimdeer: to get a warning on the line of code that names the next heavy image, add the lint rule: ${QUICK_START}oxlint`;
+const LINE = `slimdeer: for editor warnings on the next heavy image, run npx oxlint-plugin-slimdeer --init. ${QUICK_START}oxlint`;
 // a person at a terminal
 const PERSON = { tty: true, env: {}, linted: false };
 
@@ -91,7 +91,7 @@ test("the quick start follows the project: Vite+, ESLint without oxlint, else ox
   for (const manifest of [{}, { devDependencies: { eslint: "^10.0.0" } }]) {
     const cwd = withManifest(manifest);
     assert.equal(quickStart(cwd, vp), `${QUICK_START}vite`, JSON.stringify(manifest));
-    assert.equal(ruleLine({ ...PERSON, cwd, env: vp }), `${LINE.slice(0, -"oxlint".length)}vite`, JSON.stringify(manifest));
+    assert.equal(ruleLine({ ...PERSON, cwd, env: vp }), `${LINE.slice(0, -"oxlint".length).replace("npx", "vp exec")}vite`, JSON.stringify(manifest));
   }
 });
 

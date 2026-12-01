@@ -4,7 +4,7 @@ Use `oxlint-plugin-slimdeer` in CI either through your linter (inline annotation
 
 ## 1. Fast PR-only check (no committed cache needed)
 
-On large repositories, `--since` checks only PNGs and JPEGs added or changed in the pull request, using `--config .oxlintrc.json` to reuse your rule's `exclude` and `target`:
+Install the CLI with `npm install --save-dev oxlint-plugin-slimdeer` and commit `package.json` and the lockfile. This workflow checks only PNGs and JPEGs added or changed in the pull request. If you use an oxlint config, append `--config .oxlintrc.json` to the check command to reuse its thresholds and exclusions.
 
 ```yaml
 # .github/workflows/images.yml
@@ -23,14 +23,16 @@ jobs:
         with:
           node-version: 24
       - run: npm ci
-      - run: npx oxlint-plugin-slimdeer --check --since "origin/${{ github.base_ref }}" --config .oxlintrc.json
+      - run: npx oxlint-plugin-slimdeer --check --since "origin/$GITHUB_BASE_REF"
 ```
 
-Exit code `1` fails the job when a PR introduces a heavy image; `0` passes cleanly when no image was changed or all changed images are already compact. On memory-constrained or shared runners, add `--jobs 2` (or set `SLIMDEER_JOBS=2`).
+Exit code `0` passes the job. Exit code `1` fails it when the PR introduces a heavy image, and `2` means the check could not finish. Make the job a required status check to block merges on failure.
+
+Keep `--since` on the PR job. The two-core Linux benchmark finished a text-only PR in 31 ms. A 16-megapixel photo took 97 seconds and peaked at 1.31 GiB, so enable cache restoration when contributors push repeatedly to a PR with large photos. On a two-core runner, `--jobs 2` caps how many images run at once. It takes one worker to measure a single photo. [Two-core Linux timings](../bench/README.md#pull-requests-on-two-linux-cpus) · [CI cache setup](#5-caching-in-ci)
 
 ## 2. PR summary comment (bypasses GitHub's 10-annotation limit)
 
-GitHub Actions caps inline annotations at 10 warnings per step, and job summaries live on the Actions tab. To post or update a compact table directly on the PR whenever heavy images are added:
+This version also posts the image table and review commands on the PR. A clean run removes the previous comment. If the check fails to finish, its comment links to the failed run. Fork and Dependabot PRs get the same check in Actions with a read-only token.
 
 ```yaml
 # .github/workflows/images-comment.yml
@@ -39,6 +41,9 @@ on: pull_request
 permissions:
   contents: read
   pull-requests: write
+concurrency:
+  group: slimdeer-comment-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -50,44 +55,54 @@ jobs:
         with:
           node-version: 24
       - run: npm ci
-      - name: Measure changed images
+      - name: Check changed images
         id: slimdeer
         run: |
-          set +e
-          npx oxlint-plugin-slimdeer --check --json --since "origin/${{ github.base_ref }}" > slimdeer.json
-          echo "code=$?" >> "$GITHUB_OUTPUT"
-      - name: Comment on PR
-        if: steps.slimdeer.outputs.code == '1'
+          code=0
+          npx oxlint-plugin-slimdeer --check --since "origin/$GITHUB_BASE_REF" || code=$?
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" -eq 1 ] && [ -s "$GITHUB_STEP_SUMMARY" ]; then
+            cp "$GITHUB_STEP_SUMMARY" "$RUNNER_TEMP/slimdeer.md"
+          fi
+          exit "$code"
+      - name: Update the PR comment
+        if: >-
+          !cancelled() && steps.slimdeer.outputs.code != '' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.event.pull_request.user.login != 'dependabot[bot]'
         uses: actions/github-script@v7
+        env:
+          CHECK_CODE: ${{ steps.slimdeer.outputs.code }}
         with:
           script: |
             const fs = require("node:fs");
-            const data = JSON.parse(fs.readFileSync("slimdeer.json", "utf8"));
+            const path = require("node:path");
             const marker = "<!-- slimdeer-pr-check -->";
-            const rows = data.images.slice(0, 20).map((img) =>
-              `| \`${img.file}\` | ${(img.original / 1000).toFixed(1)} kB | ${(img.compressed / 1000).toFixed(1)} kB | -${img.percent}% | ${img.quality ?? "lossless"} |`
-            ).join("\n");
-            const body = [
-              marker,
-              `### Heavy images in this PR (${data.totals.images} could save ${(data.totals.saved / 1000).toFixed(1)} kB, -${data.totals.percent}%)`,
-              "",
-              "| Image | Now | After | Saves | Quality |",
-              "|---|---:|---:|---:|---:|",
-              rows,
-              "",
-              "Preview locally before shrinking:",
-              "```bash",
-              `npx oxlint-plugin-slimdeer --review --since origin/${context.payload.pull_request.base.ref} --open`,
-              "```",
-            ].join("\n");
-            const { data: comments } = await github.rest.issues.listComments({
-              ...context.repo, issue_number: context.issue.number,
-            });
-            const existing = comments.find((c) => c.body?.includes(marker));
+            const issue = { ...context.repo, issue_number: context.issue.number };
+            const api = github.rest.issues;
+            const comments = await github.paginate(api.listComments, issue);
+            const existing = comments.find(c => c.user?.login === "github-actions[bot]" && c.body?.startsWith(marker));
+            if (process.env.CHECK_CODE === "0") {
+              if (existing) await api.deleteComment({ ...context.repo, comment_id: existing.id });
+              return;
+            }
+            const run = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${context.runId}`;
+            const details = `[Full image check](${run})`;
+            let report = "The image check could not finish.";
+            if (process.env.CHECK_CODE === "1") {
+              report = "Heavy images were found.";
+              const file = path.join(process.env.RUNNER_TEMP, "slimdeer.md");
+              if (fs.existsSync(file)) {
+                const summary = fs.readFileSync(file, "utf8").trim();
+                // Longer reports fit in the Actions summary.
+                if (summary && summary.length < 60000) report = summary;
+              }
+            }
+            const body = [marker, report, details].join("\n\n");
             if (existing) {
-              await github.rest.issues.updateComment({ ...context.repo, comment_id: existing.id, body });
+              await api.updateComment({ ...context.repo, comment_id: existing.id, body });
             } else {
-              await github.rest.issues.createComment({ ...context.repo, issue_number: context.issue.number, body });
+              await api.createComment({ ...issue, body });
             }
 ```
 
@@ -103,7 +118,7 @@ Set the rule to `"error"` to block new heavy images while listing existing ones 
 
 ## 4. Pre-commit / `lint-staged`
 
-Check only staged PNGs and JPEGs before committing:
+Before committing, check the PNG and JPEG bytes staged in the Git index. Later edits to a working copy do not affect this check. For a visual comparison, `--review --staged` needs working copies that match their staged images.
 
 ```bash
 npx oxlint-plugin-slimdeer --check --staged --config .oxlintrc.json

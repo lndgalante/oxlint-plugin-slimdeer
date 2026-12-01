@@ -19,6 +19,7 @@ npm ci
 | `npm run check:package` | packs the package and runs it in a fresh app with oxlint and ESLint | a few seconds |
 | `node scripts/check-engine.js` | checks the engine files against `engine/provenance.json` | instant |
 | `npm run bench` | the benchmark in `bench/README.md` | about a minute, after a 20 MB image download on the first run; peaks at about 3 GB of memory |
+| `python3 bench/pr.py` | elapsed time and peak memory for three changed-image PR scenarios on two Linux CPUs | about 5 minutes for nine cold checks, after fetching the fixtures |
 
 Those times are from a 16-core M3 Max. The tests compress real images with up to eight workers. CI takes 3 to 15 minutes per job.
 

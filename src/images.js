@@ -184,6 +184,6 @@ function paeth(left, up, corner) {
   return a <= b && a <= c ? left : b <= c ? up : corner;
 }
 
-function pointer(bytes) {
+export function pointer(bytes) {
   return bytes.length < 1024 && bytes.subarray(0, POINTER.length).equals(POINTER);
 }

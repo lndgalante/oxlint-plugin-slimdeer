@@ -40,3 +40,17 @@ node bench/trials.js --json /tmp/pngdeer-trials.json
 ```
 
 The first command fetches the pinned images into ignored `bench/.images/trials/` and verifies their Git blob hashes. The second runs offline against fresh temporary copies and removes those copies and their caches afterward. It verifies image hashes again after both cold and cached checks, and fails if their exit codes disagree. No `--flagged` or in-place compression command is used.
+
+## Sites to invite to the maintainer pilot
+
+On December 1, 2026 (UTC), we checked one deployed asset from each of five prospective sites. Each download matched its pinned source by SHA-256, including the object named by VS Code's Git LFS pointer. These are leads for the [30-day pilot](../docs/showcase.md#try-the-check-for-30-days). Enrollment starts when a maintainer opts in.
+
+| Site and asset | Downloaded bytes | Estimated bytes after compression | Quality score | Evidence |
+|---|---:|---:|---:|---|
+| Vue docs, accessibility screenshot | 40,186 | 9,198 | 90 | [Source](https://github.com/vuejs/docs/blob/40aa88af0094f7bab4aaf786e55c748a6a251d88/src/guide/best-practices/images/AccessibleLabelChromeDevTools.png) · [Deployed](https://vuejs.org/assets/AccessibleLabelChromeDevTools.Cd99Z50e.png) |
+| Docusaurus tutorial, social card | 55,746 | 29,962 | 73 | [Source](https://github.com/facebook/docusaurus/blob/653167747c8776546c0dd2c25620df1b7f6d7a59/examples/classic/static/img/docusaurus-social-card.jpg) · [Deployed](https://tutorial.docusaurus.io/img/docusaurus-social-card.jpg) |
+| Jekyll homepage, mascot | 22,360 | 11,701 | 91 | [Source](https://github.com/jekyll/jekyll/blob/97c3bdc822df9d5bea4c269b29a28de5a5e29d70/docs/img/octojekyll.png) · [Deployed](https://jekyllrb.com/img/octojekyll.png) |
+| Django admin tutorial, screenshot | 6,578 | 2,080 | 90 | [Source](https://github.com/django/django/blob/aa9584a3492d20ff6f13a1288e44c0c083432552/docs/intro/_images/admin01.png) · [Deployed](https://docs.djangoproject.com/en/6.0/_images/admin01.png) |
+| VS Code debugging guide, screenshot | 58,914 | No finding | — | [Source](https://github.com/microsoft/vscode-docs/blob/9c0321a48b86e7529f3d00d07fc95131f14ee077/docs/debugtest/images/debugging/debug-session.png) · [Deployed](https://code.visualstudio.com/assets/docs/debugtest/debugging/debug-session.png) |
+
+To reproduce a row, download the deployed file and run `npx oxlint-plugin-slimdeer@0.6.6 --check --json <file>` with the default thresholds. The estimated sizes describe the local check. Visual approval and any change in deployed bytes depend on what the maintainer chooses to ship.

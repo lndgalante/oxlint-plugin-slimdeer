@@ -6,7 +6,7 @@ import { dirname, join, resolve, sep } from "node:path";
 import { fillAll, fillConversions } from "./batch.js";
 import { cacheDir, convertKey, floored, key, read, readFirst, reportable, valid, write } from "./cache.js";
 import { oldCacheLines } from "./compat.js";
-import { baseOf, equalTarget, FORMATS, leftOut, there } from "./convert.js";
+import { baseOf, equalTarget, FORMATS, leftOut, sibling, there } from "./convert.js";
 import { copyOf } from "./copies.js";
 import { kind, unsupported } from "./images.js";
 import { knownFailure } from "./known.js";
@@ -46,6 +46,8 @@ const NOT_MEASURED = "not measured: ";
  * copy that reaches its target.
  * For a flagged review, `expected` maps each file to the lint's { key, target } when its list has a key.
  * The review may ask for another target, but must still read the bytes the lint flagged.
+ * A staged run reads each image from `index`. Workers use the snapshot path when the working
+ * copy differs. Reports, exclusions and cache folders always use the image's project path.
  *
  * With `format` ("webp", "avif"), each image is then measured as that format at its equal target
  * (convert.js), the results kept in its project's local cache folder alone. Resolves { format, rows, notWorthIt,
@@ -69,7 +71,7 @@ const NOT_MEASURED = "not measured: ";
  *   with the best score found.
  * slimdeer's own output without the mark (cache.js "output") is in none of them, as without `format`.
  */
-export async function measureAll(inputs, { cwd = process.cwd(), target, minSavedBytes = 4096, minSavedPercent = 10, exclude = [], cacheDir: customCacheDir, onError, again = "--check", format, previewDir, expected, jobs } = {}) {
+export async function measureAll(inputs, { cwd = process.cwd(), target, minSavedBytes = 4096, minSavedPercent = 10, exclude = [], cacheDir: customCacheDir, onError, again = "--check", format, previewDir, expected, jobs, index, review = false } = {}) {
   cwd = resolve(cwd);
   const errors = [];
   const failed = new Set();
@@ -81,7 +83,7 @@ export async function measureAll(inputs, { cwd = process.cwd(), target, minSaved
     // before the measuring count starts, or after it's cleared: never on its line
     onError?.(item);
   };
-  const { files, builds } = collect(inputs, cwd, exclude, error, expected !== undefined);
+  const { files, builds } = collect(inputs, cwd, exclude, error, expected !== undefined, index);
   const counts = { checked: files.size, measured: 0, cached: 0, skipped: 0, packages: new Set([...files.values()].map(({ root }) => root)).size };
   const cached = new Set(); // the images counted as cached
   const groups = new Map(); // project root -> its cache folders and its images
@@ -91,14 +93,14 @@ export async function measureAll(inputs, { cwd = process.cwd(), target, minSaved
   for (const { file, root } of files.values()) {
     // shrink() refuses these in place, so a line that offered it would lead nowhere, and a check that
     // listed one would stay at 1 until someone deleted the only copy of an original
-    const reason = inCache(file);
+    const reason = inCache(file, !index);
     if (reason) {
       counts.skipped++;
       stored.push({ file, path: pathFrom(cwd, file), reason });
       continue;
     }
     try {
-      const bytes = readFileSync(file);
+      const { input, bytes } = index ? index.read(file, review) : { input: file, bytes: readFileSync(file) };
       const lint = expected?.get(file);
       const shrunk = marked(bytes);
       if (lint && !shrunk && key(bytes, lint.target) !== lint.key) {
@@ -126,10 +128,10 @@ export async function measureAll(inputs, { cwd = process.cwd(), target, minSaved
       // of the engine is that image's result
       if (entry && (!entry.skipped || knownFailure(entry, bytes, target))) {
         counts.cached++;
-        cached.add(file);
+        cached.add(input);
       }
       const group = groups.get(root) ?? { dir, local, images: [] };
-      group.images.push({ file, k, original: bytes.length, entry });
+      group.images.push({ file, input, k, original: bytes.length, entry });
       groups.set(root, group);
     } catch (cause) {
       error(file, cause);
@@ -146,9 +148,9 @@ export async function measureAll(inputs, { cwd = process.cwd(), target, minSaved
   const named = new Set([...groups.values()].filter(({ failure }) => failure).map(({ dir }) => dir));
   for (const [root, { dir, local, images, failure }] of groups) {
     for (const image of images) {
-      const { file, k, original } = image;
+      const { file, input, k, original } = image;
       try {
-        const bytes = readFileSync(file);
+        const bytes = readFileSync(input);
         // A file changed during measurement must not receive a stale clean result.
         if (key(bytes, target) !== k) {
           error(file, `changed while checking; run ${again} again`);
@@ -202,7 +204,7 @@ export async function measureAll(inputs, { cwd = process.cwd(), target, minSaved
             // none for a miss at the automatic target: nothing reached the floor, so there is no quality to match
             const equal = equalTarget(target, entry);
             const sameFormat = { compressed: entry.compressed, outcome: entry.outcome, score: entry.score };
-            if (equal !== null) copies.push({ file, path, root, local, type: kind(bytes), original, equal, k: convertKey(bytes, equal, format), sameFormat });
+            if (equal !== null) copies.push({ file, input, path, root, local, type: kind(bytes), original, equal, k: convertKey(bytes, equal, format), sameFormat });
           }
           continue;
         }
@@ -215,7 +217,7 @@ export async function measureAll(inputs, { cwd = process.cwd(), target, minSaved
           missed.push({ file, path, original, score: entry.score });
         }
         if (!reportable(entry, { minSavedBytes, minSavedPercent })) continue;
-        rows.push({ file, path, root, target, original: entry.original, compressed: entry.compressed, outcome: entry.outcome, score: entry.score, ...(expected && { key: k }) });
+        rows.push({ file, path, root, target, original: entry.original, compressed: entry.compressed, outcome: entry.outcome, score: entry.score, ...((expected || index) && { key: k }) });
       } catch (cause) {
         error(file, cause);
       }
@@ -224,7 +226,7 @@ export async function measureAll(inputs, { cwd = process.cwd(), target, minSaved
   // smallest saving first, so the biggest end up next to the totals, where a long output ends
   rows.sort((a, b) => a.original - a.compressed - (b.original - b.compressed));
   if (!format) return { rows, declined, missed, known, stored, errors, counts, builds };
-  const found = await measureCopies(copies, { format, target, minSavedBytes, minSavedPercent, previewDir, again, jobs }, error);
+  const found = await measureCopies(copies, { format, target, minSavedBytes, minSavedPercent, previewDir, again, jobs, index: review ? undefined : index }, error);
   // an image counts as measured when this run measured its own result or its copy; a copy another
   // run measured while this one waited for the lock is read from the cache, so it counts as cached,
   // as an image's own result does then
@@ -246,7 +248,7 @@ async function measure(groups, { target, format, minSavedBytes, minSavedPercent,
   const requests = new Map(); // request -> its group: fillAll() names a request it left out
   for (const group of groups.values()) {
     const pending = group.images.filter((image) => !image.entry);
-    if (pending.length) requests.set({ dir: group.dir, failures: group.local, target, files: pending.map(({ file }) => file), minSavedBytes, minSavedPercent, ...(previewDir !== undefined && { previewDir }), ...(jobs !== undefined && { workers: jobs }) }, group);
+    if (pending.length) requests.set({ dir: group.dir, failures: group.local, target, files: pending.map(({ input }) => input), minSavedBytes, minSavedPercent, ...(previewDir !== undefined && { previewDir }), ...(jobs !== undefined && { workers: jobs }) }, group);
   }
   if (requests.size === 0) return;
   // the batch says it once it holds the locks, counting copies of one image once and leaving out what
@@ -285,7 +287,7 @@ async function measure(groups, { target, format, minSavedBytes, minSavedPercent,
  * leftOut, and `measured`, the images whose copy this run measured. A committed cache folder never
  * gets these: the lint doesn't read them.
  */
-async function measureCopies(copies, { format, target, minSavedBytes, minSavedPercent, previewDir, again, jobs }, error) {
+async function measureCopies(copies, { format, target, minSavedBytes, minSavedPercent, previewDir, again, jobs, index }, error) {
   const { name, extension } = FORMATS[format];
   const preview = ({ k }) => (previewDir === undefined ? undefined : join(previewDir, `${k}${extension}`));
   const requests = new Map(); // local cache folder -> its request, which notes why it failed, if it does
@@ -293,7 +295,7 @@ async function measureCopies(copies, { format, target, minSavedBytes, minSavedPe
     copy.entry = read(copy.local, copy.k);
     if (copy.entry) continue;
     const request = requests.get(copy.local) ?? { failures: copy.local, format, jobs: [], ...(jobs !== undefined && { workers: jobs }) };
-    request.jobs.push({ file: copy.file, target: copy.equal, out: preview(copy) });
+    request.jobs.push({ file: copy.input, target: copy.equal, out: preview(copy) });
     requests.set(copy.local, request);
   }
   const measured = new Set();
@@ -311,15 +313,15 @@ async function measureCopies(copies, { format, target, minSavedBytes, minSavedPe
   const missed = [];
   const known = [];
   for (const copy of copies) {
-    const { file, path, root, local, type, original, equal, k, sameFormat } = copy;
+    const { file, input, path, root, local, type, original, equal, k, sameFormat } = copy;
     try {
       const entry = copy.entry ?? read(local, k);
       if (!entry) {
         const { failure } = requests.get(local);
-        error(file, convertKey(readFileSync(file), equal, format) !== k ? `changed while checking; run ${again} again` : failure ? `${NOT_MEASURED}${failure.message ?? failure}` : `could not measure this image; run ${again} again`);
+        error(file, convertKey(readFileSync(input), equal, format) !== k ? `changed while checking; run ${again} again` : failure ? `${NOT_MEASURED}${failure.message ?? failure}` : `could not measure this image; run ${again} again`);
         continue;
       }
-      const bug = knownFailure(entry, entry.failed && readFileSync(file), equal);
+      const bug = knownFailure(entry, entry.failed && readFileSync(input), equal);
       if (bug) known.push({ file, path, bug, target: equal, format });
       else if (entry.failed) error(file, entry.skipped);
       else if (entry.skipped) refused.push({ file, path, kind: "refused", reason: entry.skipped });
@@ -329,8 +331,9 @@ async function measureCopies(copies, { format, target, minSavedBytes, minSavedPe
         const { compressed, score } = entry;
         if (reportable({ original: base, compressed, outcome: "hit" }, { minSavedBytes, minSavedPercent })) {
           // named after the image as its folder lists it, as --format names it (copies.js)
-          const output = copyOf(file, format);
-          rows.push({ file, path, root, type, target, equal, original, compressed, score, sameFormat, base, output, outputExists: there(output), preview: preview(copy) ?? null });
+          const output = index ? sibling(file, format) : copyOf(file, format);
+          const outputExists = index ? index.has(output) : there(output);
+          rows.push({ file, path, root, type, target, equal, original, compressed, score, sameFormat, base, output, outputExists, preview: preview(copy) ?? null });
         } else notWorthIt.push({ file, path, root, type, original, compressed, score, sameFormat, base });
       }
     } catch (cause) {
@@ -374,7 +377,7 @@ async function batch(requests, fill, onStart, progress) {
  * package.json is a project of its own, with its own cache, as in the lint), and the images in
  * Gatsby build folders the walks left out.
  */
-function collect(inputs, cwd, exclude, error, filesOnly) {
+function collect(inputs, cwd, exclude, error, filesOnly, index) {
   const files = new Map();
   const built = new Map(); // physical path -> the Gatsby build folder it's in
   const add = (file, walked) => {
@@ -396,6 +399,12 @@ function collect(inputs, cwd, exclude, error, filesOnly) {
   };
   for (const input of inputs) {
     const path = resolve(cwd, input);
+    if (index) {
+      // A staged regular file can be missing, renamed, or a directory in the working tree.
+      const root = projectRoot(dirname(path), cwd);
+      if (![root, cwd].some((anchor) => excluded(anchor, path, exclude))) files.set(path, { file: path, root });
+      continue;
+    }
     try {
       const stat = statSync(path);
       const root = projectRoot(stat.isDirectory() ? path : dirname(path), cwd);

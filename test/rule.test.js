@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { cacheDir, key, read, write } from "../src/cache.js";
 import { commands, editor, eslintCommand, floorLine, reviewSteps } from "../src/rule.js";
+import { AGENTS } from "../src/setup.js";
 import { columns } from "../src/summary.js";
 import { reviewCommand, shrinkCommand } from "../src/text.js";
 import { board, eslint, eslintSummary, fade, flatJpeg, handled, names, oxlint, oxlintSummary, plugin, slimdeer, project, tight } from "./helpers.js";
@@ -277,7 +278,7 @@ test("below quality 80, a warning too wide for oxlint's default output puts each
   // in GitHub Actions, oxlint prints its github format unasked, and wherever CI is set (GitHub sets it
   // on every runner) it colors its default output even into a pipe
   const env = { ...process.env };
-  for (const name of ["AI_AGENT", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "GITHUB_ACTIONS", "CI", "FORCE_COLOR"]) delete env[name];
+  for (const name of [...AGENTS, "CLAUDE_CODE_ENTRYPOINT", "GITHUB_ACTIONS", "CI", "FORCE_COLOR"]) delete env[name];
   const run = (bin, extra = {}) => spawnSync(process.execPath, [bin], { cwd: dir, env: { ...env, ...extra }, encoding: "utf8", timeout: 300_000 });
   // ESLint's own output: one line too, as it never wraps one
   const stylish = run(join(plugin, "node_modules", "eslint", "bin", "eslint.js"));

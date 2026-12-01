@@ -15,9 +15,10 @@
 // skip-worktree, one its stat cache gets wrong, or one a filter or an end-of-line rule rewrites.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { closeSync, lstatSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { EXTENSIONS } from "./images.js";
+import { EXTENSIONS, pointer } from "./images.js";
 import { physical } from "./scan.js";
 import { pathFrom } from "./text.js";
 
@@ -220,7 +221,7 @@ function ask(folder, images) {
  * PNG and JPEG files changed in git, relative to `cwd`: with `staged`, those staged in the index
  * (`git diff --cached`); with `since` (a git ref or range), those added or modified since `since`
  * (relative to the merge-base with HEAD for a single ref, else the range as typed). Returns
- * `{ files }` (existing image files, deduplicated), or `{ error }`.
+ * `{ files }`, with an `index` reader for staged blobs, or `{ error }`. Close the reader after use.
  */
 export function changedImages(cwd, { staged = false, since } = {}) {
   cwd = resolve(cwd);
@@ -229,21 +230,23 @@ export function changedImages(cwd, { staged = false, since } = {}) {
   const top = run(cwd, ["rev-parse", "--show-toplevel"]);
   if (top.error) return { error: top.error };
   const root = physical(resolve(top.stdout.replace(/\r?\n$/, "")));
-  let diff;
   if (staged) {
-    diff = run(root, ["diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR", "--"]);
+    // Without rename detection each new name gets one record, including rename destinations.
+    const diff = run(root, ["diff", "--cached", "--ita-invisible-in-index", "--raw", "--no-abbrev", "--no-renames", "--diff-filter=AMT", "-z", "--"]);
+    if (diff.error) return diff;
+    return stagedImages(diff.stdout, root, cwd);
+  }
+  if (!since || since.startsWith("-")) return { error: `invalid git revision ${since ?? ""}`.trim() };
+  let diff;
+  if (since.includes("..")) {
+    diff = run(root, ["diff", "--name-only", "-z", "--diff-filter=ACMR", since, "--"]);
+    if (diff.error) return { error: `unknown git revision ${since}` };
   } else {
-    if (!since || since.startsWith("-")) return { error: `invalid git revision ${since ?? ""}`.trim() };
-    if (since.includes("..")) {
-      diff = run(root, ["diff", "--name-only", "-z", "--diff-filter=ACMR", since, "--"]);
-      if (diff.error) return { error: `unknown git revision ${since}` };
-    } else {
-      const verified = run(root, ["rev-parse", "--verify", "--end-of-options", `${since}^{commit}`]);
-      if (verified.error) return { error: `unknown git revision ${since}` };
-      const base = run(root, ["merge-base", "--", since, "HEAD"], [0, 1]);
-      const from = !base.error && base.stdout.trim() ? base.stdout.trim() : verified.stdout.trim();
-      diff = run(root, ["diff", "--name-only", "-z", "--diff-filter=ACMR", from, "--"]);
-    }
+    const verified = run(root, ["rev-parse", "--verify", "--end-of-options", `${since}^{commit}`]);
+    if (verified.error) return { error: `unknown git revision ${since}` };
+    const base = run(root, ["merge-base", "--", since, "HEAD"], [0, 1]);
+    const from = !base.error && base.stdout.trim() ? base.stdout.trim() : verified.stdout.trim();
+    diff = run(root, ["diff", "--name-only", "-z", "--diff-filter=ACMR", from, "--"]);
   }
   if (diff.error) return { error: diff.error };
   const seen = new Set();
@@ -265,13 +268,83 @@ export function changedImages(cwd, { staged = false, since } = {}) {
   return { files };
 }
 
+/** Pins each regular image to the blob in the active index, including a commit hook's alternate index. */
+function stagedImages(raw, root, cwd) {
+  const fields = raw.split("\0");
+  const here = physical(cwd);
+  const blobs = new Map();
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    const [, mode, , oid] = fields[i].split(" ");
+    const name = fields[i + 1];
+    if (mode.startsWith("100") && EXTENSIONS.includes(extname(name).toLowerCase())) blobs.set(pathFrom(here, resolve(root, name)), oid);
+  }
+  let folder;
+  let next = 0;
+  let emptyTree;
+  function readGit(args, stdout) {
+    const result = git(root, args, undefined, [0], true, stdout);
+    if (result.error) throw new Error(`couldn't read the Git index: ${result.error}`);
+    return result.stdout;
+  }
+  const index = {
+    read(file, review) {
+      const oid = blobs.get(pathFrom(cwd, file));
+      let disk;
+      try {
+        if (lstatSync(file).isFile()) disk = readFileSync(file);
+      } catch {
+        // The working copy may have moved after staging.
+      }
+      if (disk && matchesBlob(disk, oid)) return { input: file, bytes: disk };
+
+      // Workers read paths. Git streams the blob into a private file without changing the worktree.
+      folder ??= mkdtempSync(join(tmpdir(), "slimdeer-staged-"));
+      const input = join(folder, String(next++));
+      const fd = openSync(input, "wx");
+      try {
+        readGit(["cat-file", "blob", oid], fd);
+      } finally {
+        closeSync(fd);
+      }
+      const bytes = readFileSync(input);
+      if (disk && matchesPointer(bytes, disk)) {
+        return { input: file, bytes: disk };
+      }
+      if (review) throw new Error("working copy differs from the staged image; match the two versions before reviewing");
+      return { input, bytes };
+    },
+    has(file) {
+      const name = pathFrom(root, resolve(here, pathFrom(cwd, file)));
+      // The empty tree also works before the first commit. This diff lists a real empty file
+      // but omits a path reserved by git add -N, which ls-files reports for both.
+      emptyTree ??= readGit(["hash-object", "-t", "tree", "--stdin"]).trim();
+      return Boolean(readGit(["diff", "--cached", "--ita-invisible-in-index", "--no-renames", "--name-only", "-z", emptyTree, "--", `:(literal)${name}`]));
+    },
+    close() {
+      if (folder) rmSync(folder, { recursive: true, force: true });
+    },
+  };
+  return { files: [...blobs.keys()], index };
+}
+
+function matchesBlob(bytes, oid) {
+  const hash = createHash(oid.length === 64 ? "sha256" : "sha1");
+  return hash.update(`blob ${bytes.length}\0`).update(bytes).digest("hex") === oid;
+}
+
+function matchesPointer(blob, bytes) {
+  if (!pointer(blob)) return false;
+  const lines = blob.toString("utf8").split(/\r?\n/);
+  return lines.includes(`size ${bytes.length}`) && lines.includes(`oid sha256:${digest(bytes)}`);
+}
+
 /** git run in `cwd` with `input` on stdin: { stdout }, or { error } as the reason its files can't be restored. */
-function git(cwd, args, input, statuses = [0], keepEnv = false) {
+function git(cwd, args, input, statuses = [0], keepEnv = false, stdout = "pipe") {
   if (missing) return { error: "git couldn't be run" };
   // C: git's messages in English, which the "not a git repository" check reads
   const env = { ...process.env, LC_ALL: "C" };
   if (!keepEnv) for (const name of ELSEWHERE) delete env[name];
-  const run = spawnSync("git", ["-C", cwd, ...args], { input, env, encoding: "utf8", timeout: TIMEOUT, maxBuffer: 256e6, windowsHide: true });
+  const run = spawnSync("git", ["-C", cwd, ...args], { input, env, stdio: ["pipe", stdout, "pipe"], encoding: "utf8", timeout: TIMEOUT, maxBuffer: 256e6, windowsHide: true });
   if (run.error?.code === "ETIMEDOUT") return { error: "git took too long to answer" };
   if (run.error) {
     if (run.error.code === "ENOENT") missing = true;

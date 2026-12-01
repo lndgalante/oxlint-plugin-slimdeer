@@ -157,14 +157,14 @@ export function reviewCommand(paths, settings = {}, platform = process.platform)
   return measuring(["--review"], paths, settings, platform);
 }
 
-function measuring(flags, paths, { target, format, exclude = [], cacheDir, minSavedBytes = 4096, minSavedPercent = 10 }, platform) {
+function measuring(flags, paths, { target, format, exclude = [], cacheDir, minSavedBytes = 4096, minSavedPercent = 10, staged }, platform) {
   const options = [
     ...exclude.map((pattern) => ["--exclude", pattern]),
     ...(cacheDir === undefined ? [] : [["--cache-dir", cacheDir]]),
     ...(minSavedBytes === 4096 ? [] : [["--min-saved-bytes", String(minSavedBytes)]]),
     ...(minSavedPercent === 10 ? [] : [["--min-saved-percent", String(minSavedPercent)]]),
   ];
-  return command(flags, paths, { target, format }, platform, options);
+  return command(staged ? [...flags, "--staged"] : flags, staged ? [] : paths, { target, format }, platform, options);
 }
 
 function command(flags, files, { target, format }, platform, options = []) {

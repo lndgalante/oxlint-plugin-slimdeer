@@ -1,14 +1,14 @@
 // --config (loading target, thresholds, exclude and cacheDir from an oxlint config), --init
 // (printing tailored setup instructions without modifying files), and --jobs / SLIMDEER_JOBS.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { workerLimit } from "../src/batch.js";
 import { key } from "../src/cache.js";
 import { loadConfig } from "../src/config.js";
 import { initGuide } from "../src/setup.js";
-import { board, project, slimdeer } from "./helpers.js";
+import { board, eslint, names, plugin, project, slimdeer } from "./helpers.js";
 
 test("loadConfig parses JSONC, relative extends, renamed jsPlugins and settings.slimdeer.cacheDir", () => {
   const dir = project({
@@ -137,6 +137,40 @@ test("--init prints tailored setup instructions for oxlint, ESLint and Vite+ wit
   assert.equal(slimdeer(oxlintDir, "--init", "--check").status, 2);
   assert.equal(slimdeer(oxlintDir, "init").status, 2);
   assert.match(slimdeer(oxlintDir, "init").stderr, /did you mean --init\?/);
+});
+
+test("ESLint loads the config printed by --init and warns on a referenced image", () => {
+  for (const [config, type, existing] of [
+    ["eslint.config.cjs", "module", "module.exports = [];"],
+    ["eslint.config.js", "commonjs", "module.exports = [];"],
+    ["eslint.config.js", "module", "export default [];"],
+    ["eslint.config.js", undefined, "const config = []; export{config as default};"],
+    ["eslint.config.js", undefined, "module.exports = [];"],
+    ["eslint.config.mjs", "commonjs", null],
+  ]) {
+    const dir = project({
+      images: [],
+      files: {
+        "package.json": JSON.stringify({ type, devDependencies: { eslint: "^10.0.0" } }),
+        "public/hero.png": board(),
+        "src/app.js": 'export const hero = "/hero.png";',
+      },
+    });
+    unlinkSync(join(dir, "eslint.config.js"));
+    if (existing) writeFileSync(join(dir, config), existing);
+    mkdirSync(join(dir, "node_modules"));
+    symlinkSync(plugin, join(dir, "node_modules", "oxlint-plugin-slimdeer"), "junction");
+
+    const guide = slimdeer(dir, "--init");
+    assert.equal(guide.status, 0, guide.stderr);
+    const snippet = guide.stdout.match(/(?:Merge into|Create) (eslint\.config\.\w+):\n([\s\S]+?)\n\n\d+\. Lint/);
+    assert.ok(snippet, guide.stdout);
+    assert.equal(snippet[1], config);
+    if (existing?.startsWith("module.exports")) assert.match(snippet[2], /module\.exports/);
+    else assert.match(snippet[2], /export default/);
+    writeFileSync(join(dir, config), snippet[2]);
+    assert.deepEqual(names(eslint(dir, "src/app.js")), ["hero.png"]);
+  }
 });
 
 test("workerLimit and --jobs respect explicit worker counts and SLIMDEER_JOBS", () => {

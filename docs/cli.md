@@ -26,7 +26,7 @@ npx oxlint-plugin-slimdeer --check --jobs 2 --json > images.json
 | `--exclude PATTERN` | none | File, folder or glob (`*`, `**`, `?`) relative to each image's package or current folder. Repeatable. |
 | `--cache-dir PATH` | `node_modules/.cache/slimdeer` | Cache folder from each package, or an absolute path. Copies existing local results into it. |
 | `--config FILE` | none | Read `target`, `minSavedBytes`, `minSavedPercent`, `exclude`, and `settings.slimdeer.cacheDir` from an oxlint JSON/JSONC config (following relative `extends`). Explicit CLI flags override it (`--exclude` appends). |
-| `--staged` | off | Check only PNGs and JPEGs staged in git (`git diff --cached`). |
+| `--staged` | off | Measure the PNG and JPEG bytes in Git's index, including an image you edited or removed locally after staging it. |
 | `--since REF` | none | Check only PNGs and JPEGs added or changed since git `REF` (uses merge-base with `HEAD` for a single ref, or passes a range `A..B` / `A...B` as typed). |
 | `--stdin` | off | Read file or folder paths from stdin (NUL-separated if any NUL byte is present, else one per line). |
 | `--jobs N` | up to 8 cores | Cap parallel worker threads (also configurable via `SLIMDEER_JOBS` for CLI and linter runs). |
@@ -96,6 +96,8 @@ npx oxlint-plugin-slimdeer --review --staged --open
 
 `--review` writes previews and one offline HTML page (`node_modules/.cache/slimdeer/review/index.html`, CSP-locked, no server, no network) comparing every listed image before and after.
 
+With `--review --staged`, the original on disk must match the staged image so the preview and its shrink command refer to the same bytes. A missing or different working copy is reported as an error (exit `2`). Use `--check --staged` to measure what Git will commit while you keep working on the file. For Git LFS, both commands need a checked-out image whose SHA-256 matches the staged pointer.
+
 - **Comparison controls:** drag the divider, focus it and use arrow keys, or **hold `Space` / `B` / “Hold for before”** to flicker cleanly between Before and After. Switch between Fit, 100%, 200% (up to 800% for small icons), and checks/white/black transparency backgrounds.
 - **Selection & follow-up:** tick or untick cards, filter or untick images below quality 80, and copy the generated shrink command (split automatically past 6000 characters for Windows). Unticked images surface a collapsed helper in the footer with a `--review ... --target 90` command and a ready-to-paste JSON `"exclude"` snippet.
 - **Zero wasted work:** on a cold run, previews are saved during measuring; and when you run the shrink or `--format` command after `--review`, the command verifies and reuses those exact preview bytes instead of compressing the images a second time.
@@ -134,4 +136,4 @@ Before overwriting an image in place, the command asks git whether `HEAD` and th
 npx oxlint-plugin-slimdeer --init
 ```
 
-Detects whether the project uses Vite+, ESLint, or oxlint and prints tailored install and config instructions without modifying any project files.
+Prints instructions to enable editor warnings with the project's Vite+, ESLint, or oxlint setup. The ESLint snippet uses the module syntax for the detected config. To check only the images changed in a pull request, use the [CI workflow](ci.md#1-fast-pr-only-check-no-committed-cache-needed).

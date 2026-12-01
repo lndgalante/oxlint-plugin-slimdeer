@@ -34,10 +34,10 @@ const SETTLE = 2000;
  * written or there's nothing to review, 2 when an image couldn't be measured or previewed (the page
  * still shows the rest); an image a known bug of the engine keeps from being measured is neither.
  */
-export async function review(inputs, { cwd = process.cwd(), target, minSavedBytes, minSavedPercent, exclude, cacheDir: customCacheDir, open = false, flagged, format, jobs, source } = {}) {
+export async function review(inputs, { cwd = process.cwd(), target, minSavedBytes, minSavedPercent, exclude, cacheDir: customCacheDir, open = false, flagged, format, jobs, source, index: stagedIndex } = {}) {
   cwd = resolve(cwd);
   // what an error that may clear on its own says to run again: this review, not --check
-  const again = `--review${flagged ? " --flagged" : ""}${format ? ` --format ${format}` : ""}`;
+  const again = `--review${flagged ? " --flagged" : stagedIndex ? " --staged" : ""}${format ? ` --format ${format}` : ""}`;
   // the local cache, never a --cache-dir that may be committed
   const folder = join(cacheDir(projectRoot(cwd, cwd)), "review");
   // Measuring saves previews here. If node_modules is read-only, a same-format review can still
@@ -52,10 +52,10 @@ export async function review(inputs, { cwd = process.cwd(), target, minSavedByte
       previewDir = undefined;
     }
   }
-  const options = { cwd, target, minSavedBytes, minSavedPercent, exclude, cacheDir: customCacheDir, again, ...(previewDir && { previewDir }), ...(format && { format }), ...(jobs !== undefined && { jobs }), ...(source !== undefined && { source }) };
+  const options = { cwd, target, minSavedBytes, minSavedPercent, exclude, cacheDir: customCacheDir, again, staged: Boolean(stagedIndex), ...(previewDir && { previewDir }), ...(format && { format }), ...(jobs !== undefined && { jobs }), ...(source !== undefined && { source }) };
   // an image changed since the lint isn't the one it flagged (summary.js): neither measured nor shown
   const changed = (flagged ?? []).filter((image) => image.changed).map(({ file }) => ({ file, path: pathFrom(cwd, file), message: "changed since the last lint here; lint again to check it" }));
-  const lists = flagged ? await measureFlagged(flagged.filter((image) => !image.changed), options) : [{ inputs, settings: options, result: await measureAll(inputs, options) }];
+  const lists = flagged ? await measureFlagged(flagged.filter((image) => !image.changed), options) : [{ inputs, settings: options, result: await measureAll(inputs, { ...options, index: stagedIndex, review: true }) }];
   if (format) checkCopyNames(lists.map(({ result }) => result));
   for (const list of lists) list.result = listing(list.result);
   const all = (part) => lists.flatMap(({ result }) => result[part] ?? []);
@@ -105,14 +105,14 @@ export async function review(inputs, { cwd = process.cwd(), target, minSavedByte
   }
   const index = join(folder, "index.html");
   // the options that check the images left out again
-  const settings = { ...(flagged ? { cacheDir: customCacheDir } : { exclude, cacheDir: customCacheDir, minSavedBytes, minSavedPercent }), ...(format && { format }) };
+  const settings = flagged ? { cacheDir: customCacheDir, format } : options;
   const rows = cards.flatMap((card) => card.rows);
   const known = result.known.map((item) => ({ path: item.path, reason: knownText(item, knownAs) }));
   const html = page({
     cwd, date: stamp(new Date()), target, cards, declined: result.declined, missed: result.missed, known, errors, settings,
     ...(format
       ? { format, notWorthIt: result.notWorthIt, leftOut: result.leftOut, existing: result.existing, cautions: caution }
-      : { hint: hint(inputs, rows, { cwd, target, exclude, cacheDir: customCacheDir, minSavedBytes, minSavedPercent }, flagged) }),
+      : { hint: hint(inputs, rows, options, flagged) }),
   });
   writable(cwd, folder, () => {
     const tmp = `${index}.${process.pid}.tmp`;

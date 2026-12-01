@@ -42,12 +42,12 @@ export async function check(inputs, options = {}) {
   // each as it's found: a mistyped path shouldn't wait for minutes of measuring
   const onError = ({ path, message }) => console.error(printable(`${path}: ${shortened(message)}`));
   // an error that may clear on its own names the run to repeat, as typed
-  const again = options.format ? `--check --format ${options.format}` : "--check";
-  const result = await measureAll(inputs, { ...settingsOf(options), onError, again });
+  const again = `--check${options.index ? " --staged" : ""}${options.format ? ` --format ${options.format}` : ""}`;
+  const result = await measureAll(inputs, { ...settingsOf(options), onError, again, index: options.index });
   // on stderr as the errors are, though none is one: the exit code goes by the rest (print())
   for (const line of knownLines(result.known)) console.error(printable(line));
   if (options.format) checkCopyNames([result], onError);
-  return print(inputs, result, options);
+  return print(inputs, result, { ...options, staged: Boolean(options.index) });
 }
 
 /**
@@ -146,8 +146,8 @@ export function cautionsOf(result, settings, show) {
 }
 
 /** A check's options, with the defaults filled in and the folder it runs in as a full path. */
-function settingsOf({ cwd, target, format, minSavedBytes = 4096, minSavedPercent = 10, exclude = [], cacheDir, jobs, source } = {}) {
-  return { cwd: resolve(cwd ?? process.cwd()), target, format, minSavedBytes, minSavedPercent, exclude, cacheDir, jobs, source };
+function settingsOf({ cwd, target, format, minSavedBytes = 4096, minSavedPercent = 10, exclude = [], cacheDir, jobs, source, staged } = {}) {
+  return { cwd: resolve(cwd ?? process.cwd()), target, format, minSavedBytes, minSavedPercent, exclude, cacheDir, jobs, source, staged };
 }
 
 /**
@@ -285,7 +285,8 @@ function tell(inputs, result, settings, rerun = checkCommand, platform = process
     // the biggest saving, beyond the image's own shrink with a format, first
     const biggest = rows.slice(-COMMAND_ROWS).reverse().map(({ path }) => path);
     const which = rows.length > COMMAND_ROWS ? `the ${COMMAND_ROWS} biggest of ${rows.length}` : one ? "it" : "them";
-    says.shrink = format
+    // The working copy may differ from the index. A staged review verifies it before offering a fix.
+    if (!settings.staged) says.shrink = format
       ? part(() => `to write ${which} as ${FORMATS[format].name} next to the ${one ? "original, which stays" : "originals, which stay"}`, shrinkCommand(biggest, target, platform, format))
       : part(() => `to shrink ${which} in place (lossy, so commit first)`, shrinkCommand(biggest, target, platform));
   } else if (errors.length) says.lines.push("slimdeer: check incomplete. Images unchanged.");
@@ -352,15 +353,15 @@ function copyNotes({ format, notWorthIt, existing, leftOut }, settings, { note, 
  * "them", "1 of them", "the 10 biggest of 12"); when any of those scores below quality 80 shrunk in
  * place, the `review` to run first: its `command`, and how many are `below` (belowReview()).
  */
-export function shortfall(notWorthIt, { target, minSavedBytes = 4096, minSavedPercent = 10, cacheDir }, platform = process.platform) {
+export function shortfall(notWorthIt, { target, minSavedBytes = 4096, minSavedPercent = 10, cacheDir, staged }, platform = process.platform) {
   const images = bySize(notWorthIt);
   const worth = images.filter(({ original, sameFormat }) => reportable({ ...sameFormat, original }, { minSavedBytes, minSavedPercent }));
   const biggest = worth.slice(0, COMMAND_ROWS);
   const paths = biggest.map(({ path }) => path);
-  const command = worth.length ? shrinkCommand(paths, target, platform) : undefined;
+  const command = worth.length && !staged ? shrinkCommand(paths, target, platform) : undefined;
   // below quality 80 shrunk in place, the page that shows that shrink comes first, as in a warning
   const low = biggest.filter(({ sameFormat }) => seeFirst(sameFormat)).length;
-  const review = low ? { command: reviewCommand(paths, { target, minSavedBytes, minSavedPercent, cacheDir }, platform), below: belowReview(low, paths.length) } : undefined;
+  const review = command && low ? { command: reviewCommand(paths, { target, minSavedBytes, minSavedPercent, cacheDir }, platform), below: belowReview(low, paths.length) } : undefined;
   const which = worth.length < images.length
     ? `${worth.length > COMMAND_ROWS ? `the ${COMMAND_ROWS} biggest of ` : ""}${worth.length} of them`
     : images.length > COMMAND_ROWS ? `the ${COMMAND_ROWS} biggest of ${images.length}` : images.length === 1 ? "it" : "them";
@@ -555,6 +556,7 @@ function markdown({ rows, known = [], errors, format }, { cwd }, says, cautions 
   }
   for (const part of says.notes) blocks.push(...run(part));
   for (const caution of cautions) blocks.push(`${capital(caution.slice("slimdeer: ".length))}.`);
-  if (rows.length) blocks.push(...run(says.preview), ...run(says.shrink));
+  if (rows.length) blocks.push(...run(says.preview));
+  if (says.shrink) blocks.push(...run(says.shrink));
   return `\n${blocks.join("\n\n")}\n`;
 }

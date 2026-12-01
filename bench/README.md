@@ -48,6 +48,24 @@ Peak memory is the whole process's, read from `/usr/bin/time` on macOS and Linux
 
 Historical `large` measurement (1,000 components and the same images, plus two 16–24 MP camera originals, recorded on 0.3.0 on the same machine): first run 79.8 s at 3.9 GB (the camera originals add about 65 s on their own), later runs 256 ms against 87 ms without the plugin, and an editor's first lint 465 ms.
 
+## Pull requests on two Linux CPUs
+
+Run `python3 bench/pr.py` on Linux with Git, Node and two available logical CPUs. In GitHub Actions, run **PR image benchmark** to put the results in the job summary. The benchmark pins its process and children to two CPUs. It downloads the two fixtures before timing, or uses the existing copies in `bench/.images`, and checks their hashes against the benchmark manifests.
+
+Each row adds a commit to a temporary Git repository that already contains a photo. The three commits change text alone, add the Vue Devtools screenshot (1200 × 648 PNG, 97,880 bytes), and add a camera photo (4928 × 3264 JPEG, 4,070,661 bytes). Each check compares that commit to its parent with `--check --since HEAD^ --jobs 2 --json`. The harness verifies how many images the CLI actually measured.
+
+The reported time covers Node startup, Git selection and measurement for one check, using the median of three runs with fresh Slimdeer caches. Peak RSS is the largest Linux high-water mark across those runs and includes the CLI's WebAssembly worker threads. Git setup, fixture downloads and dependency installation fall outside the timed command. The three cases measure the cost of checking individual PRs. Comparing worker counts requires a PR with multiple images.
+
+Measured on December 1, 2026, using Slimdeer 0.6.6 (`64aefc9`) and Node 24.22.3 in Debian Bookworm on OrbStack Linux 7.2.12 (arm64, Apple M3 Max host). The offline container had a two-CPU quota, a 4 GiB memory limit, and a read-only copy of the checkout. Each photo check took between 96.76 and 96.92 seconds.
+
+| PR | Cold median | Highest peak RSS | Images measured |
+|---|---:|---:|---:|
+| Text change only | 31 ms | 54.7 MiB | 0 |
+| One screenshot | 3.42 s | 215.4 MiB | 1 |
+| One camera photo | 96.89 s | 1,341.9 MiB | 1 |
+
+Use `--since` on PRs to avoid spending the cost of that camera photo on unrelated changes. A PR that adds a camera original still needs enough time and memory for that image. The benchmark workflow records the individual samples in the job log so you can inspect variation on your own runner.
+
 ## Comparing scan scopes
 
 ```bash

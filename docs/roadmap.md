@@ -2,6 +2,8 @@
 
 `oxlint-plugin-slimdeer` is in the `0.6.x` series. The CLI JSON contract (`--check --json`, `"schema": 1`), rule options, cache layout, and safety guarantees are already designed for production use, while a few upstream milestones remain before tagging `1.0.0`.
 
+We're also testing whether teams keep the check enabled after their first cleanup. Five independent maintainers can try it on image pull requests for 30 days and report which changes they shipped. [Join the maintainer pilot](showcase.md#try-the-check-for-30-days)
+
 ## What 1.0.0 waits on
 
 1. **oxlint JS plugins reaching stability:** oxlint's `jsPlugins` API is currently alpha and not covered by semver. `1.0.0` tracks a stable `jsPlugins` contract (and tracks upstream memory improvements such as [oxc#20331](https://github.com/oxc-project/oxc/issues/20331)).

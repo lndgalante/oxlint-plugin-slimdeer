@@ -19,7 +19,7 @@ An image lint rule for [oxlint](https://oxc.rs/docs/guide/usage/linter) and ESLi
 npx oxlint-plugin-slimdeer --review --open
 ```
 
-No setup: run it from your project's folder. It changes no image: it opens a page that shows each one that could be smaller, before and after, or says that none could. Working through a coding agent? There is a prompt to paste below.
+Run it from your project's folder to compare originals and previews before changing any images. To catch the next heavy image in your editor, run `npx oxlint-plugin-slimdeer --init` for setup instructions that match your linter. To check only the images a pull request changes, use the [GitHub Actions workflow](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/ci.md#1-fast-pr-only-check-no-committed-cache-needed).
 
 ![The command's review page in a browser: public/hero.png, an arcade stick, split by a divider into before (509 kB) and after (151 kB), with "Quality 87/100: looks the same side by side" and Fit, 100% and 200% buttons. The bar at the bottom says "5 of 5 images ticked: could save 723 kB (1.0 MB → 317 kB, 70% smaller)" above the command that shrinks them and a Copy button](https://raw.githubusercontent.com/lndgalante/oxlint-plugin-slimdeer/main/docs/images/review.png)
 
@@ -307,7 +307,9 @@ Without it, CI measures every image on every run, two at a time on a 2-core runn
 
 ### Block only new heavy images
 
-Set the rule to `"error"` to fail the check. To let through the heavy images you already have, list them in the rule's `exclude` option: from the next lint on, they are no longer measured or reported, and `--flagged` leaves them alone (it shrinks what the last lint flagged). ESLint 9.24+ can also [suppress them](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/rules/compressible-image.md#turning-it-off).
+For a pull request, `npx oxlint-plugin-slimdeer --check --since origin/main` checks only added or changed images, including assets used by CSS and Markdown. Use the PR's base branch in place of `main`. [GitHub Actions setup](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/ci.md#1-fast-pr-only-check-no-committed-cache-needed)
+
+If CI runs the lint rule, set its severity to `"error"` to block a merge. List existing heavy images in the rule's `exclude` option to leave them out of future lint runs and `--flagged`. ESLint 9.24+ can also [suppress them](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/rules/compressible-image.md#turning-it-off).
 
 ## Options
 

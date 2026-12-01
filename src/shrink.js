@@ -94,8 +94,8 @@ export function shrink(input, output, target, lint, committed) {
  * cache folder is anyone's image either. The lines that offer that shrink ask too (convert.js inPlace()),
  * and --check and --review leave such files out (measure.js).
  */
-export function cached(path) {
-  const disk = physical(resolve(path));
+export function cached(path, followLinks = true) {
+  const disk = followLinks ? physical(resolve(path)) : resolve(path);
   const folder = [localCache(disk), physical(home(path))].find((dir) => dir !== undefined && inside(dir, disk));
   if (folder === undefined) return undefined;
   return inside(join(folder, "originals"), disk) ? KEPT : "in slimdeer's cache folder";

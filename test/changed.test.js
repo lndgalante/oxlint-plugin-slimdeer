@@ -1,10 +1,12 @@
 // --staged, --since REF, and --stdin for scoping --check and --review to changed or piped paths.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { board, plugin, project, slimdeer } from "./helpers.js";
+import { cacheDir, convertKey, key, write } from "../src/cache.js";
+import { board, checker, plugin, project, slimdeer } from "./helpers.js";
 
 function git(cwd, ...args) {
   const run = spawnSync("git", args, {
@@ -59,6 +61,126 @@ test("--check --staged checks only staged PNGs and JPEGs, and exits 0 when none 
   const rev = slimdeer(dir, "--review", "--staged");
   assert.equal(rev.status, 0, rev.stderr);
   assert.match(rev.stdout, /1 image could be /);
+});
+
+test("--staged measures the indexed bytes even after a rename or removal in the working tree", () => {
+  const heavy = board();
+  const small = checker();
+  const dir = project({ images: [], files: { "pkg/package.json": "{}", "pkg/old.png": heavy } });
+  initRepo(dir);
+  git(dir, "mv", "pkg/old.png", "pkg/new [1].png");
+  const file = join(dir, "pkg/new [1].png");
+  const page = join(dir, "node_modules/.cache/slimdeer/review/index.html");
+  assert.equal(slimdeer(dir, "--review", "--staged").status, 0);
+  assert.ok(existsSync(page));
+  writeFileSync(file, small);
+
+  for (const missing of [false, true]) {
+    if (missing) unlinkSync(file);
+    const run = slimdeer(dir, "--check", "--staged", "--json");
+    assert.equal(run.status, 1, run.stderr);
+    const report = JSON.parse(run.stdout);
+    assert.equal(report.counts.cached, 1);
+    assert.deepEqual(report.images.map(({ file, package: pkg, original }) => [file, pkg, original]), [["pkg/new [1].png", "pkg", heavy.length]]);
+    const review = slimdeer(dir, "--review", "--staged");
+    assert.equal(review.status, 2, review.stderr);
+    assert.match(review.stderr, /new \[1\]\.png: working copy differs from the staged image/);
+    assert.ok(!existsSync(page));
+    const excluded = slimdeer(dir, "--review", "--staged", "--exclude", "*.png");
+    assert.equal(excluded.status, 0, excluded.stderr);
+  }
+  const nested = slimdeer(join(dir, "pkg"), "--check", "--staged", "--json");
+  assert.equal(nested.status, 1, nested.stderr);
+  assert.equal(JSON.parse(nested.stdout).images[0].file, "new [1].png");
+  const lines = slimdeer(dir, "--check", "--staged");
+  assert.match(lines.stdout, /--review --staged/);
+  assert.doesNotMatch(lines.stdout, /to shrink .* in place/);
+  const format = slimdeer(dir, "--check", "--staged", "--format", "webp", "--json");
+  assert.notEqual(format.status, 2, format.stderr);
+  assert.deepEqual(JSON.parse(format.stdout).counts, { checked: 1, measured: 1, cached: 0, skipped: 0, packages: 1, errors: 0 });
+  const cachedFormat = slimdeer(dir, "--check", "--staged", "--format", "webp", "--json");
+  assert.equal(JSON.parse(cachedFormat.stdout).counts.cached, 1);
+
+  writeFileSync(file, small);
+  git(dir, "add", "--", "pkg/new [1].png");
+  writeFileSync(file, heavy);
+  const clean = slimdeer(dir, "--check", "--staged", "--json");
+  assert.equal(clean.status, 0, clean.stderr);
+  assert.equal(JSON.parse(clean.stdout).counts.skipped, 1);
+  assert.deepEqual(readFileSync(file), heavy);
+});
+
+test("mixed staged reviews preserve the index for repeat measurements and the selected paths for fixes", () => {
+  const dir = project({ images: [] });
+  initRepo(dir);
+  const declined = board(3);
+  writeFileSync(join(dir, "declined.png"), declined);
+  writeFileSync(join(dir, "ready.png"), board(1));
+  writeFileSync(join(dir, "edited.png"), board(2));
+  git(dir, "add", "declined.png", "ready.png", "edited.png");
+  write(cacheDir(dir), key(declined), { original: declined.length, compressed: 150, outcome: "miss", score: 62 });
+  writeFileSync(join(dir, "edited.png"), checker());
+
+  const review = slimdeer(dir, "--review", "--staged");
+  assert.equal(review.status, 2, review.stderr);
+  assert.match(review.stderr, /edited\.png: working copy differs/);
+  assert.match(review.stdout, /--check --staged --target 60/);
+  const html = readFileSync(join(cacheDir(dir), "review/index.html"), "utf8");
+  assert.match(html, /--review --staged --format webp<\/code>/);
+  assert.match(html, /--check --staged --target 60<\/pre>/);
+  assert.match(html, /aria-label="Command">npx oxlint-plugin-slimdeer ready\.png<\/pre>/);
+});
+
+test("--check --staged --format checks whether the index contains the sibling copy", () => {
+  const dir = project({ images: [] });
+  initRepo(dir);
+  const bytes = board();
+  write(cacheDir(dir), key(bytes), { original: bytes.length, compressed: 8000, outcome: "hit", score: 90 });
+  write(cacheDir(dir), convertKey(bytes, 90, "webp"), { format: "webp", target: 90, original: bytes.length, compressed: 2000, outcome: "hit", score: 90 });
+  writeFileSync(join(dir, "ball.png"), bytes);
+  git(dir, "add", "ball.png");
+  writeFileSync(join(dir, "later.png"), "intent to add");
+  git(dir, "add", "-N", "later.png");
+  writeFileSync(join(dir, "ball.webp"), "occupied");
+  const check = () => slimdeer(dir, "--check", "--staged", "--format", "webp", "--json");
+  const unstaged = check();
+  assert.equal(unstaged.status, 1, unstaged.stderr);
+  assert.deepEqual(JSON.parse(unstaged.stdout).images.map(({ output }) => output), ["ball.webp"]);
+  git(dir, "add", "-N", "ball.webp");
+  assert.equal(check().status, 1);
+  writeFileSync(join(dir, "ball.webp"), "");
+  git(dir, "add", "ball.webp");
+  unlinkSync(join(dir, "ball.webp"));
+  const staged = check();
+  assert.equal(staged.status, 0, staged.stderr);
+  assert.deepEqual(JSON.parse(staged.stdout).existing.map(({ output }) => output), ["ball.webp"]);
+  git(dir, "restore", "--staged", "ball.png");
+  git(dir, "commit", "-m", "empty sibling");
+  git(dir, "add", "ball.png");
+  assert.equal(check().status, 0);
+  writeFileSync(join(dir, "ball.webp"), "modified");
+  git(dir, "add", "ball.webp");
+  assert.equal(check().status, 0);
+  git(dir, "rm", "--cached", "-f", "ball.webp");
+  assert.equal(check().status, 1);
+});
+
+test("--staged measures a checked-out LFS image only when it matches the staged pointer", () => {
+  const dir = project({ images: [] });
+  initRepo(dir);
+  const bytes = board(4);
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  const file = join(dir, "lfs.png");
+  writeFileSync(file, `version https://git-lfs.github.com/spec/v1\noid sha256:${hash}\nsize ${bytes.length}\n`);
+  git(dir, "add", "lfs.png");
+  writeFileSync(file, bytes);
+  const run = slimdeer(dir, "--check", "--staged", "--json");
+  assert.equal(run.status, 1, run.stderr);
+  assert.equal(JSON.parse(run.stdout).images[0].original, bytes.length);
+  writeFileSync(file, board(5));
+  const wrong = slimdeer(dir, "--check", "--staged", "--json");
+  assert.equal(wrong.status, 2, wrong.stderr);
+  assert.match(JSON.parse(wrong.stdout).errors[0].message, /Git LFS pointer/);
 });
 
 test("--check --since REF checks only PNGs and JPEGs added or modified since REF", () => {

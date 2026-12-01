@@ -50,7 +50,7 @@ Options for --check and --review:
   --exclude PATTERN      leave out a file, folder or glob (*, **, ?); repeat for more
   --cache-dir PATH       cache folder from each package (default: node_modules/.cache/slimdeer)
   --config FILE          read target, thresholds, exclude and cacheDir from an oxlint config
-  --staged               check/review only PNGs and JPEGs staged in git
+  --staged               measure the images staged in git (reviews need matching working copies)
   --since REF            check/review only PNGs and JPEGs added or changed since git REF
   --stdin                read image or folder paths from stdin (newline- or NUL-separated)
 
@@ -230,6 +230,7 @@ async function main(args) {
       console.error(printable(`oxlint-plugin-slimdeer: ${found.error}`));
       return 2;
     }
+    if (found.index) checkOptions.index = found.index;
     targetInputs = found.files;
     source = staged ? "staged changes" : `changes since ${since}`;
   } else if (fromStdin) {
@@ -263,6 +264,8 @@ async function main(args) {
     } catch (error) {
       console.error(printable(`oxlint-plugin-slimdeer: ${plain(error)}`));
       return 2;
+    } finally {
+      checkOptions.index?.close();
     }
   }
   if (open) return fail("--open requires --review");
@@ -275,6 +278,8 @@ async function main(args) {
     } catch (error) {
       console.error(printable(`oxlint-plugin-slimdeer: ${plain(error)}`));
       return 2;
+    } finally {
+      checkOptions.index?.close();
     }
   }
   // each copy needs its own change in the code, which the review page lets a person choose

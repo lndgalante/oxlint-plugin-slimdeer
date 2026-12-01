@@ -11,6 +11,8 @@ npx oxlint-plugin-slimdeer public/photo.jpg -o photo.avif  # write to a named fi
 
 ## The four commands
 
+When you use `--check --staged --format webp` or `avif`, Git's index supplies the source image and determines whether a sibling copy already exists. Stage a new sibling to include it in that check.
+
 | Command | What it writes | Also takes |
 |---|---|---|
 | `IMAGE... --format webp\|avif` | Each copy next to its original (`hero.png` → `hero.webp`), only where smaller than both the original and its shrink. | `--target`, `--jobs` |

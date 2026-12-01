@@ -2,6 +2,23 @@
 
 These projects ran the rule or its command on their own images. Using them in a real project? We'd like to feature more cases in the README: what they caught, how much smaller the images became, and whether the result looked good enough to ship. [Share yours in Show and tell](https://github.com/lndgalante/oxlint-plugin-slimdeer/discussions/new?category=show-and-tell); [the prompt below](#a-prompt-to-share) helps a coding assistant draft one.
 
+## Try the check for 30 days
+
+Do you maintain a docs or marketing site that serves PNGs or JPEGs as committed? We're looking for five maintainers from independent teams to try the check on a real image pull request. We'd like to hear which warnings you act on and whether the check earns a place in your workflow. To take part, start a discussion with the site or a short description and the kind of image you'll try. [Pilot sign-up](https://github.com/lndgalante/oxlint-plugin-slimdeer/discussions/new?category=ideas&title=30-day%20image%20check%20pilot)
+
+1. **On the first PR**, run `npx oxlint-plugin-slimdeer --review --since origin/main --open` from the checkout. Substitute the PR's base branch for `main`. Compare an image at full size and record whether you used the preview, chose a higher target, or kept the original. Include a clean run if nothing qualified.
+2. **For later PRs**, enable the changed-image CI check. Record when you turn it on, the package version and where the images are served. If you also want warnings where code uses an image, `npx oxlint-plugin-slimdeer --init` prints setup instructions for your linter. [PR workflow](ci.md#1-fast-pr-only-check-no-committed-cache-needed)
+3. **After 30 days**, reply in your sign-up thread using the questions below. A month with no image changes is worth recording. Private teams can share counts and a description.
+
+| Follow-up question | What to record |
+|---|---|
+| Did you keep the check? | Enabled, turned off (why?), or tried locally only. |
+| Did it catch another heavy image? | Number of later PRs that changed images, number with warnings, and one example where a warning led to a merged change. |
+| What did you ship? | Before and after file sizes for the accepted change. If you also measured deployed transfer bytes, report them separately. |
+| Which suggestions did you pass on? | The reason, such as visible changes to text, an image the CDN already compresses, or a check that took too long. |
+
+For the first five teams, we'll count how many still run the check after 30 days and how many later image regressions they fixed. Our target is three teams still running the check and at least one later fix across the group. We'll count unanswered follow-ups separately and ask before featuring a team's images or quotes.
+
 ## Kalia
 
 [Kalia](https://kalia.app) builds and runs apps and websites for small and mid-size companies. Each client has its own server, where AI coding agents work on the client's repositories. This package is installed on every server, and the agents use it by themselves through a skill: they measure each image, choose the quality (the automatic one, or `--target 85` for product photos, covers and screenshots with text), shrink the images in place and add the lint rule with a CI check. Each run ends in a pull request that people review.
