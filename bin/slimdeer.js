@@ -12,7 +12,7 @@ import { changedImages } from "../src/git.js";
 import { kind } from "../src/images.js";
 import { must, THRESHOLDS, valid } from "../src/options.js";
 import { physical } from "../src/paths.js";
-import { initGuide, quickStart } from "../src/setup.js";
+import { initGuide, quickStart, writeInit } from "../src/setup.js";
 import { shrinkImages } from "../src/shrinks.js";
 import { pathFrom, plain, printable, quote, runner, underVitePlus } from "../src/text.js";
 import { VERSION } from "../src/version.js";
@@ -20,10 +20,10 @@ import { VERSION } from "../src/version.js";
 const HELP = `usage: oxlint-plugin-slimdeer IMAGE... [--target auto|T] [--format webp|avif]
        oxlint-plugin-slimdeer IMAGE -o OUT [--target auto|T]
        oxlint-plugin-slimdeer --flagged [--target auto|T]
-       oxlint-plugin-slimdeer --check [PATH...] [--format webp|avif] [--json] [options]
-       oxlint-plugin-slimdeer --review [PATH...] [--format webp|avif] [--open] [options]
-       oxlint-plugin-slimdeer --review --flagged [--format webp|avif] [--open] [--target auto|T] [--cache-dir PATH]
-       oxlint-plugin-slimdeer --init
+       oxlint-plugin-slimdeer --check [PATH...] [--format webp|avif] [--json|--github] [options]
+       oxlint-plugin-slimdeer --review [PATH...] [--format webp|avif] [--open] [--serve] [options]
+       oxlint-plugin-slimdeer --review --flagged [--format webp|avif] [--open] [--serve] [--target auto|T] [--cache-dir PATH]
+       oxlint-plugin-slimdeer --init [--write]
 
 Makes PNGs and JPEGs smaller with slimdeer, in place, at about the same visual quality, or writes
 a WebP or AVIF copy of each next to it. slimdeer is lossy: the picture looks about the same, the
@@ -37,12 +37,12 @@ where they stay until node_modules is deleted (npm ci deletes it).
   --flagged     the images the last lint here flagged, each at the target it was measured at
   --check       measure without changing images; warms the lint's cache. With --format, compares
                 each WebP or AVIF copy against its PNG or JPEG shrink at the same quality
-  --json        with --check, print one JSON document on stdout instead of lines
+  --json        with --check, print one JSON document on stdout (--github emits PR annotations)
   --review      write previews and a page to compare them with the originals; changes no image
-  --open        with --review, open the page in a browser
+  --open        with --review, open the page in a browser (--serve adds 1-click local shrinking)
   --target T    SSIMULACRA2 score 0-100 (90 looks identical at 1:1); auto (default) never < 70
   --jobs N      max parallel workers (default: up to 8 cores; or set SLIMDEER_JOBS)
-  --init        print tailored setup instructions for oxlint, Vite+ or ESLint (changes no files)
+  --init        print setup for oxlint, Vite+, ESLint or Biome (add --write to create/merge config)
 
 Options for --check and --review:
   --min-saved-bytes N    smallest saving in bytes (default: ${THRESHOLDS.minSavedBytes}); with --format, beyond shrink
@@ -73,7 +73,7 @@ PNGs and JPEGs it writes are marked, so the lint rule doesn't flag them again. W
 files aren't marked: the rule doesn't measure those formats.`;
 
 // The options that take no value, and what each turns on
-const SWITCHES = { "--check": "check", "--flagged": "flagged", "--json": "json", "--review": "review", "--open": "open", "--init": "init", "--staged": "staged", "--stdin": "stdin" };
+const SWITCHES = { "--check": "check", "--flagged": "flagged", "--json": "json", "--github": "github", "--review": "review", "--open": "open", "--serve": "serve", "--init": "init", "--write": "write", "--staged": "staged", "--stdin": "stdin" };
 const FLAGS = new Set([...Object.keys(SWITCHES), "--help", "--version"]);
 // What each option that takes a value does with it, `value` as given (never empty) for option `arg`:
 // sets it on the options `o`, or says what's wrong with it
@@ -88,6 +88,7 @@ const VALUES = {
   },
   "--format": (value, o) => {
     o.format = value.toLowerCase();
+    if (o.format === "github") return "for GitHub Actions annotations, pass --github (--format selects webp or avif)";
     if (!Object.hasOwn(FORMATS, o.format)) return `--format must be webp or avif, not ${value} (without --format, each image keeps its own format)`;
   },
   "--jobs": (value, o) => {
@@ -107,7 +108,7 @@ const VALUES = {
 const LONG = [...FLAGS, ...Object.keys(VALUES)].filter((option) => option.startsWith("--"));
 const ALIASES = { "--dry-run": "--check" };
 // options people type without their dashes (slimdeer check): a mistake where no file here has that name
-const BARE = new Set(["check", "review", "flagged", "help", "version", "open", "json", "format", "target", "init"]);
+const BARE = new Set(["check", "review", "flagged", "help", "version", "open", "serve", "json", "github", "format", "target", "init", "write", "staged", "since", "stdin", "config", "jobs"]);
 // The format an -o file's extension names: the image's own (a preview of its shrink), or a copy's
 const NAMED = { ".png": "png", ".apng": "png", ".jpg": "jpeg", ".jpeg": "jpeg", ".webp": "webp", ".avif": "avif" };
 // What --flagged finds where no lint left a list: none ran here (or one ran in a folder above), eslint
@@ -122,20 +123,27 @@ const writing = (o) => !o.check && !o.review;
 // What options can't go together, each with what it says, in the order they're named: after the
 // options themselves, before any work.
 const MISTAKES = [
+  [(o) => !o.init && o.write, () => "--write requires --init"],
   [(o) => sources(o).length > 1, () => "--staged, --since and --stdin cannot be combined"],
   [(o) => sources(o).length && writing(o), (o) => `${sources(o)[0]} requires --check or --review`],
-  [(o) => sources(o).length && (o.flagged || o.inputs.length), (o) => `${sources(o)[0]} cannot be combined with --flagged or image paths`],
+  [(o) => sources(o).length && o.flagged, (o) => `${sources(o)[0]} cannot be combined with --flagged`],
+  [(o) => o.stdin && o.inputs.length, () => "--stdin cannot be combined with image paths"],
   [(o) => o.config !== undefined && writing(o), () => "--config requires --check or --review"],
   [(o) => o.config !== undefined && o.flagged, () => "--config cannot be combined with --flagged"],
   [(o) => o.review && (o.check || o.output !== undefined || o.json), () => "--review cannot be combined with --check, -o or --json"],
+  [(o) => o.review && o.github, () => "--github requires --check"],
   [(o) => o.review && o.flagged && o.inputs.length, () => "--flagged takes no images and no -o"],
   // the lint chose the images by its own thresholds and exclusions
   [(o) => o.review && o.flagged && ["exclude", "minSavedBytes", "minSavedPercent"].some((name) => name in o.measuring), () => "--review --flagged cannot be combined with --exclude, --min-saved-bytes or --min-saved-percent"],
   [(o) => !o.review && o.open, () => "--open requires --review"],
+  [(o) => !o.review && o.serve, () => "--serve requires --review"],
+  [(o) => o.serve && o.staged, () => "--serve cannot be combined with --staged"],
   [(o) => o.check && (o.flagged || o.output !== undefined), () => "--check cannot be combined with --flagged or -o"],
+  [(o) => o.check && o.json && o.github, () => "--json and --github cannot be combined"],
   // each copy needs its own change in the code, which the review page lets a person choose
   [(o) => writing(o) && o.flagged && o.format, (o) => `--flagged --format would write a new file for every image the lint flagged, and each one needs a change in the code: review them first with ${runner()} --review --flagged --format ${o.format}, and run the command the page gives`],
   [(o) => writing(o) && o.json, () => "--json requires --check"],
+  [(o) => writing(o) && o.github, () => "--github requires --check"],
   [(o) => writing(o) && Object.keys(o.measuring).length, () => "--min-saved-bytes, --min-saved-percent, --exclude and --cache-dir require --check or --review"],
   [(o) => writing(o) && o.flagged && (o.inputs.length || o.output !== undefined), () => "--flagged takes no images and no -o"],
   [(o) => writing(o) && !o.flagged && o.inputs.length === 0, () => "no image given"],
@@ -175,9 +183,14 @@ async function main(args) {
   const word = o.inputs.slice(0, o.ended).find((input) => BARE.has(input) && !existsSync(input) && !given(input));
   if (word) return fail(`${word} is not a file here; did you mean --${word}?`);
   if (o.init) {
-    if (o.given.size > 1 || o.inputs.length) return fail("--init cannot be combined with other options or paths");
-    console.log(initGuide());
-    return 0;
+    const allowed = o.write ? 2 : 1;
+    if (o.given.size > allowed || o.inputs.length) return fail("--init cannot be combined with other options or paths (except --write)");
+    try {
+      console.log(o.write ? writeInit() : initGuide());
+      return 0;
+    } catch (error) {
+      return fail(plain(error));
+    }
   }
   const mistake = MISTAKES.find(([wrong]) => wrong(o));
   if (mistake) return fail(mistake[1](o));
@@ -272,14 +285,15 @@ async function measuring(o) {
   let paths = o.inputs.length ? o.inputs : ["."];
   let source;
   if (o.staged || o.since !== undefined) {
-    const found = changedImages(process.cwd(), { staged: o.staged, since: o.since });
+    const found = changedImages(process.cwd(), { staged: o.staged, since: o.since, inputs: o.inputs });
     if (found.error) {
       console.error(printable(`oxlint-plugin-slimdeer: ${found.error}`));
       return 2;
     }
     if (found.index) settings.index = found.index;
     paths = found.files;
-    source = o.staged ? "staged changes" : `changes since ${o.since}`;
+    const scope = o.inputs.length ? ` in ${o.inputs.join(", ")}` : "";
+    source = o.staged ? `staged changes${scope}` : `changes since ${o.since}${scope}`;
   } else if (o.stdin) {
     paths = readStdinPaths();
     source = "stdin";
@@ -301,7 +315,16 @@ async function measuring(o) {
   try {
     // the review page (review.js) loads only when asked for
     const run = o.review ? (await import("../src/review.js")).review : (await import("../src/check.js")).check;
-    return await run(paths, { ...settings, target, format: o.format, jobs: o.jobs, source, ...(o.review ? { open: o.open, flagged } : { json: o.json }) });
+    return await run(paths, {
+      ...settings,
+      target,
+      format: o.format,
+      jobs: o.jobs,
+      source,
+      ...(o.since !== undefined && { since: o.since }),
+      ...(o.inputs.length && { filterPaths: o.inputs }),
+      ...(o.review ? { open: o.open, serve: o.serve, flagged } : { json: o.json, github: o.github }),
+    });
   } catch (error) {
     console.error(printable(`oxlint-plugin-slimdeer: ${plain(error)}`));
     return 2;
@@ -451,11 +474,11 @@ function edits(a, b) {
   return d[a.length][b.length];
 }
 
-/** Reads paths from stdin, NUL-separated if any NUL is present, else one per line. */
+/** Reads paths from stdin, NUL-separated if any NUL is present, else one per line without trimming valid leading/trailing spaces. */
 function readStdinPaths() {
   const raw = readFileSync(0, "utf8");
   if (raw.includes("\0")) return raw.split("\0").filter(Boolean);
-  return raw.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  return raw.split(/\r?\n/).filter((line) => line.trim() !== "" || (line.length > 0 && existsSync(line)));
 }
 
 /** A mistake in the arguments: said in one line, which the usage would scroll away. */

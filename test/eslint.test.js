@@ -237,3 +237,45 @@ export default [{ files: ["**/*.jsx"], plugins: { slimdeer }, rules: { "no-var":
   assert.match(found.message, /and look .* \(quality \d+\/100\)/);
   assert.match(eslintSummary(dir, "src"), /^slimdeer: 1 flagged image could be/m);
 });
+
+test("oxlint-disable comments do not desynchronize ESLint warnings, summary, or flagged.json", () => {
+  const dir = project({
+    files: {
+      "src/App.jsx": [
+        "// oxlint-disable-next-line slimdeer/compressible-image",
+        'export const first = "/hero.png";',
+        'export const second = "/hero.png";',
+        "",
+      ].join("\n"),
+    },
+    images: ["public/hero.png"],
+  });
+  // ESLint ignores oxlint-disable comments, so the first reference warns once (not twice) and stays in --flagged.
+  const run = eslint(dir, "src");
+  assert.equal(run.found.length, 1, JSON.stringify(run.found));
+  assert.deepEqual(readFlagged(dir)?.map(({ file }) => basename(file)), ["hero.png"]);
+  assert.match(eslintSummary(dir, "src"), /^slimdeer: 1 flagged image could be /m);
+});
+
+test('unreferenced: "flag" adds CSS/unreferenced images to --flagged and "error" exits non-zero', () => {
+  const flagDir = project({
+    files: { "src/App.jsx": "export const ok = 1;\n" },
+    images: ["public/hero.png"],
+    options: { unreferenced: "flag" },
+  });
+  assert.deepEqual(names(oxlint(flagDir)), []);
+  assert.deepEqual(readFlagged(flagDir)?.map(({ file }) => basename(file)), ["hero.png"]);
+
+  const errDir = project({
+    files: { "src/App.jsx": "export const ok = 1;\n" },
+    images: ["public/hero.png"],
+    options: { unreferenced: "error" },
+  });
+  const oxRun = spawnSync(process.execPath, [join(plugin, "node_modules/oxlint/bin/oxlint"), "--format", "unix"], { cwd: errDir, encoding: "utf8", timeout: 300_000 });
+  assert.equal(oxRun.status, 1, oxRun.stderr);
+  assert.match(oxRun.stderr, /no warnings, but 1 image could be .* smaller/);
+  assert.deepEqual(readFlagged(errDir)?.map(({ file }) => basename(file)), ["hero.png"]);
+
+  const esRun = spawnSync(process.execPath, [join(plugin, "node_modules/eslint/bin/eslint.js"), "src"], { cwd: errDir, encoding: "utf8", timeout: 300_000 });
+  assert.equal(esRun.status, 1, esRun.stderr);
+});

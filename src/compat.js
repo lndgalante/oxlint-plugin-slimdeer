@@ -34,17 +34,21 @@ export const pending = [];
  * the old name's alias, where `id`, the rule as the config names it, is the old one. A setting of the
  * wrong type is left out, with a line that names it.
  */
-export function pluginSettings(all, { id, quiet }) {
-  const settings = all.slimdeer ?? all[OLD] ?? {};
-  const name = settings === all[OLD] ? OLD : "slimdeer";
-  if (all[OLD] && !quiet && id !== OLD_RULE) {
+export function pluginSettings(all = {}, { id, quiet }) {
+  const raw = all?.slimdeer ?? all?.[OLD];
+  const name = raw !== undefined && raw === all?.[OLD] ? OLD : "slimdeer";
+  if (all?.[OLD] !== undefined && !quiet && id !== OLD_RULE) {
     if (name === OLD) notice("settings", "slimdeer: reading settings.pngdeer, the old name of settings.slimdeer; rename it in your lint config");
     else notice("both settings", "slimdeer: settings.pngdeer is ignored, since settings.slimdeer is set; remove it from your lint config");
+  }
+  if (raw !== undefined && raw !== null && (typeof raw !== "object" || Array.isArray(raw))) {
+    if (!quiet) notice("settings object", `slimdeer: settings.${name} must be an object, so the defaults are used`);
+    return {};
   }
   // a setting of the wrong type would throw out of the rule and stop the whole lint: it is left out,
   // so its default is used. null is left out quietly: it means the default, which the rule gives
   // only to a key that isn't there
-  const kept = { ...settings };
+  const kept = { ...raw };
   for (const [key, [what, ok]] of Object.entries(SHAPES)) {
     if (kept[key] === null) delete kept[key];
     if (kept[key] === undefined || ok(kept[key])) continue;

@@ -317,9 +317,9 @@ async function measure(groups, { target, minSavedBytes, minSavedPercent, preview
     // a check of copies is after what they save, not what shrinking in place would: its count leaves that out
     count(done, total, saving ? info : {});
   };
-  const result = await batch(requests, fillAll, (total, folders) => {
+  const result = await batch(requests, fillAll, (total, folders, large) => {
     oldCacheLines(folders, process.cwd());
-    startLine(total);
+    startLine(total, large);
   }, progress);
   counts.measured += result?.computed ?? 0;
   counts.cached += result?.cached ?? 0;

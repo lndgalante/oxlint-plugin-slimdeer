@@ -26,11 +26,12 @@ npx oxlint-plugin-slimdeer --check --jobs 2 --json > images.json
 | `--exclude PATTERN` | none | File, folder or glob (`*`, `**`, `?`) relative to each image's package or current folder. Repeatable. |
 | `--cache-dir PATH` | `node_modules/.cache/slimdeer` | Cache folder from each package, or an absolute path. Copies existing local results into it. |
 | `--config FILE` | none | Read `target`, `minSavedBytes`, `minSavedPercent`, `exclude`, and `settings.slimdeer.cacheDir` from an oxlint JSON/JSONC config (following relative `extends`). Explicit CLI flags override it (`--exclude` appends). |
-| `--staged` | off | Measure the PNG and JPEG bytes in Git's index, including an image you edited or removed locally after staging it. |
-| `--since REF` | none | Check only PNGs and JPEGs added or changed since git `REF` (uses merge-base with `HEAD` for a single ref, or passes a range `A..B` / `A...B` as typed). |
-| `--stdin` | off | Read file or folder paths from stdin (NUL-separated if any NUL byte is present, else one per line). |
+| `--staged` | off | Measure the PNG and JPEG bytes in Git's index (scoped to `cwd` or optional `[PATH...]`), including an image you edited or removed locally after staging it. |
+| `--since REF` | none | Check only PNGs and JPEGs added or changed since git `REF` (scoped to `cwd` or optional `[PATH...]`; uses merge-base with `HEAD` for a single ref, or passes `A..B` / `A...B` as typed). |
+| `--stdin` | off | Read file or folder paths from stdin (NUL-separated if any NUL byte is present, else one per line, preserving spaces in filenames). |
 | `--jobs N` | up to 8 cores | Cap parallel worker threads (also configurable via `SLIMDEER_JOBS` for CLI and linter runs). |
 | `--json` | off | Print one JSON document on stdout (`--check` only). |
+| `--github` | off | Emit GitHub Actions `::warning` / `::error` annotations on the image files themselves (`--check` only). |
 | `--format webp\|avif` | none | Compare each image as WebP or AVIF against its PNG/JPEG shrink at the same quality ([WebP and AVIF](webp-avif.md)). |
 
 Option values accept spaces or `=` (`--target 80` or `--target=80`). Run bare, the command prints a short front-door summary and exits `2`. Mistyped options suggest corrections (`did you mean`), and bare words like `check` or `init` stop before work when no file has that name.
@@ -88,13 +89,13 @@ The JSON is a versioned contract under `schema` (now `1`). While `schema` stays 
 ## Review images before and after
 
 ```bash
-npx oxlint-plugin-slimdeer --review [PATH...] [--open]
-npx oxlint-plugin-slimdeer --review --flagged [--open] [--target auto|T] [--cache-dir PATH]
+npx oxlint-plugin-slimdeer --review [PATH...] [--open] [--serve]
+npx oxlint-plugin-slimdeer --review --flagged [--open] [--serve] [--target auto|T] [--cache-dir PATH]
 npx oxlint-plugin-slimdeer --review --config .oxlintrc.json --open
 npx oxlint-plugin-slimdeer --review --staged --open
 ```
 
-`--review` writes previews and one offline HTML page (`node_modules/.cache/slimdeer/review/index.html`, CSP-locked, no server, no network) comparing every listed image before and after.
+`--review` writes previews and one offline HTML page (`node_modules/.cache/slimdeer/review/index.html`, CSP-locked, no server, no network) comparing every listed image before and after. Adding `--serve` starts a loopback-only (`127.0.0.1`) session with one-click shrinking/conversion and live per-card quality target switching (`Auto`, `Q80`, `Q85`, `Q90`) directly in the browser.
 
 With `--review --staged`, the original on disk must match the staged image so the preview and its shrink command refer to the same bytes. A missing or different working copy is reported as an error (exit `2`). Use `--check --staged` to measure what Git will commit while you keep working on the file. For Git LFS, both commands need a checked-out image whose SHA-256 matches the staged pointer.
 
@@ -134,6 +135,7 @@ Before overwriting an image in place, the command asks git whether `HEAD` and th
 
 ```bash
 npx oxlint-plugin-slimdeer --init
+npx oxlint-plugin-slimdeer --init --write
 ```
 
-Prints instructions to enable editor warnings with the project's Vite+, ESLint, or oxlint setup. The ESLint snippet uses the module syntax for the detected config. To check only the images changed in a pull request, use the [CI workflow](ci.md#1-fast-pr-only-check-no-committed-cache-needed).
+Prints instructions to enable editor warnings or image checks with the project's Vite+, ESLint, Biome, or oxlint setup. With `--write`, creates or merges `.oxlintrc.json`, creates `eslint.config.mjs` / `eslint.config.cjs`, or adds `"check:images"` to `package.json` for Biome without clobbering existing comments or custom JS expressions. To check only the images changed in a pull request, use the [CI workflow](ci.md#1-fast-pr-only-check-no-committed-cache-needed).

@@ -87,3 +87,61 @@ test("the documented PR workflow gates on the CLI result and keeps one current b
   assert.deepEqual(calls, ["create", "update", "update", "delete"]);
   assert.deepEqual(comments.map(c => c.id), [1]);
 });
+
+test("root action.yml runs zero-install PR image checks, emits ::warning annotations, and respects fail-on-findings", { skip: process.platform === "win32" }, () => {
+  const action = readFileSync(join(plugin, "action.yml"), "utf8");
+  const script = action.split("      run: |\n")[1].split("\n\n    - name: Update sticky PR comment")[0].replace(/^ {8}/gm, "");
+
+  const cwd = project({ images: [], files: { "public/hero.png": board() } });
+  const git = (...args) => {
+    const res = spawnSync("git", args, { cwd, encoding: "utf8" });
+    assert.equal(res.status, 0, res.stderr);
+  };
+  git("init", "-q");
+  git("-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", "Base");
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  git("add", "public/hero.png");
+  git("-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit", "-qm", "Add hero");
+
+  const output = join(cwd, "github_output");
+  const summary = join(cwd, "step_summary.md");
+  const temp = join(cwd, "runner_temp");
+  mkdirSync(temp);
+
+  const baseEnv = {
+    ...process.env,
+    GITHUB_ACTION_PATH: plugin,
+    GITHUB_WORKSPACE: cwd,
+    GITHUB_BASE_REF: "main",
+    GITHUB_OUTPUT: output,
+    GITHUB_STEP_SUMMARY: summary,
+    RUNNER_TEMP: temp,
+    INPUT_PATHS: "",
+    INPUT_SINCE: "",
+    INPUT_CONFIG: "",
+    INPUT_TARGET: "",
+    INPUT_FORMAT: "",
+    INPUT_EXCLUDE: "",
+    INPUT_CACHE_DIR: "",
+    INPUT_JOBS: "",
+    INPUT_FAIL_ON_FINDINGS: "true",
+  };
+
+  writeFileSync(output, "");
+  writeFileSync(summary, "");
+  const failing = spawnSync("bash", ["-e", "-c", script], { cwd, encoding: "utf8", env: baseEnv });
+  assert.equal(failing.status, 1, failing.stderr || failing.stdout);
+  assert.match(failing.stdout, /^::warning file=public\/hero\.png,title=slimdeer::/m);
+  assert.equal(readFileSync(output, "utf8").trim(), "code=1");
+  assert.match(readFileSync(join(temp, "slimdeer.md"), "utf8"), /hero\.png/);
+
+  writeFileSync(output, "");
+  writeFileSync(summary, "");
+  const nonBlocking = spawnSync("bash", ["-e", "-c", script], {
+    cwd,
+    encoding: "utf8",
+    env: { ...baseEnv, INPUT_FAIL_ON_FINDINGS: "false" },
+  });
+  assert.equal(nonBlocking.status, 0, nonBlocking.stderr || nonBlocking.stdout);
+  assert.equal(readFileSync(output, "utf8").trim(), "code=1");
+});

@@ -248,14 +248,28 @@ export function summarize(cwd = process.cwd()) {
   const entries = [...run.flagged.values()];
   const images = bySaving(entries.filter((entry) => meetsTargets(entry.file, entry.target)).map((entry) => [entry.file, entry]));
   const held = entries.filter((entry) => !meetsTargets(entry.file, entry.target)).map((entry) => entry.file);
+  const needsUnnamed = forPeople() || [...run.roots.values()].some(({ options }) => options.unreferenced && options.unreferenced !== "summary");
+  const scan = needsUnnamed ? scanned() : [];
+  const unnamed = needsUnnamed ? unnamedImages(scan) : [];
+  const flaggedUnnamed = unnamed
+    .filter(([, , , options]) => options.unreferenced === "flag" || options.unreferenced === "error")
+    .map(([file, entry, root, { dir }]) => [file, {
+      ...entry,
+      key: fileKey(file, entry.target)?.key,
+      cacheDir: dir === cacheDir(root) ? undefined : dir,
+    }]);
+  const failedUnnamed = unnamed.filter(([, , , options]) => options.unreferenced === "error");
+  if (failedUnnamed.length) {
+    process.exitCode ||= 1;
+    if (!forPeople()) process.stderr.write(`slimdeer: ${count(failedUnnamed.length, "unreferenced image")} exceeded the savings thresholds (unreferenced: "error")\n`);
+  }
   // a clean run replaces an older list, and leaves an empty one where the cache folder is already, so
   // --flagged says there's nothing to shrink rather than asking for the lint that just ran; it makes
   // no folder just for that
-  writeFlagged(cwd, images, run.flagged.size > 0);
+  const combinedFlagged = bySaving([...images, ...flaggedUnnamed]);
+  writeFlagged(cwd, combinedFlagged, run.flagged.size > 0 || flaggedUnnamed.length > 0);
   if (!forPeople()) return;
 
-  const scan = scanned();
-  const unnamed = unnamedImages(scan);
   if (images.length === 0 && unnamed.length === 0 && held.length === 0) {
     const line = noneFlagged(scan);
     if (line) process.stderr.write(`slimdeer: ${line}\n`);

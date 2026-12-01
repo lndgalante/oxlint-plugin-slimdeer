@@ -17,6 +17,12 @@ export interface CompressibleImageOptions {
   /** Measure all project images or only images named by linted files. Default "project". */
   scan?: "project" | "referenced";
   /**
+   * How project images not referenced in linted JS/TS files (e.g. CSS, HTML, Markdown) are handled
+   * when `scan` is `"project"`: `"summary"` lists them in the summary only, `"flag"` also includes
+   * them in `--flagged`, and `"error"` includes them in `--flagged` and exits 1. Default `"summary"`.
+   */
+  unreferenced?: "summary" | "flag" | "error";
+  /**
    * Excluded image files or directories, relative to the project root; supports *, ** and ?. Default [].
    * In a project that depends on gatsby, public/ (its build output) is excluded too, unless
    * settings.slimdeer.publicDirs includes "public".

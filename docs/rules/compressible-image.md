@@ -28,8 +28,8 @@ Each image warns once per file at its first mention, underlining only its own pa
 ### Frameworks
 
 - **Next.js (`next/image`):** When every mention of an image in a file is a `src` of `next/image`, `next/legacy/image`, or `next/future/image` (without `unoptimized`, `loader`, spread props, animated PNGs, or `unoptimized`/`loaderFile` in `next.config.*`), the warning notes that `next/image` re-encodes it for visitors.
-- **Astro (`astro:assets`):** When every mention in a file is a `src` of `Image` or `Picture` imported from `astro:assets` (without spread props or `passthroughImageService` in `astro.config.*`), the warning notes that `astro:assets` re-encodes it for visitors.
-- **Nuxt (`@nuxt/image`):** When every mention in a file is a `src` of `<NuxtImg>` or `<NuxtPicture>` (from `@nuxt/image` / `#components`, or auto-imported when `package.json` depends on `@nuxt/image`, without `provider="none"` or spread props), the warning notes that `@nuxt/image` re-encodes it for visitors.
+- **Astro (`astro:assets`):** When every mention of an imported image in a file (including `.astro` templates and `getImage({ src })` calls) goes through `Image`, `Picture`, or `getImage` from `astro:assets` (without spread props or `passthroughImageService` in `astro.config.*`), the warning notes that `astro:assets` re-encodes it for visitors. String paths from `public/` (`<Image src="/hero.png" />`) are not marked as re-encoded because Astro serves `public/` files as committed.
+- **Nuxt (`@nuxt/image`):** When every mention in a file (including `.vue` `<template>` tags in oxlint and ESLint `vue-eslint-parser`) is a `src` of `<NuxtImg>` or `<NuxtPicture>` (from `@nuxt/image` / `#components`, or auto-imported when `package.json` depends on `@nuxt/image`, without `provider="none"`, spread bindings, or `provider: "none"` in `nuxt.config.*`), the warning notes that `@nuxt/image` re-encodes it for visitors.
 - **React Native and Expo:** A reference to `logo.png` also checks Metro scale/platform variants (`logo@2x.png`, `logo.ios.png`, `logo@2x.android.png`, etc.) in the same folder.
 - **Gatsby:** Root paths look in `static/`; Gatsby's `public/` build output is excluded unless `settings.slimdeer.publicDirs` explicitly includes `"public"`.
 - **Workspaces (Nx, monorepos):** Root paths check `public/` and `static/` from the file's directory upward to the project root, nearest first.
@@ -65,6 +65,7 @@ Check in order:
 | `target` | `"auto"` | `"auto"` (TinyPNG-like, never below 70) or an explicit SSIMULACRA2 score `0–100`. |
 | `measure` | `"auto"` | `"auto"` (background in editors, synchronous in CLI/CI), `"always"` (wait even in editors), or `"never"` (read cache only). |
 | `scan` | `"project"` | `"project"` batches all project images in parallel on the first file; `"referenced"` measures only images named in the linted files (ideal for `lint-staged`). |
+| `unreferenced` | `"summary"` | With `scan: "project"`, `"summary"` lists non-JS/TS images (CSS, HTML, Markdown) in the summary table only; `"flag"` also adds them to `--flagged`; `"error"` adds them to `--flagged` and fails the lint run. |
 | `exclude` | `[]` | Root-relative paths or globs (`*`, `**`, `?`, using `/` separators; case-insensitive on macOS/Windows; matched against physical paths through symlinks). |
 
 ### Scan scope and exclusions

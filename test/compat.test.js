@@ -263,8 +263,11 @@ test("a setting of the wrong type is named once, and the lint goes on with its d
   const cases = [
     [{ publicDirs: "public", cacheDir: 5, aliases: { "@/": 5 } }, [list, path, line("aliases", "an object of prefixes and folders")]],
     [{ publicDirs: [null], cacheDir: true }, [list, path]],
+    [true, ["slimdeer: settings.slimdeer must be an object, so the defaults are used"]],
+    [["bad"], ["slimdeer: settings.slimdeer must be an object, so the defaults are used"]],
     // null, as a config may write for "the default": that, quietly
     [{ publicDirs: null, aliases: null, cacheDir: null }, []],
+    [null, []],
   ];
   const lint = (linter, settings) => {
     if (linter === "oxlint") {

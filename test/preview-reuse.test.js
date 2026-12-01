@@ -91,3 +91,42 @@ test("convertImage reuses a verified --review --format webp preview, and falls b
   assert.equal(fallback.status, "written");
   assert.deepEqual(readFileSync(out), expected);
 });
+
+test("shrink and convertImage reuse --review previews even when custom cacheDir / --cache-dir was used", (t) => {
+  const dir = project({
+    images: ["src/assets/crystal-ball.png"],
+    files: {
+      "public/a.png": board(1),
+      "src/app.js": 'export const a = "/a.png";\n',
+      ".oxlintrc.json": JSON.stringify({
+        jsPlugins: [join(process.cwd(), "src/index.js")],
+        rules: { "slimdeer/compressible-image": "warn" },
+        settings: { slimdeer: { cacheDir: ".slimdeer" } },
+      }),
+    },
+  });
+
+  // Review with --cache-dir .slimdeer mirrors <key>.json into node_modules/.cache/slimdeer next to review/.
+  const reviewed = slimdeer(dir, "--review", "public/a.png", "--cache-dir", ".slimdeer");
+  assert.equal(reviewed.status, 0, reviewed.stderr);
+  const origBytes = readFileSync(join(dir, "public/a.png"));
+  const k = key(origBytes);
+  assert.ok(read(cacheDir(dir), k), "local cache next to review/ holds the mirrored measurement");
+
+  const prevCwd = process.cwd();
+  process.chdir(dir);
+  t.after(() => process.chdir(prevCwd));
+  const previewBytes = readFileSync(join(cacheDir(dir), "review", `${k}.png`));
+  const shrunk = shrink("public/a.png", "public/a.png");
+  assert.equal(shrunk.written, previewBytes.length);
+  assert.deepEqual(readFileSync(join(dir, "public/a.png")), previewBytes);
+
+  // Same for --review --format webp --cache-dir .slimdeer.
+  const reviewedWebp = slimdeer(dir, "--review", "src/assets/crystal-ball.png", "--format", "webp", "--cache-dir", ".slimdeer");
+  assert.equal(reviewedWebp.status, 0, reviewedWebp.stderr);
+  const ballBytes = readFileSync(join(dir, "src/assets/crystal-ball.png"));
+  const own = read(cacheDir(dir), key(ballBytes));
+  assert.ok(own, "local cache mirrors same-format entry for copy reuse");
+  const ck = convertKey(ballBytes, own.score, "webp");
+  assert.ok(read(cacheDir(dir), ck), "local cache mirrors conversion entry for copy reuse");
+});

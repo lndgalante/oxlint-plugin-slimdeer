@@ -3,7 +3,7 @@
 // them as WebP or AVIF. The command shrinks or converts several images on the same pool.
 import { readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { availableParallelism, totalmem } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { threadId } from "node:worker_threads";
 import { belowFloor, convertKey, entryKind, floored, key, legacyKey, read, readFirst, reportable, valid, write } from "./cache.js";
@@ -149,10 +149,16 @@ async function measure(requests, progress, onStart) {
         continue;
       }
       queued.add(id);
-      todo.push({ request, file, k, size: bytes.length, peak: peakOf(bytes), message: { file, target, preview } });
+      const type = kind(bytes);
+      const [w, h, f] = type ? dimensions(bytes, type) : [0, 0, 1];
+      todo.push({ request, file, k, size: bytes.length, pixels: w * h * f, peak: peakOf(bytes), message: { file, target, preview } });
     }
   }
-  if (todo.length) onStart(todo.length, [...new Set(todo.map(({ request }) => request.dir))]);
+  if (todo.length) {
+    const biggest = todo.reduce((best, item) => (item.pixels > (best?.pixels ?? 0) ? item : best), null);
+    const large = biggest && biggest.pixels >= 4e6 ? { name: basename(biggest.file), pixels: biggest.pixels } : undefined;
+    onStart(todo.length, [...new Set(todo.map(({ request }) => request.dir))], large);
+  }
 
   // a finished image's result, in its request's folders; returns what it could save
   const record = ({ request, k }, result) => {

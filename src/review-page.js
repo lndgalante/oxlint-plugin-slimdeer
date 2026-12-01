@@ -9,8 +9,9 @@ import { FLOOR } from "./cache.js";
 import { COMMAND_ROWS, LOWER, shortfall } from "./check.js";
 import { FORMATS, own, sameText, SUGGESTED } from "./convert.js";
 import { capital } from "./markdown.js";
-import { commands, copy, follow, instruction, start, tally, unbroken, unshown, unticked, viewer } from "./review-client.js";
-import { apart, checkCommand, count, looks, pathFrom, quote, REVIEW, seeFirst as low, shrinkCommand, size, smaller } from "./text.js";
+import { THRESHOLDS } from "./options.js";
+import { commands, copy, follow, instruction, serveControls, start, tally, unbroken, unshown, unticked, viewer } from "./review-client.js";
+import { apart, checkCommand, count, literal, looks, pathFrom, quote, REVIEW, seeFirst as low, shrinkCommand, size, smaller } from "./text.js";
 
 // A command longer than this is split in two, and so on: cmd.exe takes at most 8191 characters, and
 // npx's shim on Windows passes the arguments through it.
@@ -43,13 +44,13 @@ const COPIES_STYLE = readFileSync(new URL("./review-page-copies.css", import.met
  * shown, and `cautions(show)` what to keep in mind before converting (check.js cautionsOf()). Without
  * one, `hint` ({ text, shell }) is the command that reviews the images as WebP, if the page offers it.
  */
-export function page({ cwd, date, target, cards, declined = [], missed = [], known = [], errors = [], settings = {}, format, notWorthIt = [], leftOut = [], existing = [], cautions = () => [], hint = null }, platform = process.platform) {
+export function page({ cwd, date, target, cards, declined = [], missed = [], known = [], errors = [], settings = {}, format, notWorthIt = [], leftOut = [], existing = [], cautions = () => [], hint = null, serve = null }, platform = process.platform) {
   const targetOf = (item) => (Object.hasOwn(item, "target") ? item.target : target);
   // a lint's list may name images at several targets: each card says its own, and each gets a command
   const targets = [...new Set(cards.map(targetOf))];
   const mixed = targets.length > 1;
   const as = format ? FORMATS[format] : null;
-  const data = scriptData(cards, targetOf, format, platform);
+  const data = scriptData(cards, targetOf, format, settings, serve, platform);
   const { images } = data;
   const on = images.map(() => true);
   const files = images.reduce((sum, image) => sum + image.count, 0);
@@ -60,19 +61,22 @@ export function page({ cwd, date, target, cards, declined = [], missed = [], kno
   const style = `${STYLE}${as ? COPIES_STYLE : ""}${cards.map((card, i) => `#image-${i} { --w: ${card.width}; --h: ${card.height}; --z: ${zoom(card).first || 1}; }`).join("\n")}\n`;
   // an AVIF page says where a browser can't show the copy
   const run = format === "avif" ? `{\n  start();\n  unshown(${JSON.stringify(UNSHOWN)});\n}` : "start();";
-  const script = `"use strict";\n${[size, smaller, count, commands, unticked, tally, instruction, unbroken, start, viewer, follow, copy, ...(format === "avif" ? [unshown] : [])].map(String).join("\n\n")}\n\nif (typeof document === "object") ${run}\n`;
+  const fns = [size, smaller, count, looks, commands, unticked, tally, instruction, unbroken, start, viewer, follow, copy, ...(serve ? [serveControls] : []), ...(format === "avif" ? [unshown] : [])];
+  const script = `"use strict";\n${fns.map(String).join("\n\n")}\n\nif (typeof document === "object") ${run}\n`;
   const { lines, shell } = commands(data, on);
   const lows = cards.filter(low).length;
   const several = cards.length > 1;
   const show = lows > 0 && lows < cards.length ? choice("show", "Show", [["all", "All"], ["low", `Quality below ${REVIEW} (${lows})`]]) : "";
   const backgrounds = cards.some(({ alpha }) => alpha) ? choice("bg", "Background", [["checks", "Checks"], ["white", "White"], ["black", "Black"]], " behind transparent images") : "";
+  const connectSrc = serve ? "; connect-src 'self'" : "";
+  const applyButton = serve ? `<button type="button" id="apply" class="primary">${as ? `Write ${as.name} files` : "Shrink ticked now"}</button>` : "";
 
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src '${hash(style)}'; script-src '${hash(script)}'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src '${hash(style)}'; script-src '${hash(script)}'${connectSrc}; base-uri 'none'; form-action 'none'">
 <meta name="color-scheme" content="light dark">
 <meta name="referrer" content="no-referrer">
 <title>slimdeer review: ${escape(headline)}</title>
@@ -106,15 +110,15 @@ ${unlisted({ declined, missed, known, errors, notWorthIt, leftOut, existing, as,
 ${several ? `<div class="bulk"><label class="all"><input ${UNSAVED} type="checkbox" id="all" checked> Tick all</label><button type="button" id="low"${lows ? "" : " disabled"}>Untick quality below ${REVIEW}</button></div>` : ""}
 </div>
 ${cards.length >= LIST ? index(cards) : ""}
-${cards.map((image, i) => card(image, i, targetOf(image), mixed, as)).join("\n")}
+${cards.map((image, i) => card(image, i, targetOf(image), mixed, as, Boolean(serve))).join("\n")}
 </main>
 <section class="bar" aria-label="${as ? `Write the ticked images as ${as.name}` : "Shrink the ticked images"}">
 <div class="bar-in">
 <p id="tally" aria-live="polite">${escape(tally(data, on))}</p>
 <p class="say"><span id="say">${escape(instruction(data, files, lines.length, shell))}</span><span class="where"> in <code>${escape(cwd)}</code></span><span class="colon">:</span></p>
-<div class="cmd"><pre id="command" tabindex="0" role="region" aria-label="Command">${escape(lines.join("\n"))}</pre><button type="button" id="copy">Copy</button></div>
+<div class="cmd"><pre id="command" tabindex="0" role="region" aria-label="Command">${escape(lines.join("\n"))}</pre><button type="button" id="copy">Copy</button>${applyButton}</div>
 ${as ? `<p class="writes">${escape(writes(as, files, lines.length))}</p>\n` : ""}<p id="status" class="hidden" aria-live="polite"></p>
-<details id="skipped" class="skipped hidden"><summary id="skipped-summary"></summary><div class="skipped-body"><p>Try higher quality (90/100):</p><pre id="retry"></pre><p>Or keep as is in <code>exclude</code>:</p><pre id="exclude"></pre></div></details>
+<details id="skipped" class="skipped hidden"><summary id="skipped-summary"></summary><div class="skipped-body"><div id="retry-wrap"><p>Try higher quality (90/100):</p><pre id="retry"></pre></div><p>Or keep as is in <code>exclude</code>:</p><pre id="exclude"></pre><p>CLI flags:</p><pre id="exclude-flags"></pre></div></details>
 </div>
 </section>
 <script type="application/json" id="data">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>
@@ -130,7 +134,7 @@ ${as ? `<p class="writes">${escape(writes(as, files, lines.length))}</p>\n` : ""
  * `format` the commands write copies in it.
  */
 export function commandCount(cards, format, platform = process.platform) {
-  const data = scriptData(cards, (card) => card.target, format, platform);
+  const data = scriptData(cards, (card) => card.target, format, {}, null, platform);
   return commands(data, data.images.map(() => true)).lines.length;
 }
 
@@ -138,14 +142,43 @@ export function commandCount(cards, format, platform = process.platform) {
  * What the page's script needs: the command's pieces, and each card's numbers, at `targetOf(card)`;
  * with `format`, its name, for the tally.
  */
-function scriptData(cards, targetOf, format, platform) {
+function scriptData(cards, targetOf, format, settings = {}, serve = null, platform = process.platform) {
   const { args, ...runners } = pieces(cards.flatMap((card) => card.paths.map((path) => ({ path, target: targetOf(card) }))), format, platform);
+  const optPairs = [
+    ...(settings.cacheDir === undefined ? [] : [["--cache-dir", settings.cacheDir]]),
+    ...(settings.minSavedBytes === undefined || settings.minSavedBytes === THRESHOLDS.minSavedBytes ? [] : [["--min-saved-bytes", String(settings.minSavedBytes)]]),
+    ...(settings.minSavedPercent === undefined || settings.minSavedPercent === THRESHOLDS.minSavedPercent ? [] : [["--min-saved-percent", String(settings.minSavedPercent)]]),
+  ];
+  const optArgs = optPairs.flatMap(([flag, val]) => [flag, literal(val, platform)]);
+  const reviewPowerShell = platform === "win32" && optArgs.some((arg) => arg.startsWith("'"));
   let next = 0;
   const images = cards.map((card) => {
     const own = args.slice(next, (next += card.paths.length));
-    return { paths: card.paths, args: own.map(({ arg }) => arg), powershell: own.some(({ powershell }) => powershell), suffix: suffix(targetOf(card), format), count: card.paths.length, ...card.total, low: low(card) };
+    const cardTarget = targetOf(card);
+    const excludes = card.excludes ?? card.paths;
+    const excludeFlags = excludes.map((item) => `--exclude ${literal(item, platform)}`);
+    return {
+      paths: card.paths,
+      excludes,
+      excludeFlags,
+      canRaise: (cardTarget ?? 0) < 90,
+      target: cardTarget ?? "auto",
+      args: own.map(({ arg }) => arg),
+      powershell: own.some(({ powershell }) => powershell),
+      suffix: suffix(cardTarget, format),
+      count: card.paths.length,
+      ...card.total,
+      low: low(card),
+    };
   });
-  return { ...runners, limit: LIMIT, ...(format && { format, name: FORMATS[format].name }), images };
+  return {
+    ...runners,
+    limit: LIMIT,
+    ...(optArgs.length ? { reviewOptions: optArgs.join(" "), reviewPowerShell } : {}),
+    ...(format && { format, name: FORMATS[format].name }),
+    ...(serve && { serve: { token: serve.token } }),
+    images,
+  };
 }
 
 /** The Target row of a page at the automatic target: with a format, the target its copies aim at. */
@@ -195,7 +228,7 @@ function zoom({ width, height }) {
  * names when the page is `mixed`; with `as` ({ name }), its "after" is the image's copy in that
  * format, set beside what the image's own shrink would do.
  */
-function card(image, i, target, mixed, as) {
+function card(image, i, target, mixed, as, served = false) {
   const { paths: [path, ...copies], before, after, width, height, original, compressed, outcome, score } = image;
   const quality = outcome === "hit" ? `Quality ${Math.round(score)}/100: looks ${looks(score)}` : "Lossless: looks identical";
   const dot = ` <span class="dot" aria-hidden="true">·</span> `;
@@ -207,6 +240,12 @@ function card(image, i, target, mixed, as) {
   const pick = as ? `Write ${copies.length ? `all ${copies.length + 1} ` : ""}as ${as.name}` : copies.length ? `Shrink all ${copies.length + 1}` : "Shrink this one";
   const { up, first } = zoom(image);
   const levels = [[0, "Fit"], [1, "100%"], [2, "200%"], ...(up > 2 ? [[up, `${up * 100}%`]] : [])];
+  const currentTarget = target === undefined ? "auto" : String(target);
+  const targetChoices = ["auto", "80", "85", "90"];
+  if (!targetChoices.includes(currentTarget)) targetChoices.push(currentTarget);
+  const targetControl = served
+    ? `<fieldset class="choice target-pick"><legend class="hidden">Quality target for ${escape(path)}</legend>${targetChoices.map((val) => `<label><input ${UNSAVED} type="radio" name="target-${i}" value="${escape(val)}"${val === currentTarget ? " checked" : ""}><span>${val === "auto" ? "Auto" : `Q${escape(val)}`}</span></label>`).join("")}</fieldset>`
+    : "";
   const img = (which, src, alt) => `<img class="${which}" src="${escape(src)}" width="${width}" height="${height}" alt="${escape(alt)}" loading="lazy" decoding="async" draggable="false">`;
   return `<article class="image${low(image) ? " low-card" : ""}" id="image-${i}" aria-labelledby="path-${i}">
 <div class="head">
@@ -216,7 +255,7 @@ function card(image, i, target, mixed, as) {
 ${copies.length ? `<p class="also">Also at ${copies.map((copy) => `<code>${escape(copy)}</code>`).join(", ")}</p>\n` : ""}<div class="facts">
 <p>${escape(unbroken(`${smaller(original, compressed)}% smaller, ${size(original)} → ${size(compressed)}${each}`))}${dot}<span class="quality${low(image) ? " low" : ""}">${escape(quality)}</span>${at}${shrink}</p>
 <div class="controls">
-<button type="button" class="peek" aria-pressed="false">Hold for before</button>
+${targetControl}<button type="button" class="peek" aria-pressed="false" aria-describedby="path-${i}">Hold for before</button>
 <fieldset class="choice zoom"><legend class="hidden">Zoom for ${escape(path)}</legend>
 ${levels.map(([value, label]) => `<label><input ${UNSAVED} type="radio" name="zoom-${i}" value="${value}"${value === first ? " checked" : ""}><span>${label}</span></label>`).join("")}
 </fieldset>

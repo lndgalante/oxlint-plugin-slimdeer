@@ -1,0 +1,167 @@
+name: "Slimdeer Image Check"
+description: "Check PNG and JPEG images locally in WebAssembly (zero uploads, zero npm install), annotate PR diffs, and optionally post a sticky PR comment."
+author: "Leonardo Galante"
+branding:
+  icon: "image"
+  color: "green"
+
+inputs:
+  paths:
+    description: "Optional space- or newline-separated files or folders to check (defaults to repository/working-directory)."
+    required: false
+    default: ""
+  since:
+    description: "Git ref or range to check changed images against. Defaults to origin/$GITHUB_BASE_REF on pull_request events; set 'all' to check every image."
+    required: false
+    default: ""
+  config:
+    description: "Optional .oxlintrc.json / .oxlintrc.jsonc path to read thresholds, target, exclude, and cacheDir from."
+    required: false
+    default: ""
+  target:
+    description: "SSIMULACRA2 quality target (0-100 or 'auto')."
+    required: false
+    default: ""
+  format:
+    description: "Optional copy format to evaluate ('webp' or 'avif')."
+    required: false
+    default: ""
+  exclude:
+    description: "Optional newline-separated exclusion globs."
+    required: false
+    default: ""
+  cache-dir:
+    description: "Optional cache directory path."
+    required: false
+    default: ""
+  jobs:
+    description: "Optional maximum worker count."
+    required: false
+    default: ""
+  working-directory:
+    description: "Directory to run the check from."
+    required: false
+    default: "."
+  comment:
+    description: "Post, update, or clean up a sticky PR summary comment (requires pull-requests: write)."
+    required: false
+    default: "false"
+  fail-on-findings:
+    description: "Fail the step (exit 1) when compressible images are found."
+    required: false
+    default: "true"
+
+outputs:
+  exit-code:
+    description: "Slimdeer CLI exit code (0 = clean, 1 = savings found, 2 = incomplete/error)."
+    value: ${{ steps.slimdeer.outputs.code }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Run slimdeer image check
+      id: slimdeer
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        INPUT_PATHS: ${{ inputs.paths }}
+        INPUT_SINCE: ${{ inputs.since }}
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_TARGET: ${{ inputs.target }}
+        INPUT_FORMAT: ${{ inputs.format }}
+        INPUT_EXCLUDE: ${{ inputs.exclude }}
+        INPUT_CACHE_DIR: ${{ inputs.cache-dir }}
+        INPUT_JOBS: ${{ inputs.jobs }}
+        INPUT_FAIL_ON_FINDINGS: ${{ inputs.fail-on-findings }}
+      run: |
+        args=(--check --github)
+        since="$INPUT_SINCE"
+        if [ -z "$since" ] && [ -n "${GITHUB_BASE_REF:-}" ]; then
+          if ! git rev-parse --verify "origin/${GITHUB_BASE_REF}^{commit}" >/dev/null 2>&1; then
+            git fetch --no-tags --depth=50 origin "$GITHUB_BASE_REF" >/dev/null 2>&1 || true
+          fi
+          if git rev-parse --verify "origin/${GITHUB_BASE_REF}^{commit}" >/dev/null 2>&1; then
+            since="origin/$GITHUB_BASE_REF"
+          fi
+        fi
+        if [ -n "$since" ] && [ "$since" != "all" ]; then
+          args+=(--since "$since")
+        fi
+        if [ -n "$INPUT_CONFIG" ]; then args+=(--config "$INPUT_CONFIG"); fi
+        if [ -n "$INPUT_TARGET" ]; then args+=(--target "$INPUT_TARGET"); fi
+        if [ -n "$INPUT_FORMAT" ]; then args+=(--format "$INPUT_FORMAT"); fi
+        if [ -n "$INPUT_CACHE_DIR" ]; then args+=(--cache-dir "$INPUT_CACHE_DIR"); fi
+        if [ -n "$INPUT_JOBS" ]; then args+=(--jobs "$INPUT_JOBS"); fi
+        if [ -n "$INPUT_EXCLUDE" ]; then
+          while IFS= read -r pattern; do
+            [ -n "$pattern" ] && args+=(--exclude "$pattern")
+          done <<< "$INPUT_EXCLUDE"
+        fi
+        if [ -n "$INPUT_PATHS" ]; then
+          args+=(--)
+          while IFS= read -r line; do
+            for token in $line; do
+              [ -n "$token" ] && args+=("$token")
+            done
+          done <<< "$INPUT_PATHS"
+        fi
+
+        before_size=0
+        if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -f "$GITHUB_STEP_SUMMARY" ]; then
+          before_size=$(wc -c < "$GITHUB_STEP_SUMMARY" | tr -d ' ')
+        fi
+
+        code=0
+        node "$GITHUB_ACTION_PATH/bin/slimdeer.js" "${args[@]}" || code=$?
+        echo "code=$code" >> "$GITHUB_OUTPUT"
+
+        if [ "$code" -eq 1 ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -s "$GITHUB_STEP_SUMMARY" ]; then
+          tail -c "+$((before_size + 1))" "$GITHUB_STEP_SUMMARY" > "$RUNNER_TEMP/slimdeer.md"
+        fi
+
+        if [ "$code" -eq 1 ] && [ "$INPUT_FAIL_ON_FINDINGS" = "false" ]; then
+          exit 0
+        fi
+        exit "$code"
+
+    - name: Update sticky PR comment
+      if: >-
+        !cancelled() &&
+        inputs.comment == 'true' &&
+        github.event_name == 'pull_request' &&
+        steps.slimdeer.outputs.code != '' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        github.event.pull_request.user.login != 'dependabot[bot]'
+      uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+      env:
+        CHECK_CODE: ${{ steps.slimdeer.outputs.code }}
+      with:
+        script: |
+          const fs = require("node:fs");
+          const path = require("node:path");
+          const marker = "<!-- slimdeer-pr-check -->";
+          const issue = { ...context.repo, issue_number: context.issue.number };
+          const api = github.rest.issues;
+          const comments = await github.paginate(api.listComments, issue);
+          const existing = comments.find((c) => c.user?.login === "github-actions[bot]" && c.body?.startsWith(marker));
+          if (process.env.CHECK_CODE === "0") {
+            if (existing) await api.deleteComment({ ...context.repo, comment_id: existing.id });
+            return;
+          }
+          const run = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${context.runId}`;
+          const details = `[Full image check](${run})`;
+          let report = "The image check could not finish.";
+          if (process.env.CHECK_CODE === "1") {
+            report = "Heavy images were found.";
+            const file = path.join(process.env.RUNNER_TEMP, "slimdeer.md");
+            if (fs.existsSync(file)) {
+              const summary = fs.readFileSync(file, "utf8").trim();
+              if (summary && summary.length < 60000) report = summary;
+            }
+          }
+          const body = [marker, report, details].join("\n\n");
+          if (existing) {
+            await api.updateComment({ ...context.repo, comment_id: existing.id, body });
+          } else {
+            await api.createComment({ ...issue, body });
+          }

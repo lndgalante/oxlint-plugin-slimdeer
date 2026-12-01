@@ -212,17 +212,17 @@ test("--check --since REF checks only PNGs and JPEGs added or modified since REF
   assert.match(bad.stderr, /unknown git revision no-such-ref/);
 });
 
-test("--check --stdin reads newline- or NUL-separated paths from stdin", () => {
-  const dir = project({ images: [], files: { "one.png": board(1), "two.png": board(2), "three.png": board(3) } });
+test("--check --stdin reads newline- or NUL-separated paths from stdin and preserves spaces in filenames", () => {
+  const dir = project({ images: [], files: { "one.png": board(1), "two.png": board(2), "three.png": board(3), " spaced.png": board(4) } });
 
   const lines = spawnSync(process.execPath, [join(plugin, "bin/slimdeer.js"), "--check", "--stdin", "--json"], {
     cwd: dir,
-    input: "one.png\n\nthree.png\n",
+    input: "one.png\n\n spaced.png\nthree.png\n",
     encoding: "utf8",
     timeout: 60_000,
   });
   assert.equal(lines.status, 1, lines.stderr);
-  assert.deepEqual(JSON.parse(lines.stdout).images.map(({ file }) => file).sort(), ["one.png", "three.png"]);
+  assert.deepEqual(JSON.parse(lines.stdout).images.map(({ file }) => file).sort(), [" spaced.png", "one.png", "three.png"]);
 
   const nul = spawnSync(process.execPath, [join(plugin, "bin/slimdeer.js"), "--check", "--stdin", "--json"], {
     cwd: dir,
@@ -244,7 +244,60 @@ test("--check --stdin reads newline- or NUL-separated paths from stdin", () => {
 
   // Invalid combinations rejected with exit 2.
   assert.equal(slimdeer(dir, "--check", "--staged", "--since", "HEAD").status, 2);
-  assert.equal(slimdeer(dir, "--check", "--staged", "one.png").status, 2);
+  assert.equal(slimdeer(dir, "--check", "--stdin", "one.png").status, 2);
   assert.equal(slimdeer(dir, "--staged").status, 2);
   assert.equal(slimdeer(dir, "--review", "--flagged", "--staged").status, 2);
+  for (const bare of ["staged", "since", "serve", "write"]) {
+    assert.match(slimdeer(dir, bare).stderr, new RegExp(`did you mean --${bare}\\?`));
+  }
+});
+
+test("--staged and --since scope to cwd by default in monorepos and accept optional [PATH...] filters", () => {
+  const dir = project({
+    images: [],
+    files: {
+      "packages/a/package.json": "{}",
+      "packages/b/package.json": "{}",
+    },
+  });
+  initRepo(dir);
+
+  git(dir, "checkout", "-b", "feature");
+  writeFileSync(join(dir, "packages/a/a.png"), board(1));
+  writeFileSync(join(dir, "packages/b/b.png"), board(2));
+  git(dir, "add", "packages/a/a.png", "packages/b/b.png");
+
+  // Running inside packages/a scopes --staged to packages/a by default (ignores sibling packages/b).
+  const stagedSub = slimdeer(join(dir, "packages/a"), "--check", "--staged", "--json");
+  assert.equal(stagedSub.status, 1, stagedSub.stderr);
+  assert.deepEqual(JSON.parse(stagedSub.stdout).images.map(({ file }) => file), ["a.png"]);
+
+  // Explicit [PATH...] filters work with --staged from root.
+  const stagedFiltered = slimdeer(dir, "--check", "--staged", "--json", "packages/b");
+  assert.equal(stagedFiltered.status, 1, stagedFiltered.stderr);
+  assert.deepEqual(JSON.parse(stagedFiltered.stdout).images.map(({ file }) => file), ["packages/b/b.png"]);
+
+  git(dir, "commit", "-m", "add package images");
+
+  // Running inside packages/a scopes --since main to packages/a by default.
+  const sinceSub = slimdeer(join(dir, "packages/a"), "--check", "--since", "main", "--json");
+  assert.equal(sinceSub.status, 1, sinceSub.stderr);
+  assert.deepEqual(JSON.parse(sinceSub.stdout).images.map(({ file }) => file), ["a.png"]);
+
+  // Explicit [PATH...] filters work with --since from root, and follow-up commands preserve them.
+  const sinceFiltered = slimdeer(dir, "--check", "--since", "main", "packages/b");
+  assert.equal(sinceFiltered.status, 1, sinceFiltered.stderr);
+  assert.match(sinceFiltered.stdout, /packages\/b\/b\.png/);
+  assert.match(sinceFiltered.stdout, /--review packages\/b --since main/);
+});
+
+test("--check --github emits GitHub Actions ::warning annotations and --format github suggests --github", () => {
+  const dir = project({ images: [], files: { "public/hero.png": board(1) } });
+  const run = slimdeer(dir, "--check", "--github");
+  assert.equal(run.status, 1, run.stderr);
+  assert.match(run.stdout, /^::warning file=public\/hero\.png,title=slimdeer::hero\.png: could be /m);
+
+  const wrongFlag = slimdeer(dir, "--check", "--format", "github");
+  assert.equal(wrongFlag.status, 2);
+  assert.match(wrongFlag.stderr, /for GitHub Actions annotations, pass --github/);
 });

@@ -3,8 +3,9 @@
 import { NO_INLINE_CONFIG } from "./linter.js";
 import { RULE } from "./options.js";
 
-// a comment that turns rules off or on again: its kind, then its rules, if any, and its reason
-const DIRECTIVE = /^\s*(?:oxlint|eslint)-(disable-next-line|disable-line|disable|enable)\b(.*)$/s;
+// a comment that turns rules off or on again: ESLint ignores oxlint-* comments, while oxlint honors both
+const ESLINT_DIRECTIVE = /^\s*eslint-(disable-next-line|disable-line|disable|enable)\b(.*)$/s;
+const ANY_DIRECTIVE = /^\s*(?:oxlint|eslint)-(disable-next-line|disable-line|disable|enable)\b(.*)$/s;
 
 /**
  * Whether a comment turns this rule off at a source position: `oxlint-` or `eslint-disable-next-line` above it,
@@ -34,8 +35,9 @@ export function disabledAt(source, id, ignores = NO_INLINE_CONFIG, also = []) {
 
 /** The comments in a file that turn rules off or on again, as { kind, rules, comment }: `rules` empty for all of them. */
 export function directives(source) {
+  const pattern = typeof source.getInlineConfigNodes === "function" ? ESLINT_DIRECTIVE : ANY_DIRECTIVE;
   return source.getAllComments().flatMap((comment) => {
-    const directive = DIRECTIVE.exec(comment.value);
+    const directive = pattern.exec(comment.value);
     if (!directive) return [];
     const [, kind, rest] = directive;
     return [{ kind, rules: rest.split("--")[0].split(",").map((rule) => rule.trim()).filter(Boolean), comment }];

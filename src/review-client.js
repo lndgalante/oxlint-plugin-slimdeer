@@ -2,7 +2,7 @@
 // with size(), smaller() and count() from text.js, so the page's numbers read as the terminal's. So
 // each may call only those three and the others here. The first five are pure, for the tests to run
 // them without a browser, and the page's first state is written with them.
-import { count, size, smaller } from "./text.js";
+import { count, looks, size, smaller } from "./text.js";
 
 /**
  * The commands that shrink the images ticked in `on` (every copy of each), biggest saving first: one
@@ -31,19 +31,35 @@ export function commands(data, on) {
 }
 
 /**
- * Follow-up commands for unticked images: a --review at quality 90 to inspect higher quality,
- * and a JSON "exclude" snippet to keep them as they are in the lint rule.
+ * Follow-up commands for unticked images: a --review at quality 90 (when below 90, split at limit),
+ * a root-relative JSON "exclude" snippet, and CLI --exclude flags.
  */
 export function unticked(data, on) {
   const skipped = data.images.filter((_, i) => !on[i]);
-  if (skipped.length === 0) return { count: 0, review: "", exclude: "" };
+  if (skipped.length === 0) return { count: 0, review: "", exclude: "", flags: "" };
   const total = skipped.reduce((sum, image) => sum + image.count, 0);
-  const powershell = skipped.some((image) => image.powershell);
-  const runner = powershell ? data.powershell : data.plain;
-  const args = skipped.flatMap((image) => image.args);
-  const paths = skipped.flatMap((image) => image.paths);
-  const tail = `${data.format ? ` --format ${data.format}` : ""} --target 90`;
-  return { count: total, review: `${runner} --review ${args.join(" ")}${tail}`, exclude: `"exclude": ${JSON.stringify(paths)}` };
+  const paths = [...new Set(skipped.flatMap((image) => image.excludes ?? image.paths))];
+  const flags = [...new Set(skipped.flatMap((image) => image.excludeFlags ?? []))].join(" ");
+  const raisable = skipped.filter((image) => image.canRaise !== false);
+  let review = "";
+  if (raisable.length > 0) {
+    const powershell = raisable.some((image) => image.powershell) || Boolean(data.reviewPowerShell);
+    const runner = powershell ? data.powershell : data.plain;
+    const prefix = `${runner} --review${data.reviewOptions ? ` ${data.reviewOptions}` : ""}`;
+    const tail = `${data.format ? ` --format ${data.format}` : ""} --target 90`;
+    const lines = [];
+    let line = prefix;
+    for (const arg of raisable.flatMap((image) => image.args)) {
+      if (line !== prefix && line.length + 1 + arg.length + tail.length > data.limit) {
+        lines.push(line + tail);
+        line = prefix;
+      }
+      line += ` ${arg}`;
+    }
+    lines.push(line + tail);
+    review = lines.join("\n");
+  }
+  return { count: total, review, exclude: `"exclude": ${JSON.stringify(paths)}`, flags };
 }
 
 /**
@@ -114,6 +130,8 @@ export function start() {
     command.textContent = lines.join("\n");
     bar.classList.toggle("empty", picked === 0);
     document.getElementById("copy").disabled = picked === 0;
+    const apply = document.getElementById("apply");
+    if (apply) apply.disabled = picked === 0;
     cards.forEach((card, i) => {
       card.classList.toggle("off", !on[i]);
       ticks[i].checked = on[i];
@@ -122,9 +140,13 @@ export function start() {
     const box = document.getElementById("skipped");
     box.classList.toggle("hidden", skipped.count === 0);
     if (skipped.count > 0) {
-      document.getElementById("skipped-summary").textContent = `Unticked (${count(skipped.count, "image")}): try quality 90 or exclude`;
+      const label = skipped.review ? "try quality 90 or exclude" : "keep as is in exclude";
+      document.getElementById("skipped-summary").textContent = `Unticked (${count(skipped.count, "image")}): ${label}`;
+      document.getElementById("retry-wrap")?.classList.toggle("hidden", !skipped.review);
       document.getElementById("retry").textContent = skipped.review;
       document.getElementById("exclude").textContent = skipped.exclude;
+      const flagBox = document.getElementById("exclude-flags");
+      if (flagBox) flagBox.textContent = skipped.flags;
     }
   };
   ticks.forEach((tick, i) => tick.addEventListener("change", () => {
@@ -177,6 +199,20 @@ export function start() {
   // keyboard focus scrolls above the bar, never under it: the stylesheet pads for it while it's stuck
   new ResizeObserver(() => document.documentElement.style.setProperty("--bar", `${bar.offsetHeight}px`)).observe(bar);
   cards.forEach(viewer);
+  let activeCard = cards[0] ?? null;
+  cards.forEach((card) => {
+    card.addEventListener?.("pointerenter", () => (activeCard = card));
+    card.addEventListener?.("focusin", () => (activeCard = card));
+  });
+  document.addEventListener?.("keydown", (event) => {
+    if ((event.key === "b" || event.key === "B") && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      activeCard?._holdBefore?.(true);
+    }
+  });
+  document.addEventListener?.("keyup", (event) => {
+    if (event.key === "b" || event.key === "B") activeCard?._holdBefore?.(false);
+  });
+  if (data.serve && typeof serveControls === "function") serveControls({ data, on, cards, ticks, update, status });
   update();
 }
 
@@ -223,6 +259,7 @@ export function viewer(card) {
     if (zoomed && !event.target.closest(".divider")) {
       // a finger pans the way it scrolls; a mouse drags the image
       if (event.pointerType !== "mouse") return;
+      pan.focus?.({ preventScroll: true, focusVisible: false });
       const start = { x: event.clientX, y: event.clientY, left: pan.scrollLeft, top: pan.scrollTop };
       follow(view, event, "panning", (next) => {
         pan.scrollLeft = start.left - (next.clientX - start.x);
@@ -277,39 +314,86 @@ export function viewer(card) {
   for (const radio of radios) radio.addEventListener("change", () => level(Number(radio.value), true));
   level(Number(radios.find((radio) => radio.checked).value), false);
   const peek = card.querySelector(".peek");
-  const showBefore = (active) => {
+  let pinned = false;
+  let held = false;
+  const syncBefore = () => {
+    const active = pinned || held;
     figure.classList.toggle("peeking", active);
-    peek?.setAttribute("aria-pressed", String(active));
+    if (peek) {
+      peek.setAttribute("aria-pressed", String(active));
+      peek.textContent = pinned ? "Showing before" : "Hold for before";
+    }
   };
+  const holdBefore = (active) => {
+    held = active;
+    if (active) pinned = false;
+    syncBefore();
+  };
+  card._holdBefore = holdBefore;
   if (peek) {
+    let downAt = 0;
     peek.addEventListener("pointerdown", (event) => {
       if (event.button !== 0) return;
-      event.preventDefault();
+      downAt = Date.now();
       peek.setPointerCapture(event.pointerId);
-      showBefore(true);
+      held = true;
+      syncBefore();
     });
-    for (const type of ["pointerup", "pointercancel", "lostpointercapture", "blur"]) peek.addEventListener(type, () => showBefore(false));
-    peek.addEventListener("keydown", (event) => {
-      if (event.key === " " || event.key === "Enter") {
-        event.preventDefault();
-        showBefore(true);
+    const releasePointer = () => {
+      if (!downAt) return;
+      const elapsed = Date.now() - downAt;
+      downAt = 0;
+      held = false;
+      // Quick click (<180ms) toggles pinned state; sustained press releases back to After.
+      if (elapsed < 180) pinned = !pinned;
+      else pinned = false;
+      syncBefore();
+    };
+    peek.addEventListener("pointerup", releasePointer);
+    for (const type of ["pointercancel", "lostpointercapture"]) {
+      peek.addEventListener(type, () => {
+        if (!downAt) return;
+        downAt = 0;
+        held = false;
+        syncBefore();
+      });
+    }
+    // Keyboard / Voice Control / switch-access click with no pointerdown toggles pinned Before.
+    peek.addEventListener("click", (event) => {
+      if (event.detail === 0) {
+        pinned = !pinned;
+        syncBefore();
       }
     });
-    peek.addEventListener("keyup", (event) => {
-      if (event.key === " " || event.key === "Enter") showBefore(false);
-    });
   }
+  const canSpacePeek = (target) => target === slider || target === pan || radios.includes(target);
+  card.addEventListener?.("keydown", (event) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key === "b" || event.key === "B" || (event.key === " " && canSpacePeek(event.target))) {
+      event.preventDefault();
+      event.stopPropagation();
+      holdBefore(true);
+    }
+  });
+  card.addEventListener?.("keyup", (event) => {
+    if (event.key === "b" || event.key === "B" || (event.key === " " && canSpacePeek(event.target))) {
+      event.stopPropagation();
+      holdBefore(false);
+    }
+  });
   for (const control of [slider, pan]) {
     control.addEventListener("keydown", (event) => {
       if (event.key === " " || event.key === "b" || event.key === "B") {
         event.preventDefault();
-        showBefore(true);
+        holdBefore(true);
       }
     });
     control.addEventListener("keyup", (event) => {
-      if (event.key === " " || event.key === "b" || event.key === "B") showBefore(false);
+      if (event.key === " " || event.key === "b" || event.key === "B") holdBefore(false);
     });
-    control.addEventListener("blur", () => showBefore(false));
+    control.addEventListener("blur", () => {
+      if (held) holdBefore(false);
+    });
   }
 }
 
@@ -387,4 +471,101 @@ export function copy(lines, shown) {
   };
   if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(() => done(true), fallback);
   else fallback();
+}
+
+/**
+ * Interactive local `--review --serve` controls: live per-card quality target switching and one-click
+ * shrinking or WebP/AVIF writing against the loopback session endpoint.
+ */
+export function serveControls({ data, on, cards, ticks, update, status }) {
+  const token = data.serve.token;
+  const apply = document.getElementById("apply");
+  const sayStatus = (message) => {
+    status.textContent = message;
+    status.classList.toggle("hidden", !message);
+  };
+  const post = async (url, payload) => {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Slimdeer-Token": token },
+      body: JSON.stringify(payload),
+    });
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error || `Request failed (${res.status})`);
+    return body;
+  };
+
+  cards.forEach((card, index) => {
+    for (const radio of card.querySelectorAll(".target-pick input")) {
+      radio.addEventListener("change", async () => {
+        const wanted = radio.value === "auto" ? "auto" : Number(radio.value);
+        sayStatus(`Re-measuring ${data.images[index].paths[0]} at ${wanted === "auto" ? "auto" : `quality ${wanted}`}...`);
+        try {
+          const next = await post("/api/target", { index, target: wanted });
+          const image = data.images[index];
+          image.target = wanted;
+          image.compressed = next.compressed * image.count;
+          image.canRaise = (wanted === "auto" ? 0 : wanted) < 90;
+          image.suffix = `${wanted === "auto" ? "" : ` --target ${wanted}`}${data.format ? ` --format ${data.format}` : ""}`;
+          image.low = next.outcome === "hit" && Math.round(next.score) < 80;
+          card.classList.toggle("low-card", image.low);
+          const afterImg = card.querySelector("img.after");
+          if (afterImg) afterImg.src = next.after;
+          const labels = card.querySelectorAll(".labels b");
+          if (labels[1]) labels[1].textContent = unbroken(size(next.compressed));
+          const stats = card.querySelector(".facts > p");
+          if (stats) {
+            const each = image.count > 1 ? " each" : "";
+            const quality = next.outcome === "hit" ? `Quality ${Math.round(next.score)}/100: looks ${looks(next.score)}` : "Lossless: looks identical";
+            stats.textContent = "";
+            stats.append(unbroken(`${smaller(next.original, next.compressed)}% smaller, ${size(next.original)} → ${size(next.compressed)}${each} `));
+            const dot = document.createElement("span");
+            dot.className = "dot";
+            dot.setAttribute("aria-hidden", "true");
+            dot.textContent = "·";
+            const qual = document.createElement("span");
+            qual.className = `quality${image.low ? " low" : ""}`;
+            qual.textContent = quality;
+            stats.append(dot, " ", qual);
+          }
+          update();
+          sayStatus("");
+        } catch (err) {
+          sayStatus(err.message);
+        }
+      });
+    }
+  });
+
+  apply?.addEventListener("click", async () => {
+    const picks = data.images
+      .map((image, index) => (on[index] ? { index, target: image.target === "auto" ? undefined : image.target } : null))
+      .filter(Boolean);
+    if (picks.length === 0) return;
+    apply.disabled = true;
+    const label = apply.textContent;
+    apply.textContent = data.format ? "Writing..." : "Shrinking...";
+    try {
+      const result = await post("/api/apply", { picks });
+      for (const item of result.applied) {
+        on[item.index] = false;
+        ticks[item.index].disabled = true;
+        cards[item.index].classList.add("done");
+        let badge = cards[item.index].querySelector(".done-note");
+        if (!badge) {
+          badge = document.createElement("p");
+          badge.className = "done-note";
+          cards[item.index].querySelector(".head").after(badge);
+        }
+        badge.textContent = item.text;
+      }
+      update();
+      sayStatus(result.summary);
+    } catch (err) {
+      sayStatus(err.message);
+    } finally {
+      apply.textContent = label;
+      apply.disabled = !on.some(Boolean);
+    }
+  });
 }

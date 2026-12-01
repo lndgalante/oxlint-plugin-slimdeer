@@ -1,13 +1,15 @@
 // The way from the command to the lint rule: the README's quick start for the project the command
 // runs in, and the line that offers it to a person at a terminal after a run that found or shrank
 // images.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { compileFunction } from "node:vm";
 import { OLD_PACKAGE } from "./compat.js";
 import { readFlagged } from "./flagged.js";
-import { manifest, projectRoot } from "./project.js";
+import { RULE } from "./options.js";
+import { manifest, object, projectRoot } from "./project.js";
 import { runner, underVitePlus } from "./text.js";
+import { parseJsonc } from "./tsconfig.js";
 
 const README = "https://github.com/lndgalante/oxlint-plugin-slimdeer";
 // a project that depends on either has the rule: the package's name, and its name before 0.6.0
@@ -25,12 +27,15 @@ export const AGENTS = ["AI_AGENT", "CLAUDECODE", "CLAUDE_CODE", "CURSOR_AGENT", 
  */
 export function quickStart(cwd, env = process.env) {
   let names;
+  let root = null;
   try {
-    names = readPackage(cwd ?? process.cwd())?.names;
+    const dir = resolve(cwd ?? process.cwd());
+    names = readPackage(dir)?.names;
+    root = projectRoot(dir, null);
   } catch {
     // run in a folder deleted from under the shell: no package.json to go by
   }
-  return link(names ?? new Set(), env);
+  return link(names ?? new Set(), env, root);
 }
 
 /**
@@ -44,13 +49,14 @@ export function ruleLine({ cwd = process.cwd(), tty = Boolean(process.stdout.isT
   if (!tty || on(env.CI) || agent(env)) return null;
   const names = readPackage(cwd)?.names;
   if (!names || PACKAGES.some((name) => names.has(name))) return null;
-  for (let root = projectRoot(resolve(cwd), null); root !== null && dirname(root) !== root;) {
+  const home = projectRoot(resolve(cwd), null);
+  for (let root = home; root !== null && dirname(root) !== root;) {
     root = projectRoot(dirname(root), null);
     const above = root === null ? null : readPackage(root)?.names;
     if (above && PACKAGES.some((name) => above.has(name))) return null;
   }
   if (linted ?? (readFlagged(cwd) !== null)) return null;
-  return `slimdeer: for editor warnings on the next heavy image, run ${runner(env)} --init. ${link(names, env)}`;
+  return `slimdeer: for editor warnings on the next heavy image, run ${runner(env)} --init. ${link(names, env, home)}`;
 }
 
 /** Prints ruleLine() on stderr, where there is one. */
@@ -60,17 +66,35 @@ export function offerRule(options) {
 }
 
 /**
- * Tailored setup instructions for the project in `cwd` (`--init`): detects Vite+, ESLint or oxlint
- * and prints the install and config snippet without modifying any project files.
+ * Tailored setup instructions for the project in `cwd` (`--init`): detects Vite+, ESLint, Biome or
+ * oxlint and prints the install and config snippet without modifying any project files.
  */
 export function initGuide(cwd = process.cwd(), env = process.env) {
   const dir = resolve(cwd);
   const root = projectRoot(dir, dir);
   const pkg = readPackage(dir);
   const names = pkg?.names ?? new Set();
-  const tool = detectTool(names, env);
+  const tool = detectTool(names, env, root);
   const installed = PACKAGES.some((name) => names.has(name));
   const lines = [];
+
+  if (tool === "biome") {
+    lines.push("oxlint-plugin-slimdeer setup (Biome)");
+    if (!installed) lines.push("", "1. Install:", "   npm install --save-dev oxlint-plugin-slimdeer");
+    const step = installed ? 1 : 2;
+    lines.push(
+      "",
+      `${step}. Add an image check script to package.json (Biome doesn't lint image files directly):`,
+      '   "scripts": {',
+      '     "check:images": "oxlint-plugin-slimdeer --check"',
+      "   }",
+      "",
+      `${step + 1}. Check images locally or on pull requests:`,
+      "   npm run check:images",
+      '   npx oxlint-plugin-slimdeer --check --since "origin/main"',
+    );
+    return lines.join("\n");
+  }
 
   if (tool === "vite") {
     const config = ["vite.config.ts", "vite.config.mts", "vite.config.js", "vite.config.mjs"].find((file) => existsSync(join(root, file))) ?? "vite.config.ts";
@@ -135,6 +159,93 @@ export function initGuide(cwd = process.cwd(), env = process.env) {
   return lines.join("\n");
 }
 
+/**
+ * Applies the detected configuration on disk (`--init --write`): creates or merges `.oxlintrc.json`,
+ * creates `eslint.config.mjs`/`eslint.config.cjs`, or adds `check:images` to `package.json` for Biome.
+ * Never overwrites invalid configs or arbitrary JS config expressions.
+ */
+export function writeInit(cwd = process.cwd(), env = process.env) {
+  const dir = resolve(cwd);
+  const root = projectRoot(dir, dir);
+  const pkg = readPackage(dir);
+  const names = pkg?.names ?? new Set();
+  const tool = detectTool(names, env, root);
+  const installed = PACKAGES.some((name) => names.has(name));
+
+  if (tool === "oxlint") {
+    const config = [".oxlintrc.json", ".oxlintrc.jsonc"].find((file) => existsSync(join(root, file))) ?? ".oxlintrc.json";
+    const full = join(root, config);
+    const hasOxlint = names.has("oxlint");
+    const installHint = !installed || !hasOxlint
+      ? `\nNext, install: npm install --save-dev${!hasOxlint ? " --save-exact oxlint" : ""}${!installed ? " oxlint-plugin-slimdeer" : ""}`
+      : "\nRun: npx oxlint";
+    if (!existsSync(full)) {
+      const created = { jsPlugins: ["oxlint-plugin-slimdeer"], rules: { [RULE]: "warn" } };
+      writeFileSync(full, `${JSON.stringify(created, null, 2)}\n`);
+      return `Created ${config} with ${RULE}.${installHint}`;
+    }
+    const raw = readFileSync(full, "utf8");
+    const parsed = object(parseJsonc(raw));
+    if (!parsed) throw new Error(`${config} is not a JSON object; left untouched`);
+    const plugins = Array.isArray(parsed.jsPlugins) ? [...parsed.jsPlugins] : [];
+    const hasPlugin = plugins.some((entry) => entry === "oxlint-plugin-slimdeer" || (object(entry) && entry.specifier === "oxlint-plugin-slimdeer"));
+    const rules = { ...object(parsed.rules) };
+    if (hasPlugin && rules[RULE] !== undefined) return `${config} already configures ${RULE}.${installHint}`;
+    if (!hasPlugin) plugins.push("oxlint-plugin-slimdeer");
+    if (rules[RULE] === undefined) rules[RULE] = "warn";
+    // Only rewrite pure JSON; leave JSONC files with comments untouched so formatting stays intact.
+    if (!isPlainJson(raw)) return `${config} contains comments, so it was left untouched to preserve formatting:\n\n${initGuide(cwd, env)}`;
+    const updated = { ...parsed, jsPlugins: plugins, rules };
+    writeFileSync(full, `${JSON.stringify(updated, null, 2)}\n`);
+    return `Updated ${config} with ${RULE}.${installHint}`;
+  }
+
+  if (tool === "eslint") {
+    const existing = ["js", "mjs", "cjs", "ts", "mts", "cts"].map((ext) => `eslint.config.${ext}`).find((file) => existsSync(join(root, file)));
+    const installHint = !installed ? "\nNext, install: npm install --save-dev oxlint-plugin-slimdeer" : "\nRun: npx eslint .";
+    if (!existing) {
+      const target = pkg?.type === "commonjs" ? "eslint.config.cjs" : "eslint.config.mjs";
+      const content = target.endsWith(".cjs")
+        ? `const slimdeer = require("oxlint-plugin-slimdeer").default;\n\nmodule.exports = [\n  slimdeer.configs.recommended,\n];\n`
+        : `import slimdeer from "oxlint-plugin-slimdeer";\n\nexport default [\n  slimdeer.configs.recommended,\n];\n`;
+      writeFileSync(join(root, target), content);
+      return `Created ${target} with slimdeer.configs.recommended.${installHint}`;
+    }
+    const text = readFileSync(join(root, existing), "utf8");
+    if (text.includes("oxlint-plugin-slimdeer")) return `${existing} already references oxlint-plugin-slimdeer.${installHint}`;
+    return `${existing} already exists; merge manually so custom config helpers stay intact:\n\n${initGuide(cwd, env)}`;
+  }
+
+  if (tool === "biome") {
+    const pkgPath = join(root, "package.json");
+    if (existsSync(pkgPath)) {
+      const raw = readFileSync(pkgPath, "utf8");
+      const parsed = object(JSON.parse(raw));
+      if (parsed) {
+        parsed.scripts = { ...object(parsed.scripts) };
+        if (!parsed.scripts["check:images"]) {
+          const indent = /^(\s+)"/m.exec(raw)?.[1] ?? "  ";
+          parsed.scripts["check:images"] = "oxlint-plugin-slimdeer --check";
+          writeFileSync(pkgPath, `${JSON.stringify(parsed, null, indent)}\n`);
+          return `Added "check:images" script to package.json.${!installed ? "\nNext, install: npm install --save-dev oxlint-plugin-slimdeer" : "\nRun: npm run check:images"}`;
+        }
+        return `package.json already defines "check:images".`;
+      }
+    }
+  }
+
+  return initGuide(cwd, env);
+}
+
+function isPlainJson(text) {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function usesCommonJS(root, config, type) {
   if (config !== "eslint.config.js") return config?.endsWith(".cjs") || config?.endsWith(".cts");
   if (type) return type === "commonjs";
@@ -147,8 +258,12 @@ function usesCommonJS(root, config, type) {
   }
 }
 
-function detectTool(names, env) {
-  return underVitePlus(env) || names.has("vite-plus") ? "vite" : names.has("eslint") && !names.has("oxlint") ? "eslint" : "oxlint";
+function detectTool(names, env, root = null) {
+  if (underVitePlus(env) || names.has("vite-plus")) return "vite";
+  if (names.has("eslint") && !names.has("oxlint")) return "eslint";
+  if (names.has("oxlint")) return "oxlint";
+  if (names.has("@biomejs/biome") || (root && ["biome.json", "biome.jsonc"].some((file) => existsSync(join(root, file))))) return "biome";
+  return "oxlint";
 }
 
 /** Whether an environment variable is on: CI=false is how some scripts turn a CI mode off. */
@@ -161,10 +276,10 @@ function agent(env) {
   return AGENTS.some((name) => on(env[name])) || (env.EDITOR ?? "").includes("devin");
 }
 
-function link(names, env) {
+function link(names, env, root = null) {
   // run by Vite+, the commands printed start with vp exec, and a workspace package may name no
   // vite-plus of its own
-  const tool = detectTool(names, env);
+  const tool = detectTool(names, env, root);
   // as GitHub makes a heading's anchor: "Quick start with Vite+" loses its +
   return `${README}#quick-start-with-${tool}`;
 }

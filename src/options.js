@@ -5,7 +5,7 @@ export const RULE = "slimdeer/compressible-image";
 
 // Lighthouse flags an image from 4 KiB of savings; 10% keeps already-tight files quiet.
 export const THRESHOLDS = { minSavedBytes: 4096, minSavedPercent: 10 };
-export const DEFAULTS = { ...THRESHOLDS, target: "auto", measure: "auto", scan: "project", exclude: [] };
+export const DEFAULTS = { ...THRESHOLDS, target: "auto", measure: "auto", scan: "project", unreferenced: "summary", exclude: [] };
 
 export const SCHEMA = [
   {
@@ -16,6 +16,7 @@ export const SCHEMA = [
       target: { anyOf: [{ const: "auto" }, { type: "number", minimum: 0, maximum: 100 }] },
       measure: { enum: ["auto", "always", "never"] },
       scan: { enum: ["project", "referenced"] },
+      unreferenced: { enum: ["summary", "flag", "error"] },
       exclude: { type: "array", items: { type: "string", minLength: 1 } },
     },
     additionalProperties: false,

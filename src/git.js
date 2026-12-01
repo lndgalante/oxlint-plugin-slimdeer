@@ -15,11 +15,11 @@
 // skip-worktree, one its stat cache gets wrong, or one a filter or an end-of-line rule rewrites.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { closeSync, lstatSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, extname, join, resolve } from "node:path";
+import { basename, dirname, extname, join, resolve } from "node:path";
 import { EXTENSIONS, pointer } from "./images.js";
-import { inside, physical } from "./paths.js";
+import { CASELESS, inside, physical, within } from "./paths.js";
 import { pathFrom } from "./text.js";
 
 // A git that hangs (a network drive, a filter waiting on a server) mustn't hold the command: past
@@ -219,21 +219,23 @@ function ask(folder, images) {
 /**
  * PNG and JPEG files changed in git, relative to `cwd`: with `staged`, those staged in the index
  * (`git diff --cached`); with `since` (a git ref or range), those added or modified since `since`
- * (relative to the merge-base with HEAD for a single ref, else the range as typed). Returns
- * `{ files }`, with an `index` reader for staged blobs, or `{ error }`. Close the reader after use.
+ * (relative to the merge-base with HEAD for a single ref, else the range as typed). Scoped to
+ * `inputs` when given, else to `cwd`. Returns `{ files }`, with an `index` reader for staged blobs,
+ * or `{ error }`. Close the reader after use.
  */
-export function changedImages(cwd, { staged = false, since } = {}) {
+export function changedImages(cwd, { staged = false, since, inputs = [] } = {}) {
   cwd = resolve(cwd);
   // Keep hook env vars (like GIT_INDEX_FILE during `git commit -a`) so --staged sees the active index.
   const run = (dir, args, statuses = [0]) => git(dir, args, undefined, statuses, true);
   const top = run(cwd, ["rev-parse", "--show-toplevel"]);
   if (top.error) return { error: top.error };
   const root = physical(resolve(top.stdout.replace(/\r?\n$/, "")));
+  const inScope = scopeMatcher(cwd, inputs);
   if (staged) {
     // Without rename detection each new name gets one record, including rename destinations.
     const diff = run(root, ["diff", "--cached", "--ita-invisible-in-index", "--raw", "--no-abbrev", "--no-renames", "--diff-filter=AMT", "-z", "--"]);
     if (diff.error) return diff;
-    return stagedImages(diff.stdout, root, cwd);
+    return stagedImages(diff.stdout, root, cwd, inScope);
   }
   if (!since || since.startsWith("-")) return { error: `invalid git revision ${since ?? ""}`.trim() };
   let diff;
@@ -260,22 +262,40 @@ export function changedImages(cwd, { staged = false, since } = {}) {
       continue;
     }
     const disk = physical(full);
-    if (seen.has(disk)) continue;
+    if (!inScope(disk) || seen.has(disk)) continue;
     seen.add(disk);
     files.push(pathFrom(here, disk));
   }
   return { files };
 }
 
+/** Builds a predicate checking whether a resolved path falls under `inputs` (or `cwd` by default). */
+function scopeMatcher(cwd, inputs) {
+  const here = physical(cwd);
+  const fold = (p) => (CASELESS ? p.toLowerCase() : p);
+  const targets = (inputs.length ? inputs : ["."]).map((input) => {
+    const spelled = resolve(cwd, input);
+    const real = existsSync(spelled) ? physical(spelled) : resolve(here, pathFrom(cwd, spelled));
+    return fold(real);
+  });
+  return (candidate) => {
+    const real = existsSync(candidate) ? physical(candidate) : join(physical(dirname(candidate)), basename(candidate));
+    const folded = fold(real);
+    return targets.some((target) => within(target, folded));
+  };
+}
+
 /** Pins each regular image to the blob in the active index, including a commit hook's alternate index. */
-function stagedImages(raw, root, cwd) {
+function stagedImages(raw, root, cwd, inScope) {
   const fields = raw.split("\0");
   const here = physical(cwd);
   const blobs = new Map();
   for (let i = 0; i + 1 < fields.length; i += 2) {
     const [, mode, , oid] = fields[i].split(" ");
     const name = fields[i + 1];
-    if (mode.startsWith("100") && EXTENSIONS.includes(extname(name).toLowerCase())) blobs.set(pathFrom(here, resolve(root, name)), oid);
+    if (!mode.startsWith("100") || !EXTENSIONS.includes(extname(name).toLowerCase())) continue;
+    const full = resolve(root, name);
+    if (inScope(full)) blobs.set(pathFrom(here, full), oid);
   }
   let folder;
   let next = 0;

@@ -11,6 +11,7 @@ import { appendJobSummary, block, capital, code, inCheckout, prose, table } from
 import { measureAll, shortened } from "./measure.js";
 import { mentions } from "./mentions.js";
 import { THRESHOLDS } from "./options.js";
+import { physical, within } from "./paths.js";
 import { projectRoot } from "./project.js";
 import { offerRule } from "./setup.js";
 import { KEPT } from "./shrink.js";
@@ -43,7 +44,7 @@ export async function check(inputs, options = {}) {
   // each as it's found: a mistyped path shouldn't wait for minutes of measuring
   const onError = ({ path, message }) => console.error(printable(`${path}: ${shortened(message)}`));
   // an error that may clear on its own names the run to repeat, as typed
-  const again = `--check${options.index ? " --staged" : ""}${options.format ? ` --format ${options.format}` : ""}`;
+  const again = `--check${options.index ? " --staged" : options.since ? ` --since ${options.since}` : ""}${options.format ? ` --format ${options.format}` : ""}`;
   const result = await measureAll(inputs, { ...settingsOf(options), onError, again, index: options.index });
   // on stderr as the errors are, though none is one: the exit code goes by the rest (print())
   for (const line of knownLines(result.known)) console.error(printable(line));
@@ -84,6 +85,9 @@ export function print(inputs, result, options = {}) {
     console.log(JSON.stringify(report(shown, settings)));
   } else {
     const says = tell(inputs, shown, settings);
+    if (settings.github) {
+      for (const annotation of githubAnnotations(shown, settings)) console.log(annotation);
+    }
     says.lines.forEach((line, i) => {
       console.log(printable(line));
       // right after the "checked" line, which follows the rows
@@ -147,8 +151,8 @@ export function cautionsOf(result, settings, show) {
 }
 
 /** A check's options, with the defaults filled in and the folder it runs in as a full path. */
-function settingsOf({ cwd, target, format, minSavedBytes = THRESHOLDS.minSavedBytes, minSavedPercent = THRESHOLDS.minSavedPercent, exclude = [], cacheDir, jobs, source, staged } = {}) {
-  return { cwd: resolve(cwd ?? process.cwd()), target, format, minSavedBytes, minSavedPercent, exclude, cacheDir, jobs, source, staged };
+function settingsOf({ cwd, target, format, minSavedBytes = THRESHOLDS.minSavedBytes, minSavedPercent = THRESHOLDS.minSavedPercent, exclude = [], cacheDir, jobs, source, staged, since, filterPaths, github } = {}) {
+  return { cwd: resolve(cwd ?? process.cwd()), target, format, minSavedBytes, minSavedPercent, exclude, cacheDir, jobs, source, staged, since, filterPaths, github };
 }
 
 /**
@@ -217,14 +221,14 @@ function tell(inputs, result, settings, { review = false, platform = process.pla
   };
   const note = (words, command, end) => says.notes.push(part(words, command, end));
   // the same check again, as the paths were given: none for the folder it runs in
-  const args = inputs.length === 1 && resolve(cwd, inputs[0]) === cwd ? [] : inputs;
+  const args = settings.staged || settings.since !== undefined ? (settings.filterPaths ?? []) : inputs.length === 1 && resolve(cwd, inputs[0]) === cwd ? [] : inputs;
 
   if (builds.length) {
     const images = builds.reduce((sum, build) => sum + build.images, 0);
     const paths = builds.map(({ path }) => path);
     const folders = (show) => (paths.length === 1 ? `${show(paths[0])}, Gatsby's build output` : `Gatsby's build output (${paths.map(show).join(", ")})`);
     // a review's run takes this one's paths as well
-    note((show) => `left out ${count(images, "image")} in ${folders(show)}; to ${review ? "review" : "check"} ${images === 1 ? "it" : "them"} too`, rerun(review ? [...inputs, ...paths] : paths, settings, platform));
+    note((show) => `left out ${count(images, "image")} in ${folders(show)}; to ${review ? "review" : "check"} ${images === 1 ? "it" : "them"} too`, rerun(review ? [...inputs, ...paths] : paths, { ...settings, since: undefined }, platform));
   }
   const pointers = errors.filter(({ message }) => message === LFS).length;
   if (pointers) {
@@ -232,7 +236,8 @@ function tell(inputs, result, settings, { review = false, platform = process.pla
     note(() => `${which}: git lfs pull fetches ${pointers === 1 ? "it" : "them"} (in GitHub Actions, check out with lfs: true)`);
   }
   // files a walk found that slimdeer won't take, which every check would find again; one named is meant
-  const named = new Set(inputs.map((input) => resolve(cwd, input)));
+  const explicit = settings.source ? (settings.filterPaths ?? []) : inputs;
+  const named = new Set(explicit.map((input) => resolve(cwd, input)));
   const strays = errors.filter(({ file, message }) => !named.has(file) && REFUSED.some((start) => message.startsWith(start)));
   if (strays.length) {
     const one = strays.length === 1;
@@ -290,7 +295,7 @@ const SHRINKS = {
     const biggest = bySize(declined).slice(0, COMMAND_ROWS).map(({ path }) => path);
     return [
       () => `${count(declined.length, "image")} can't be made smaller without a visible difference (${one ? "its" : "their"} best quality is below ${FLOOR}), so ${one ? "it isn't" : "they aren't"} listed; to try ${which} at a lower target`,
-      checkCommand(biggest, { ...settings, target: LOWER }, platform),
+      checkCommand(biggest, { ...settings, since: undefined, target: LOWER }, platform),
     ];
   },
   /** The images for which no smaller file reaches the target, as part()'s words, as shrink.js says it of one image. */
@@ -345,7 +350,7 @@ function copies(format) {
       const biggest = bySize(declined).slice(0, COMMAND_ROWS).map(({ path }) => path);
       return [
         (show) => `${one ? `${show(declined[0].path)} isn't` : `${declined.length} images aren't`} ${place}: shrunk in place ${one ? "it doesn't" : "they don't"} reach quality ${FLOOR}, so there is no quality to match; to choose one${declined.length > COMMAND_ROWS ? ` for the ${COMMAND_ROWS} biggest` : ""}`,
-        checkCommand(biggest, { ...settings, target: SUGGESTED }, platform),
+        checkCommand(biggest, { ...settings, since: undefined, target: SUGGESTED }, platform),
       ];
     },
     missed: (missed, target, place) => copyMissed(missed, format, target, place),
@@ -595,4 +600,26 @@ function markdown({ rows, known = [], errors, format }, { cwd }, says, cautions 
   if (rows.length) blocks.push(...run(says.preview));
   if (says.shrink) blocks.push(...run(says.shrink));
   return `\n${blocks.join("\n\n")}\n`;
+}
+
+/** GitHub Actions workflow commands (`::warning` / `::error`) on image files themselves (`--github`). */
+function githubAnnotations(shown, settings) {
+  const workspace = process.env.GITHUB_WORKSPACE ? physical(process.env.GITHUB_WORKSPACE) : null;
+  const fileAttr = (file, fallback) => {
+    const disk = file ? physical(file) : null;
+    const rel = workspace && disk && within(workspace, disk) ? pathFrom(workspace, disk) : fallback;
+    return rel.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A").replace(/:/g, "%3A").replace(/,/g, "%2C");
+  };
+  const dataText = (text) => printable(text).replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
+  const view = viewOf(shown.format);
+  const lines = [];
+  for (const row of bySaving(shown.rows)) {
+    const cmd = settings.staged ? "" : ` Run: ${shrinkCommand([row.path], settings.target, "linux", shown.format).text}`;
+    const body = view.row(row).slice(row.path.length + 2) + cmd;
+    lines.push(`::warning file=${fileAttr(row.file, row.path)},title=slimdeer::${dataText(`${basename(row.file)}: ${body}`)}`);
+  }
+  for (const err of shown.errors) {
+    lines.push(`::error file=${fileAttr(err.file, err.path)},title=slimdeer::${dataText(err.message)}`);
+  }
+  return lines;
 }

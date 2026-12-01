@@ -56,8 +56,9 @@ function readChain(file, seen) {
 }
 
 function merge(base, own) {
+  const plugins = [...(Array.isArray(base.jsPlugins) ? base.jsPlugins : []), ...(Array.isArray(own.jsPlugins) ? own.jsPlugins : [])];
   return {
-    jsPlugins: own.jsPlugins ?? base.jsPlugins,
+    jsPlugins: plugins.length ? plugins : (own.jsPlugins ?? base.jsPlugins),
     rules: { ...object(base.rules), ...object(own.rules) },
     settings: mergeSettings(base.settings, own.settings),
   };
@@ -73,7 +74,8 @@ function mergeSettings(base, own) {
 
 function renamedPlugin(jsPlugins) {
   if (!Array.isArray(jsPlugins)) return null;
-  for (const plugin of jsPlugins) {
+  for (let i = jsPlugins.length - 1; i >= 0; i--) {
+    const plugin = jsPlugins[i];
     if (object(plugin) && plugin.specifier === PACKAGE && typeof plugin.name === "string" && plugin.name) return plugin.name;
   }
   return null;

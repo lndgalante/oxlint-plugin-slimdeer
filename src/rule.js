@@ -95,7 +95,7 @@ const rule = {
 
   create(context) {
     const options = { ...DEFAULTS, ...context.options[0] };
-    const { minSavedBytes, minSavedPercent, measure, scan } = options;
+    const { minSavedBytes, minSavedPercent, measure, scan, unreferenced } = options;
     const thresholds = { minSavedBytes, minSavedPercent };
     const target = options.target === "auto" ? undefined : options.target;
     // the rule as the config names the plugin
@@ -108,7 +108,7 @@ const rule = {
     const { publicDirs, exclude, off } = project;
     const { dir, local, lookup } = resultsFor(root, settings.cacheDir, context.cwd);
     const find = finder(from, root, project);
-    const frameworks = optimizers(context, project.depends, [...between(dirname(from), root), root]);
+    const frameworks = optimizers(context, project.depends, [...between(dirname(from), root), root], from);
     // a path as the person running the linter would type it
     const shown = (file) => pathFrom(context.cwd, file);
     // What a --check the rule prints names, to look where the lint does: the project's folder, or the
@@ -126,7 +126,7 @@ const rule = {
     const disabled = (at) => (offAt ??= disabledAt(context.sourceCode, id))(at);
     let keptAt; // whether a comment there says to keep the image, read on first use
     const kept = (at) => (keptAt ??= keeps())(at);
-    run.watch(root, { minSavedBytes, minSavedPercent, target, dir, scan, exclude, publicDirs }, from);
+    run.watch(root, { minSavedBytes, minSavedPercent, target, dir, scan, unreferenced, exclude, publicDirs }, from);
 
     // The linter hides a warning a comment turns off by itself, but the image mustn't count as
     // flagged either, or --flagged would rewrite an image someone chose to keep. ESLint's
@@ -244,7 +244,7 @@ const rule = {
       notice(`known ${path}`, `slimdeer: ${shown(file)}: ${knownLine(bug, target, { rule: pattern, start })}`);
     }
 
-    return {
+    const scriptVisitors = {
       Literal(node) {
         if (typeof node.value === "string") check(node, node.value);
       },
@@ -319,6 +319,19 @@ const rule = {
         run.share();
       },
     };
+    if (typeof context.sourceCode?.parserServices?.defineTemplateBodyVisitor === "function") {
+      return context.sourceCode.parserServices.defineTemplateBodyVisitor(
+        {
+          VLiteral(node) {
+            if (typeof node.value === "string") check(node, node.value);
+          },
+          Literal: scriptVisitors.Literal,
+          TemplateLiteral: scriptVisitors.TemplateLiteral,
+        },
+        scriptVisitors,
+      );
+    }
+    return scriptVisitors;
 
     /**
      * Measures `files` (none cached yet) while the lint waits. The batch says what the wait is for

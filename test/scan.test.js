@@ -83,6 +83,12 @@ test("exclusions match root-relative files, directories and simple globs", () =>
   assert.equal(matches("public/raw", "public/raw/**"), true);
   assert.equal(matches("public/a[1].png", "public/a[1].png"), true);
   assert.equal(matches("public/a1.png", "public/a[1].png"), false);
+  // "/" strips to empty and must not match relative(root, root) === "" and wipe out the whole project,
+  // while "." and "./" explicitly exclude the project root.
+  assert.equal(excluded(root, root, ["/"]), false);
+  assert.equal(matches("public/photo.png", "/"), false);
+  assert.equal(matches("public/photo.png", "."), true);
+  assert.equal(matches("public/photo.png", "./"), true);
 });
 
 test("excluded directories are pruned with exclusions relative to the requested base", () => {

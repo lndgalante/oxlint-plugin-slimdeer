@@ -49,9 +49,10 @@ export function counter(running, periodic, { write = say, tty = isatty(2) } = {}
   };
 }
 
-/** fill()'s onStart: how many images go to the engine. On a terminal the count then rewrites this line. */
-export function startLine(total) {
-  firstLine(`slimdeer: measuring ${count(total, "image")} not in the cache yet...`);
+/** fill()'s onStart: how many images go to the engine (and the largest camera original, if >= 4 MP). */
+export function startLine(total, large) {
+  const detail = large ? ` (${large.name}, ${Math.round(large.pixels / 1e6)} MP — large photos can take a minute)` : "";
+  firstLine(`slimdeer: measuring ${count(total, "image")} not in the cache yet${detail}...`);
 }
 
 /**

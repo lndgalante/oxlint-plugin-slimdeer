@@ -11,6 +11,7 @@ const OPTIMIZERS = [
     modules: new Set(["next/image", "next/legacy/image", "next/future/image"]),
     // its default export, under any name
     exports: "default",
+    strings: true,
     // unoptimized serves the file as it is, and so may a loader of its own or spread props
     serves: (attribute) => attribute.type === "JSXAttribute" && attribute.name.name !== "loader" && (attribute.name.name !== "unoptimized" || isFalse(attribute.value)),
     config: { files: ["next.config.js", "next.config.mjs", "next.config.cjs", "next.config.ts", "next.config.mts"], off: /\b(?:unoptimized|loaderFile)\b/ },
@@ -19,6 +20,9 @@ const OPTIMIZERS = [
     name: "astro:assets",
     modules: new Set(["astro:assets"]),
     exports: new Set(["Image", "Picture"]),
+    functions: new Set(["getImage"]),
+    // Astro passes string paths (public/) through untouched; only imported assets are re-encoded.
+    strings: false,
     serves: (attribute) => attribute.type === "JSXAttribute",
     config: { files: ["astro.config.mjs", "astro.config.js", "astro.config.ts", "astro.config.mts", "astro.config.cjs"], off: /\bpassthroughImageService\b/ },
   },
@@ -26,28 +30,33 @@ const OPTIMIZERS = [
     name: "@nuxt/image",
     modules: new Set(["@nuxt/image", "#components"]),
     exports: new Set(["NuxtImg", "NuxtPicture"]),
+    vueTags: new Set(["NuxtImg", "NuxtPicture", "nuxt-img", "nuxt-picture"]),
+    strings: true,
     serves: (attribute) => attribute.type === "JSXAttribute" && !(attribute.name.name === "provider" && isString(attribute.value, "none")),
     // Nuxt registers its components for every file: a project that depends on it renders them unimported
     global: "@nuxt/image",
+    config: { files: ["nuxt.config.ts", "nuxt.config.js", "nuxt.config.mjs", "nuxt.config.mts"], off: /\bprovider\s*:\s*["']none["']/ },
   },
 ];
 
 /**
- * The image components one linted file (`context`) imports, for a project that depends on
+ * The image components one linted file (`context`, at `from`) imports, for a project that depends on
  * `depends`, with its framework configs looked for in `folders`, nearest first: `ImportDeclaration`
  * notes each import, and `reencoded(found)` says which of the images `found` ([{ node, file, frames }])
  * a framework re-encodes, as a Map of their physical paths to its name ("next/image", "astro:assets",
- * "@nuxt/image"): those whose every mention in the file goes through that framework's component,
- * where its nearest config doesn't turn re-encoding off.
+ * "@nuxt/image"): those whose every mention in the file goes through that framework's component or
+ * helper, where its nearest config doesn't turn re-encoding off.
  */
-export function optimizers(context, depends, folders) {
-  const bound = new Map(OPTIMIZERS.map((optimizer) => [optimizer, new Map()])); // local name -> its import's identifier
+export function optimizers(context, depends, folders, from = "") {
+  const bound = new Map(OPTIMIZERS.map((optimizer) => [optimizer, new Map()])); // local tag -> import identifier
+  const calls = new Map(OPTIMIZERS.map((optimizer) => [optimizer, new Map()])); // local fn -> import identifier
   const globals = new Set(OPTIMIZERS.filter(({ global }) => global && depends.has(global)));
+  const ext = from.endsWith(".astro") ? ".astro" : from.endsWith(".vue") ? ".vue" : "";
 
-  // the nearest variable that holds a value named as the JSX tag `tag`, or null
-  const binding = (tag) => {
-    for (let scope = context.sourceCode.getScope(tag); scope; scope = scope.upper) {
-      const variable = scope.set.get(tag.name);
+  // the nearest variable that holds a value named as `name` at `at`, or null
+  const binding = (at, name = at.name) => {
+    for (let scope = context.sourceCode.getScope(at); scope; scope = scope.upper) {
+      const variable = scope.set.get(name);
       if (variable && variable.isValueVariable !== false) return variable;
     }
     return null;
@@ -59,21 +68,63 @@ export function optimizers(context, depends, folders) {
     if (imports.has(tag.name) && !/^[a-z]/.test(tag.name)) return binding(tag)?.identifiers.includes(imports.get(tag.name)) ?? false;
     return globals.has(optimizer) && optimizer.exports.has(tag.name) && binding(tag) === null;
   };
-  // which optimizer's component takes `node` as its whole `src` prop, if it re-encodes it, else null
-  const element = (node) => {
+  // which optimizer's JSX or Vue template component takes `node` as its whole `src` prop, else null
+  const element = (node, fromImport) => {
+    if (node.type === "VLiteral" || node.parent?.type === "VExpressionContainer") return vueElement(node, fromImport);
     const attribute = node.parent?.type === "JSXExpressionContainer" ? node.parent.parent : node.parent;
     if (attribute?.type !== "JSXAttribute" || attribute.name.name !== "src") return null;
     const { name, attributes } = attribute.parent;
-    const optimizer = OPTIMIZERS.find((each) => renders(name, each));
+    const optimizer = OPTIMIZERS.find((each) => (fromImport || each.strings) && renders(name, each));
     return optimizer && attributes.every(optimizer.serves) ? optimizer.name : null;
+  };
+  // which optimizer's Vue <template> element (vue-eslint-parser) takes `node` as its `src` prop, else null
+  const vueElement = (node, fromImport) => {
+    const attribute = node.parent?.type === "VExpressionContainer" ? node.parent.parent : node.parent;
+    if (attribute?.type !== "VAttribute") return null;
+    const isSrc = !attribute.directive ? attribute.key.name === "src" : attribute.key.name.name === "bind" && attribute.key.argument?.name === "src";
+    if (!isSrc) return null;
+    const tag = attribute.parent;
+    if (tag?.type !== "VStartTag") return null;
+    const rawName = tag.parent?.rawName ?? "";
+    const optimizer = OPTIMIZERS.find((each) => {
+      if (!fromImport && !each.strings) return false;
+      if (bound.get(each).has(rawName)) return true;
+      return globals.has(each) && each.vueTags?.has(rawName);
+    });
+    if (!optimizer) return null;
+    const safe = tag.attributes.every((attr) => {
+      if (attr.directive) return !(attr.key.name.name === "bind" && attr.key.argument === null);
+      return !(attr.key.name === "provider" && attr.value?.value === "none");
+    });
+    return safe ? optimizer.name : null;
+  };
+  // which optimizer helper call (e.g. getImage({ src: hero })) takes `identifier`, else null
+  const helperCall = (identifier) => {
+    const prop = identifier.parent;
+    if (prop?.type !== "Property" || prop.computed || prop.value !== identifier) return null;
+    const keyName = prop.key.name ?? prop.key.value;
+    if (keyName !== "src") return null;
+    const obj = prop.parent;
+    if (obj?.type !== "ObjectExpression" || !obj.properties.every((item) => item.type === "Property")) return null;
+    const call = obj.parent;
+    if (call?.type !== "CallExpression" || call.arguments[0] !== obj || call.callee.type !== "Identifier") return null;
+    for (const [optimizer, fnMap] of calls) {
+      if (fnMap.has(call.callee.name) && binding(call.callee)?.identifiers.includes(fnMap.get(call.callee.name))) return optimizer.name;
+    }
+    return null;
   };
   // which optimizer renders every use of `node`, a string or the import it is the source of, or null
   const rendered = (node) => {
-    if (node.parent?.type !== "ImportDeclaration") return element(node);
-    const uses = context.sourceCode.getDeclaredVariables(node.parent).flatMap((variable) => variable.references);
-    if (uses.length === 0) return null;
-    const first = element(uses[0].identifier);
-    return first && uses.every((use) => element(use.identifier) === first) ? first : null;
+    if (node.parent?.type !== "ImportDeclaration") return element(node, false);
+    const variables = context.sourceCode.getDeclaredVariables(node.parent);
+    const uses = variables.flatMap((variable) => variable.references);
+    if (uses.length === 0) {
+      if (!ext || variables.length !== 1) return null;
+      return sfcTemplateUse(from, ext, variables[0].name, bound, globals);
+    }
+    const kindOf = (id) => element(id, true) ?? helperCall(id);
+    const first = kindOf(uses[0].identifier);
+    return first && uses.every((use) => kindOf(use.identifier) === first) ? first : null;
   };
 
   return {
@@ -85,10 +136,14 @@ export function optimizers(context, depends, folders) {
         const imported = specifier.imported?.name ?? specifier.imported?.value;
         const named = optimizer.exports === "default" ? specifier.type === "ImportDefaultSpecifier" || imported === "default" : specifier.type === "ImportSpecifier" && optimizer.exports.has(imported);
         if (named) bound.get(optimizer).set(specifier.local.name, specifier.local);
+        if (specifier.type === "ImportSpecifier" && optimizer.functions?.has(imported)) {
+          calls.get(optimizer).set(specifier.local.name, specifier.local);
+        }
       }
     },
     reencoded(found) {
-      if (globals.size === 0 && [...bound.values()].every((imports) => imports.size === 0)) return new Map();
+      const anyBound = [...bound.values(), ...calls.values()].some((map) => map.size > 0);
+      if (globals.size === 0 && !anyBound) return new Map();
       const every = new Map(); // image path -> the optimizer every mention so far goes through, or null
       for (const { node, file, frames } of found) {
         const path = physical(file);
@@ -123,4 +178,46 @@ function isFalse(value) {
 function isString(value, expected) {
   const literal = value?.type === "JSXExpressionContainer" ? value.expression : value;
   return literal?.type === "Literal" && literal.value === expected;
+}
+
+const TAG = /<([A-Za-z][\w$-]*)\b((?:"[^"]*"|'[^']*'|`[^`]*`|\{[^{}]*\}|[^>])*)>/g;
+
+/**
+ * When oxlint lints only the script/frontmatter block of an `.astro` or `.vue` file, checks the
+ * file's template body to see if every mention of `ident` is passed as `src` to an optimizer tag.
+ */
+function sfcTemplateUse(file, ext, ident, bound, globals) {
+  const body = readProject(file, (text) => {
+    if (text === null) return null;
+    if (ext === ".astro") return text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "").replace(/<!--[\s\S]*?-->/g, "");
+    return [...text.matchAll(/<template\b[^>]*>([\s\S]*?)<\/template>/gi)].map((m) => m[1]).join("\n").replace(/<!--[\s\S]*?-->/g, "");
+  });
+  if (!body) return null;
+  const escaped = ident.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const total = [...body.matchAll(new RegExp(`(?<![.\\w$])${escaped}(?![\\w$])`, "g"))].length;
+  if (total === 0) return null;
+
+  let matched = 0;
+  let foundName = null;
+  for (const [, tagName, attrs] of body.matchAll(TAG)) {
+    const optimizer = OPTIMIZERS.find((each) => {
+      if (ext === ".astro") return each.name === "astro:assets" && bound.get(each).has(tagName);
+      if (each.name !== "@nuxt/image") return false;
+      return bound.get(each).has(tagName) || (globals.has(each) && each.vueTags?.has(tagName));
+    });
+    if (!optimizer) continue;
+    if (ext === ".astro") {
+      if (/\{\s*\.\.\./.test(attrs)) continue;
+      const hits = [...attrs.matchAll(new RegExp(`\\bsrc\\s*=\\s*\\{\\s*${escaped}\\s*\\}`, "g"))].length + (ident === "src" ? [...attrs.matchAll(/\{\s*src\s*\}/g)].length : 0);
+      if (!hits) continue;
+      matched += hits;
+    } else {
+      if (/\bv-bind\s*=\s*["']/.test(attrs) || /\bprovider\s*=\s*["']none["']/.test(attrs)) continue;
+      const hits = [...attrs.matchAll(new RegExp(`(?:^|\\s)(?::|v-bind:)src\\s*=\\s*(?:"\\s*${escaped}\\s*"|'\\s*${escaped}\\s*')`, "g"))].length;
+      if (!hits) continue;
+      matched += hits;
+    }
+    foundName = foundName === null || foundName === optimizer.name ? optimizer.name : false;
+  }
+  return foundName && matched === total ? foundName : null;
 }

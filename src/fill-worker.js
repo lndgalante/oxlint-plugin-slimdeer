@@ -8,7 +8,7 @@ const { request, signal, port } = workerData;
 // says what it measures once the batch holds the lock, so a thread that waited for another's batch
 // (ESLint's --concurrency) and finds it all cached says nothing. On a terminal the count rewrites it.
 const progress = request.progress ? progressLine() : undefined;
-const onStart = request.progress ? startLine : undefined;
+const onStart = request.progress ? (total, _folders, large) => startLine(total, large) : undefined;
 let reply;
 try {
   reply = { result: await fill(request, progress, onStart) };

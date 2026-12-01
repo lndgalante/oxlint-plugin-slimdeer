@@ -95,8 +95,10 @@ export function projectFiles(root, extensions, minSize = 0, maxSize = Infinity, 
  * leaves out the folder public/Originals.
  */
 function glob(pattern) {
-  const path = pattern.replace(/\\/g, "/").replace(/^(?:\.\/)+|^\/+|\/+$/g, "");
-  if (path === ".") return /^/;
+  const trimmed = pattern.replace(/\\/g, "/").replace(/\/+$/g, "");
+  if (trimmed === "." || /^(?:\.\/)+\.?$/.test(trimmed)) return /^/;
+  const path = trimmed.replace(/^(?:\.\/)+|^\/+/g, "");
+  if (!path) return /(?!)/;
   let source = "";
   for (let i = 0; i < path.length; i++) {
     const char = path[i];

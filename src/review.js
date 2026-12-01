@@ -4,10 +4,10 @@
 // is a file, and opens only with --open.
 import { spawn } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { isAbsolute, join, relative, resolve, sep, win32 } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep, win32 } from "node:path";
 import { pathToFileURL } from "node:url";
 import { peakOf, pool } from "./batch.js";
-import { convertKey, key, makeDir } from "./cache.js";
+import { convertKey, key, makeDir, read, write } from "./cache.js";
 import { cautionsOf, checkCopyNames, knownLines, knownText, listing, notes, print, saving } from "./check.js";
 import { measureAll, shortened } from "./measure.js";
 import { cautions, FORMATS } from "./convert.js";
@@ -34,10 +34,10 @@ const SETTLE = 2000;
  * written or there's nothing to review, 2 when an image couldn't be measured or previewed (the page
  * still shows the rest); an image a known bug of the engine keeps from being measured is neither.
  */
-export async function review(inputs, { cwd = process.cwd(), target, minSavedBytes, minSavedPercent, exclude, cacheDir: customCacheDir, open = false, flagged, format, jobs, source, index: stagedIndex } = {}) {
+export async function review(inputs, { cwd = process.cwd(), target, minSavedBytes, minSavedPercent, exclude, cacheDir: customCacheDir, open = false, serve = false, flagged, format, jobs, source, since, filterPaths, index: stagedIndex } = {}) {
   cwd = resolve(cwd);
   // what an error that may clear on its own says to run again: this review, not --check
-  const again = `--review${flagged ? " --flagged" : stagedIndex ? " --staged" : ""}${format ? ` --format ${format}` : ""}`;
+  const again = `--review${flagged ? " --flagged" : stagedIndex ? " --staged" : since ? ` --since ${since}` : ""}${format ? ` --format ${format}` : ""}`;
   // the local cache, never a --cache-dir that may be committed
   const folder = reviewFolder(projectRoot(cwd, cwd));
   // Measuring saves previews here. If node_modules is read-only, a same-format review can still
@@ -52,7 +52,7 @@ export async function review(inputs, { cwd = process.cwd(), target, minSavedByte
       previewDir = undefined;
     }
   }
-  const options = { cwd, target, minSavedBytes, minSavedPercent, exclude, cacheDir: customCacheDir, again, staged: Boolean(stagedIndex), ...(previewDir && { previewDir }), ...(format && { format }), ...(jobs !== undefined && { jobs }), ...(source !== undefined && { source }) };
+  const options = { cwd, target, minSavedBytes, minSavedPercent, exclude, cacheDir: customCacheDir, again, staged: Boolean(stagedIndex), ...(since !== undefined && { since }), ...(filterPaths !== undefined && { filterPaths }), ...(previewDir && { previewDir }), ...(format && { format }), ...(jobs !== undefined && { jobs }), ...(source !== undefined && { source }) };
   // an image changed since the lint isn't the one it flagged (flagged.js): neither measured nor shown
   const changed = (flagged ?? []).filter((image) => image.changed).map(({ file }) => ({ file, path: pathFrom(cwd, file), message: "changed since the last lint here; lint again to check it" }));
   const lists = flagged ? await measureFlagged(flagged.filter((image) => !image.changed), options) : [{ inputs, settings: options, result: await measureAll(inputs, { ...options, index: stagedIndex, review: true }) }];
@@ -108,12 +108,13 @@ export async function review(inputs, { cwd = process.cwd(), target, minSavedByte
   const settings = flagged ? { cacheDir: customCacheDir, format } : options;
   const rows = cards.flatMap((card) => card.rows);
   const known = result.known.map((item) => ({ path: item.path, reason: knownText(item, knownAs) }));
-  const html = page({
+  const pageModel = {
     cwd, date: stamp(new Date()), target, cards, declined: result.declined, missed: result.missed, known, errors, settings,
     ...(format
       ? { format, notWorthIt: result.notWorthIt, leftOut: result.leftOut, existing: result.existing, cautions: caution }
       : { hint: hint(inputs, rows, options, flagged) }),
-  });
+  };
+  const html = page(pageModel);
   writable(cwd, folder, () => {
     const tmp = `${index}.${process.pid}.tmp`;
     writeFileSync(tmp, html);
@@ -127,6 +128,25 @@ export async function review(inputs, { cwd = process.cwd(), target, minSavedByte
   // the terminal names what the page leaves out too
   for (const line of unlisted(true)) console.log(printable(line));
   for (const line of caution()) console.error(printable(line));
+  if (serve) {
+    const { startReviewServer } = await import("./review-server.js");
+    const srv = await startReviewServer({ folder, cards, format, pageModel });
+    console.log(`slimdeer: interactive review server (loopback only): ${srv.url}`);
+    const failure = open ? await launch(srv.url) : null;
+    if (failure) console.error(printable(`slimdeer: couldn't open a browser: ${failure}`));
+    console.log("slimdeer: shrink ticked images or switch quality targets in your browser (press Ctrl+C to stop).");
+    const onSignal = () => srv.close();
+    process.once("SIGINT", onSignal);
+    process.once("SIGTERM", onSignal);
+    try {
+      await srv.wait;
+    } finally {
+      process.off("SIGINT", onSignal);
+      process.off("SIGTERM", onSignal);
+    }
+    offerRule({ cwd });
+    return errors.length ? 2 : 0;
+  }
   console.log(`slimdeer: the page that compares ${one ? "it" : "each one"} before and after: ${pathToFileURL(index).href}`);
   const failure = open ? await launch(index) : null;
   const gives = `run the ${several ? "commands" : "command"} it gives`;
@@ -179,7 +199,7 @@ function hint(inputs, rows, settings, flagged) {
     return { ...command, text: command.text.replace(" --review", " --review --flagged") };
   }
   // as typed, but none for the folder it runs in, as --check gives it
-  const paths = inputs.length === 1 && resolve(cwd, inputs[0]) === cwd ? [] : inputs;
+  const paths = settings.staged || settings.since !== undefined ? (settings.filterPaths ?? []) : inputs.length === 1 && resolve(cwd, inputs[0]) === cwd ? [] : inputs;
   return reviewCommand(paths, { ...settings, format: "webp" });
 }
 
@@ -269,7 +289,8 @@ async function previews(rows, folder, cwd, again, format, error, maxWorkers) {
         const [width, height] = dimensions(bytes, type);
         // a copy listed reached its target
         const { original, compressed, outcome = "hit", score, sameFormat, base } = row;
-        const card = { paths: [], files: [], rows: [], before: href(folder, row.file), after: name, width, height, alpha: transparent(bytes, type), original, compressed, outcome, score, target, type, sameFormat, base, total: { original: 0, compressed: 0 } };
+        const ownKey = format ? key(bytes, target) : k;
+        const card = { paths: [], excludes: [], files: [], rows: [], k, ownKey, before: href(folder, row.file), after: name, width, height, alpha: transparent(bytes, type), original, compressed, outcome, score, equal: row.equal, target, type, sameFormat, base, total: { original: 0, compressed: 0 } };
         cards.set(name, card);
         const message = format
           ? { file: row.file, target: row.equal, format, out: row.preview }
@@ -278,6 +299,7 @@ async function previews(rows, folder, cwd, again, format, error, maxWorkers) {
       }
       const card = cards.get(name);
       card.paths.push(row.path);
+      card.excludes.push(pathFrom(row.root ?? cwd, row.file));
       card.files.push(row.file);
       card.rows.push(row);
       card.total.original += row.original;
@@ -330,7 +352,23 @@ async function previews(rows, folder, cwd, again, format, error, maxWorkers) {
     }
   }
   counter(null);
-  return [...cards.values()].filter((card) => !failed.has(card));
+  const ready = [...cards.values()].filter((card) => !failed.has(card));
+  // Mirror each preview's measurement into the local cache next to review/, so shrinking or writing
+  // copies reuses the preview even when the review read from a custom cacheDir or --cache-dir.
+  const local = dirname(folder);
+  for (const card of ready) {
+    try {
+      if (format) {
+        if (!read(local, card.ownKey)) write(local, card.ownKey, { original: card.original, ...card.sameFormat });
+        if (!read(local, card.k)) write(local, card.k, { format, original: card.original, compressed: card.compressed, outcome: "hit", score: card.score, target: card.equal });
+      } else if (!read(local, card.k)) {
+        write(local, card.k, { original: card.original, compressed: card.compressed, outcome: card.outcome, score: card.score });
+      }
+    } catch {
+      // the preview page itself still works
+    }
+  }
+  return ready;
 }
 
 /** Runs `write`, a change to the review folder, saying which folder failed if it does. */

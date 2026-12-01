@@ -1,6 +1,29 @@
 # CI and Pull Requests
 
-Use `oxlint-plugin-slimdeer` in CI either through your linter (inline annotations on PR diffs) or via `--check` (works on all images, including CSS/HTML/Markdown, with zero linter config).
+Use `oxlint-plugin-slimdeer` in CI through the built-in GitHub Action (zero `npm install`, works in any language's repo), via `--check`, or through your linter.
+
+## 0. Zero-install GitHub Action
+
+Runs directly from the bundled WebAssembly engine with no `package.json` or `npm ci` required, annotating changed PNGs and JPEGs on PR diffs, writing a Job Summary, and optionally maintaining a sticky PR comment (`comment: "true"`):
+
+```yaml
+# .github/workflows/slimdeer.yml
+name: Images
+on: pull_request
+permissions:
+  contents: read
+  pull-requests: write # only needed when comment: "true"
+jobs:
+  images:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: lndgalante/oxlint-plugin-slimdeer@v0.6.7
+        with:
+          comment: "true"
+```
 
 ## 1. Fast PR-only check (no committed cache needed)
 
@@ -130,6 +153,16 @@ Or with `lint-staged` (and `"scan": "referenced"` if linting changed JS/TS files
 {
   "*.{png,apng,jpg,jpeg}": "oxlint-plugin-slimdeer --check"
 }
+```
+
+Or with `pre-commit` (`.pre-commit-config.yaml`, works in non-JS repositories too):
+
+```yaml
+repos:
+  - repo: https://github.com/lndgalante/oxlint-plugin-slimdeer
+    rev: v0.6.7
+    hooks:
+      - id: slimdeer-check
 ```
 
 ## 5. Caching in CI

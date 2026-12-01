@@ -19,7 +19,7 @@ An image lint rule for [oxlint](https://oxc.rs/docs/guide/usage/linter) and ESLi
 npx oxlint-plugin-slimdeer --review --open
 ```
 
-Run it from your project's folder to compare originals and previews before changing any images. To catch the next heavy image in your editor, run `npx oxlint-plugin-slimdeer --init` for setup instructions that match your linter. To check only the images a pull request changes, use the [GitHub Actions workflow](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/ci.md#1-fast-pr-only-check-no-committed-cache-needed).
+Run it from your project's folder to compare originals and previews before changing any images (add `--serve` for one-click shrinking and live quality switching right in the browser). To catch the next heavy image in your editor, run `npx oxlint-plugin-slimdeer --init --write` to configure your linter automatically (or `--init` to preview the snippet). To check only the images a pull request changes with zero `npm install`, use the [GitHub Action](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/ci.md#0-zero-install-github-action).
 
 ![The command's review page in a browser: public/hero.png, an arcade stick, split by a divider into before (509 kB) and after (151 kB), with "Quality 87/100: looks the same side by side" and Fit, 100% and 200% buttons. The bar at the bottom says "5 of 5 images ticked: could save 723 kB (1.0 MB → 317 kB, 70% smaller)" above the command that shrinks them and a Copy button](https://raw.githubusercontent.com/lndgalante/oxlint-plugin-slimdeer/main/docs/images/review.png)
 
@@ -157,6 +157,17 @@ export default defineConfig({
 ```
 
 Then run `vp lint`. A new Vite+ app pins its package manager, so `npm` and `npx` can refuse to run in it (`EBADDEVENGINES`). So when Vite+ runs the lint or the command, the commands they print start with `vp exec` in place of `npx`, as in `vp exec oxlint-plugin-slimdeer --review --flagged`. Run the `npx oxlint-plugin-slimdeer` commands on this page the same way.
+
+## Quick start with Biome
+
+Biome doesn't lint image files directly, so run `npx oxlint-plugin-slimdeer --init --write` to add an image check script to `package.json`:
+
+```bash
+npm install --save-dev oxlint-plugin-slimdeer
+npx oxlint-plugin-slimdeer --check
+```
+
+In CI, gate pull requests with `--check --since "origin/main"` or the [GitHub Action](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/ci.md).
 
 ## What a lint shows
 
@@ -319,6 +330,7 @@ Pass options after the severity, like `["warn", { "exclude": ["public/originals"
 - `target` (`"auto"`) is the quality to keep: `"auto"`, or a SSIMULACRA2 score, where 90 looks identical and 80 the same side by side.
 - `minSavedBytes` (`4096`) and `minSavedPercent` (`10`) set the smallest saving worth a warning. An image must clear both.
 - `scan` (`"project"`): `"referenced"` measures only the images the linted files name, for linting a few files. [Compare them](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/bench/README.md#comparing-scan-scopes).
+- `unreferenced` (`"summary"`): `"flag"` includes CSS/HTML/Markdown images in `--flagged`, and `"error"` also fails the lint run when they exceed both thresholds.
 
 With ESLint's recommended config, set the rule again in a config object after it. [All options](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/rules/compressible-image.md#options)
 

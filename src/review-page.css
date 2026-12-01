@@ -55,10 +55,12 @@ main { padding-top: 12px; padding-bottom: 32px; }
 .group { display: inline-flex; align-items: center; gap: 8px; border: 0; margin: 0; padding: 0; min-width: 0; }
 .group legend { float: left; padding: 0; font-size: 13px; color: var(--muted); }
 .bulk { display: flex; align-items: center; gap: 16px; margin-left: auto; }
-.all { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; }
+.all { display: inline-flex; align-items: center; gap: 8px; min-height: 24px; font-size: 14px; cursor: pointer; }
 button { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 5px 12px; font-size: 14px; cursor: pointer; }
 button:hover:not(:disabled) { background: var(--tag); }
 button:disabled { cursor: default; color: var(--muted); opacity: 0.6; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #ffffff; font-weight: 600; }
+button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(--accent); }
 .index { margin: 0 0 18px; font-size: 14px; }
 .index > summary { color: var(--muted); }
 .index table { width: 100%; margin-top: 8px; border-collapse: collapse; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; font-variant-numeric: tabular-nums; }
@@ -72,7 +74,9 @@ button:disabled { cursor: default; color: var(--muted); opacity: 0.6; }
 .view { transition: opacity 0.15s; }
 .head { display: flex; align-items: baseline; justify-content: space-between; gap: 6px 16px; flex-wrap: wrap; }
 .path { margin: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; min-width: 0; }
-.pick { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; white-space: nowrap; }
+.pick { display: inline-flex; align-items: center; gap: 8px; min-height: 24px; font-size: 14px; cursor: pointer; white-space: nowrap; }
+.image.done { border-color: var(--accent); }
+.done-note { margin: 4px 0 0; font-size: 13px; color: var(--accent); font-weight: 600; }
 .also { margin: 2px 0 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 .facts { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; margin: 2px 0 12px; }
@@ -86,7 +90,7 @@ input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var
 .choice { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; padding: 2px; margin: 0; gap: 2px; }
 .choice label { position: relative; }
 .choice input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
-.choice span { display: block; padding: 2px 10px; border-radius: 6px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.choice span { display: block; padding: 3px 10px; border-radius: 6px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .choice input:checked + span { background: var(--tag); color: var(--text); font-weight: 600; }
 .choice input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 1px; }
 .image.off .view { opacity: 0.4; }
@@ -110,6 +114,7 @@ input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var
 @media (min-resolution: 2dppx) { .zoomed .canvas img { image-rendering: pixelated; } }
 .after { clip-path: inset(0 0 0 var(--x, 50%)); }
 .peeking .after, .peeking .divider { opacity: 0; }
+.peeking .labels > :last-child { opacity: 0.35; }
 /* the grip (and the keyboard's slider under it) near the top of a tall image, so a laptop's first screen shows it above the bar */
 .slider { position: absolute; left: var(--d, 50%); top: min(50%, 160px); width: 44px; height: 44px; margin: -22px 0 0 -22px; opacity: 0; pointer-events: none; }
 .divider { position: absolute; top: 0; bottom: 0; left: var(--d, 50%); width: 0; cursor: ew-resize; touch-action: none; }
@@ -122,18 +127,19 @@ input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var
 .slider:focus-visible + .divider .grip { outline: 3px solid var(--accent); outline-offset: 2px; }
 :root { scroll-padding-bottom: calc(var(--bar, 0px) + 12px); }
 .bar { position: sticky; bottom: 0; z-index: 2; background: var(--surface); border-top: 1px solid var(--line); box-shadow: 0 -6px 18px rgb(0 0 0 / 0.06); }
+@media screen and (min-height: 481px) { .bar { max-height: 48vh; overflow-y: auto; } }
 .bar-in { padding-top: 12px; padding-bottom: 14px; }
 #tally { margin: 0; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .say { margin: 4px 0 8px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .say code { color: var(--text); }
-.cmd { display: flex; gap: 8px; align-items: stretch; }
-#command { flex: 1; min-width: 0; margin: 0; padding: 8px 10px; max-height: 4.9em; overflow: auto; white-space: pre; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; font-size: 13px; line-height: 1.45; }
-#copy { flex: none; min-width: 5.5em; font-weight: 600; }
+.cmd { display: flex; gap: 8px; align-items: stretch; flex-wrap: wrap; }
+#command { flex: 1 1 260px; min-width: 0; margin: 0; padding: 8px 10px; max-height: 4.9em; overflow: auto; white-space: pre; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; font-size: 13px; line-height: 1.45; }
+#copy, #apply { flex: none; min-width: 5.5em; font-weight: 600; }
 #status { margin: 6px 0 0; font-size: 13px; color: var(--warn); }
 .skipped { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
 .skipped-body { margin-top: 6px; }
 .skipped-body p { margin: 6px 0 4px; }
-.skipped-body pre { margin: 0; padding: 6px 8px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; color: var(--text); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.skipped-body pre { margin: 0; padding: 6px 8px; max-height: 4.5em; overflow: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; color: var(--text); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .bar.empty .cmd, .bar.empty .where, .bar.empty .colon { display: none; }
 @media (max-width: 640px) {
   .top, main, .bar-in { padding-inline: 16px; }

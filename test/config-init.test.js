@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { workerLimit } from "../src/batch.js";
 import { key } from "../src/cache.js";
 import { loadConfig } from "../src/config.js";
-import { initGuide } from "../src/setup.js";
+import { initGuide, quickStart, writeInit } from "../src/setup.js";
 import { board, eslint, names, plugin, project, slimdeer } from "./helpers.js";
 
 test("loadConfig parses JSONC, relative extends, renamed jsPlugins and settings.slimdeer.cacheDir", () => {
@@ -51,7 +51,7 @@ test("loadConfig parses JSONC, relative extends, renamed jsPlugins and settings.
     cacheDir: ".slimdeer",
   });
 
-  // Renamed plugin in jsPlugins is respected.
+  // Renamed plugin in jsPlugins is respected, including when a child config extends it and adds its own jsPlugins.
   const renamed = join(dir, "renamed.json");
   writeFileSync(renamed, JSON.stringify({
     jsPlugins: [{ name: "img", specifier: "oxlint-plugin-slimdeer" }],
@@ -59,6 +59,13 @@ test("loadConfig parses JSONC, relative extends, renamed jsPlugins and settings.
     settings: { img: { cacheDir: ".img-cache" } },
   }));
   assert.deepEqual(loadConfig(renamed), { target: 90, exclude: ["skip/**"], cacheDir: ".img-cache" });
+
+  const childRenamed = join(dir, "child-renamed.json");
+  writeFileSync(childRenamed, JSON.stringify({
+    extends: ["./renamed.json"],
+    jsPlugins: ["oxlint-plugin-other"],
+  }));
+  assert.deepEqual(loadConfig(childRenamed), { target: 90, exclude: ["skip/**"], cacheDir: ".img-cache" });
 
   // Invalid config files throw clear errors.
   assert.throws(() => loadConfig(join(dir, "missing.json")), /can't read config/);
@@ -133,10 +140,65 @@ test("--init prints tailored setup instructions for oxlint, ESLint and Vite+ wit
   assert.match(viteText, /vite\.config\.ts/);
   assert.match(viteText, /vp lint/);
 
-  // Combining --init with other flags fails with exit 2.
+  const biomePkgDir = project({ images: [], files: { "package.json": JSON.stringify({ devDependencies: { "@biomejs/biome": "^2.0.0" } }) } });
+  assert.match(initGuide(biomePkgDir, {}), /oxlint-plugin-slimdeer setup \(Biome\)/);
+  assert.match(initGuide(biomePkgDir, {}), /"check:images": "oxlint-plugin-slimdeer --check"/);
+  assert.match(quickStart(biomePkgDir, {}), /#quick-start-with-biome$/);
+
+  const biomeFileDir = project({ images: [], files: { "package.json": "{}", "biome.jsonc": "// biome\n{}\n" } });
+  assert.match(initGuide(biomeFileDir, {}), /oxlint-plugin-slimdeer setup \(Biome\)/);
+
+  // Combining --init with other flags (except --write) fails with exit 2.
   assert.equal(slimdeer(oxlintDir, "--init", "--check").status, 2);
+  assert.equal(slimdeer(oxlintDir, "--write").status, 2);
   assert.equal(slimdeer(oxlintDir, "init").status, 2);
   assert.match(slimdeer(oxlintDir, "init").stderr, /did you mean --init\?/);
+});
+
+test("--init --write creates or updates oxlint, ESLint and Biome configs safely without clobbering JSONC comments", () => {
+  // 1. Fresh oxlint config creation + pure-JSON merge
+  const oxDir = project({ images: [], files: { "package.json": "{}" } });
+  unlinkSync(join(oxDir, ".oxlintrc.json"));
+  const created = slimdeer(oxDir, "--init", "--write");
+  assert.equal(created.status, 0, created.stderr);
+  assert.match(created.stdout, /Created \.oxlintrc\.json/);
+  assert.deepEqual(JSON.parse(readFileSync(join(oxDir, ".oxlintrc.json"), "utf8")), {
+    jsPlugins: ["oxlint-plugin-slimdeer"],
+    rules: { "slimdeer/compressible-image": "warn" },
+  });
+
+  writeFileSync(join(oxDir, ".oxlintrc.json"), JSON.stringify({ rules: { "no-debugger": "error" } }));
+  const merged = slimdeer(oxDir, "--init", "--write");
+  assert.equal(merged.status, 0, merged.stderr);
+  assert.match(merged.stdout, /Updated \.oxlintrc\.json/);
+  assert.deepEqual(JSON.parse(readFileSync(join(oxDir, ".oxlintrc.json"), "utf8")), {
+    jsPlugins: ["oxlint-plugin-slimdeer"],
+    rules: { "no-debugger": "error", "slimdeer/compressible-image": "warn" },
+  });
+
+  // 2. JSONC with comments is preserved untouched
+  unlinkSync(join(oxDir, ".oxlintrc.json"));
+  const jsonc = '// keep this comment\n{\n  "rules": {}\n}\n';
+  writeFileSync(join(oxDir, ".oxlintrc.jsonc"), jsonc);
+  const preserved = writeInit(oxDir, {});
+  assert.match(preserved, /contains comments, so it was left untouched/);
+  assert.equal(readFileSync(join(oxDir, ".oxlintrc.jsonc"), "utf8"), jsonc);
+
+  // 3. ESLint config creation (.mjs and .cjs)
+  const esMjsDir = project({ images: [], files: { "package.json": JSON.stringify({ devDependencies: { eslint: "^10.0.0" } }) } });
+  unlinkSync(join(esMjsDir, "eslint.config.js"));
+  assert.match(writeInit(esMjsDir, {}), /Created eslint\.config\.mjs/);
+  assert.match(readFileSync(join(esMjsDir, "eslint.config.mjs"), "utf8"), /export default \[\n  slimdeer\.configs\.recommended,\n\];/);
+
+  const esCjsDir = project({ images: [], files: { "package.json": JSON.stringify({ type: "commonjs", devDependencies: { eslint: "^10.0.0" } }) } });
+  unlinkSync(join(esCjsDir, "eslint.config.js"));
+  assert.match(writeInit(esCjsDir, {}), /Created eslint\.config\.cjs/);
+  assert.match(readFileSync(join(esCjsDir, "eslint.config.cjs"), "utf8"), /module\.exports = \[\n  slimdeer\.configs\.recommended,\n\];/);
+
+  // 4. Biome package.json script addition
+  const biomeDir = project({ images: [], files: { "package.json": JSON.stringify({ devDependencies: { "@biomejs/biome": "^2.0.0" } }, null, 2) } });
+  assert.match(writeInit(biomeDir, {}), /Added "check:images" script to package\.json/);
+  assert.equal(JSON.parse(readFileSync(join(biomeDir, "package.json"), "utf8")).scripts["check:images"], "oxlint-plugin-slimdeer --check");
 });
 
 test("ESLint loads the config printed by --init and warns on a referenced image", () => {
