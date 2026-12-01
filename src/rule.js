@@ -2,64 +2,70 @@
 // require, new URL, JSX src and srcSet, CSS url() in styles, plain strings), says how much smaller
 // slimdeer would make it. oxlint never lints image files themselves, so the reference is where the
 // warning goes.
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { basename, dirname, resolve } from "node:path";
 import { isatty } from "node:tty";
 import { cacheDir, FLOOR, fileKey, read, readFirst, reportable, write } from "./cache.js";
 import { neverLine, notice, OLD_RULE, oldCacheLines, oldCommentLines, pluginSettings } from "./compat.js";
+import { directives, disabledAt } from "./directives.js";
+import { optimizers } from "./frameworks.js";
 import { knownFailure, knownLine } from "./known.js";
-import { excluded, physical, projectImages, projectRoot } from "./scan.js";
-import { columns, flag, format, keep, measured, name, owe, owing, requireTarget, seen, settle, share, summarize, watch } from "./summary.js";
+import { EDITOR, MAY_WRAP, NO_INLINE_CONFIG, WRAP } from "./linter.js";
+import { DEFAULTS, RULE, SCHEMA } from "./options.js";
+import { distinct, physical } from "./paths.js";
+import { dependencies, projectRoot } from "./project.js";
+import { between, finder, imagesIn, urlsIn } from "./references.js";
+import { excluded, projectImages } from "./scan.js";
+import { flag, keep, measured, name, owe, owing, requireTarget, seen, settle, share, summarize, watch } from "./summary.js";
 import { configAliases } from "./tsconfig.js";
 import { fillInBackground, fillSync } from "./sync.js";
-import { checkCommand, count, looks, pathFrom, printable, reviewCommand, seeFirst, shrinkCommand, size, smaller } from "./text.js";
+import { checkCommand, columns, count, looks, pathFrom, printable, reviewCommand, seeFirst, shrinkCommand, size, smaller } from "./text.js";
 
-const RULE = "slimdeer/compressible-image";
-const IMAGE = /\.(png|apng|jpe?g)$/i;
-// ESLint's --no-inline-config ignores disable comments, so they turn nothing off
-const NO_INLINE_CONFIG = process.argv.includes("--no-inline-config");
-const REMOTE = /^[a-z][a-z0-9+.-]*:|^\/\//i;
-// a comment that turns rules off or on again: its kind, then its rules, if any, and its reason
-const DIRECTIVE = /^\s*(?:oxlint|eslint)-(disable-next-line|disable-line|disable|enable)\b(.*)$/s;
 const START = { line: 1, column: 0 };
-const DEFAULTS = { minSavedBytes: 4096, minSavedPercent: 10, target: "auto", measure: "auto", scan: "project", exclude: [] };
 // when neither the settings nor the project's tsconfig/jsconfig define aliases
 const ALIASES = { "@/": "src/", "~/": "src/" };
-// a CSS url() argument, quoted or not: background: url("/bg.png") center / cover
-const URL_ARGUMENT = /\burl\(\s*(?:"([^"]*)"|'([^']*)'|([^\s"'()]+))\s*\)/gi;
-// an HTML srcSet descriptor: a width ("400w") or pixel density ("1.5x")
-const DESCRIPTOR = /^(?:\d+w|(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?x)$/i;
-// the modules whose components render an image through a framework's optimizer
-const NEXT_IMAGE = new Set(["next/image", "next/legacy/image", "next/future/image"]);
-const NEXT_CONFIGS = ["next.config.js", "next.config.mjs", "next.config.cjs", "next.config.ts", "next.config.mts"];
-const ASTRO_ASSETS = "astro:assets";
-const ASTRO_COMPONENTS = new Set(["Image", "Picture"]);
-const ASTRO_CONFIGS = ["astro.config.mjs", "astro.config.js", "astro.config.ts", "astro.config.mts", "astro.config.cjs"];
-const NUXT_IMAGE_MODULES = new Set(["@nuxt/image", "#components"]);
-const NUXT_COMPONENTS = new Set(["NuxtImg", "NuxtPicture"]);
 // a warning's {{note}}, between its quality and its command, so it starts with the space between them
 const reencodedNote = (framework) => ` Here ${framework} re-encodes it for visitors, so shrinking it saves repository and build size.`;
 
-// Editors lint on every keystroke, so there the rule measures in the background and reports on a
-// later lint. Everywhere else it waits: a one-off run (the oxlint or eslint command, or a tool calling
-// ESLint's Node API, like Nx or xo) would exit before a background batch finished. Neither linter
-// has an API for this: it's how oxlint's language server (--lsp), ESLint's (the one VS Code, Zed
-// and Neovim use, an Electron child in VS Code) and the eslint_d daemon that editors call start.
-const EDITOR = editor(process.argv, process.env);
-// A lint whose command line names no format may print oxlint's default output, which wraps a problem's
-// text wider than this, its lead ("  ⚠ slimdeer(compressible-image): ") included, after any space,
-// hyphen or slash: its 400 columns less 2 (as measured in oxlint 1.90 and 1.93). A command it wraps
-// can't be pasted whole. ESLint's own command never wraps one.
-const WRAP = 398;
-const MAY_WRAP = !EDITOR && !eslintCommand(process.argv) && [undefined, "default"].includes(format());
-
 // Per process (the language server's lasts the whole editor session):
 const scanned = new Set(); // project scans already measured or queued, keyed by scope and settings
-const failed = new Set(); // outside editors: roots whose batch failed, not tried again this run
-const told = new Set(); // outside editors: images already named on stderr
-// outside editors: `${image}\0${target}` -> the linted file that got the image's full warning; other
-// files get a short one. A file linted again (eslint --fix passes, watch modes) keeps its full one.
+const failed = new Set(); // roots whose batch failed, not tried again this run
+const told = new Set(); // images already named on stderr
+// `${image}\0${target}` -> the linted file that got the image's full warning
 const warned = new Map();
+
+// What a lint run hears of each linted file, for what it says as it ends (summary.js), and for the
+// lines about the rule's old name (compat.js). An editor's language server has no end to say it at:
+// there, each of these does nothing and answers nothing.
+const heard = {
+  name,
+  requireTarget,
+  watch,
+  seen,
+  flag,
+  keep,
+  measured,
+  share,
+  owing,
+  settle,
+  // leaves the "incomplete" problem's `data` to a later file: whether one will report it
+  owe: (data) => {
+    owe(data);
+    return true;
+  },
+  // Whether an image (`id`) got its full warning in another linted file than `from`: this one gets a
+  // short one. A file linted again (eslint --fix passes, watch modes) keeps its full one.
+  again: (id, from, suppressed) => {
+    if (!suppressed && !warned.has(id)) warned.set(id, from);
+    return warned.has(id) && warned.get(id) !== from;
+  },
+  oldCommentLines,
+  oldCacheLines,
+  neverLine,
+};
+const run = EDITOR ? Object.fromEntries(Object.keys(heard).map((key) => [key, () => undefined])) : heard;
+// A run's last word: what all the warnings add up to.
+if (!EDITOR) process.once("exit", () => summarize());
 
 const rule = {
   meta: {
@@ -82,115 +88,64 @@ const rule = {
       lossless: "{{name}} could be {{percent}}% smaller ({{before}} → {{after}}), losslessly.{{note}} Run{{shell}}: {{command}}",
       incomplete: "slimdeer stopped measuring after {{after}} with {{left}} not measured yet, so this lint is incomplete. Run it again to carry on; in CI, keep the cache between runs (settings.slimdeer.cacheDir).",
     },
-    schema: [
-      {
-        type: "object",
-        properties: {
-          minSavedBytes: { type: "integer", minimum: 0 },
-          minSavedPercent: { type: "number", minimum: 0, maximum: 100 },
-          target: { anyOf: [{ const: "auto" }, { type: "number", minimum: 0, maximum: 100 }] },
-          measure: { enum: ["auto", "always", "never"] },
-          scan: { enum: ["project", "referenced"] },
-          exclude: { type: "array", items: { type: "string", minLength: 1 } },
-        },
-        additionalProperties: false,
-      },
-    ],
-    // Lighthouse flags an image from 4 KiB of savings; 10% keeps already-tight files quiet. Also read
-    // in create(), as ESLint before 9.15 ignores defaultOptions.
+    schema: SCHEMA,
+    // also read in create(), as ESLint before 9.15 ignores defaultOptions
     defaultOptions: [DEFAULTS],
   },
 
   create(context) {
-    const { minSavedBytes, minSavedPercent, target: option, measure, scan, exclude: excludeOption } = { ...DEFAULTS, ...context.options[0] };
-    const target = option === "auto" ? undefined : option;
-    const settings = pluginSettings(context.settings, { id: context.id ?? RULE, quiet: EDITOR });
+    const options = { ...DEFAULTS, ...context.options[0] };
+    const { minSavedBytes, minSavedPercent, measure, scan } = options;
+    const thresholds = { minSavedBytes, minSavedPercent };
+    const target = options.target === "auto" ? undefined : options.target;
+    // the rule as the config names the plugin
+    const id = context.id ?? RULE;
+    const settings = pluginSettings(context.settings, { id, quiet: EDITOR });
     const from = resolve(context.cwd, context.physicalFilename ?? context.filename);
     // public dirs, aliases and the cache belong to the package, wherever the linter was started
     const root = projectRoot(dirname(from), context.cwd);
-    const depends = dependencies(root);
-    // Gatsby serves static/, and builds into public/: copies of static/ and the images it generates,
-    // which the next build overwrites
-    const gatsby = depends.has("gatsby");
-    const { publicDirs = gatsby ? ["static"] : ["public", "static"] } = settings;
-    const exclude = gatsby && !publicDirs.includes("public") ? [...excludeOption, "public"] : excludeOption;
-    const aliases = settings.aliases ?? configAliases(root) ?? ALIASES;
-    // the file's own folder and those above it, up to the root: an app's public dir comes first in
-    // a workspace whose one package.json serves many apps (Nx)
-    const folders = between(dirname(from), root);
-    let served; // the public dirs on disk, from the file's folder up to the root's, read on first use
-    const servedDirs = () => (served ??= [...folders, root].flatMap((folder) => publicDirs.map((name) => join(folder, name))).filter(isDirectory));
-    // Metro serves logo@2x.png, logo@3x.png and logo.ios.png for require("./logo.png")
-    const variants = depends.has("react-native") || depends.has("expo") ? metroVariants : null;
-    const where = { from, root, servedDirs, aliases, variants };
-    // a folder the team commits (settings.slimdeer.cacheDir) keeps CI and fresh clones warm
-    const local = cacheDir(root);
-    const dir = settings.cacheDir ? resolve(root, settings.cacheDir) : local;
-    // the cache folders of the package an image is in, when it isn't this one (../../assets/logo.png):
-    // --check measures an image into its own package's, as a cache folder is from each package
-    const homes = (file) => {
-      const home = projectRoot(dirname(file), context.cwd);
-      return home === root ? [] : [settings.cacheDir ? resolve(home, settings.cacheDir) : cacheDir(home), cacheDir(home)];
-    };
-    // slimdeer failing on an image is kept in `local` only: the failure may be this machine's alone
-    // (out of memory), and in a committed folder it would stick for the whole team. A known bug of
-    // its engine is the same everywhere (known.js), so it is kept as a result is (batch.js).
-    const lookup = (k, file) => {
-      const shared = read(dir, k);
-      if (shared) return shared;
-      const entry = readFirst(k, ...(dir === local ? [] : [local]), ...homes(file));
-      // measured before cacheDir was set, or in the image's own package: copy it here, as measuring
-      // it now would have
-      if (entry && (!entry.failed || entry.known)) {
-        try {
-          write(dir, k, entry);
-        } catch {
-          // a folder that can't be written: the local result still counts
-        }
-      }
-      return entry;
-    };
-    // as written, or else as a browser reads it ("/my%20photo.png"); [] if it names no file
-    const find = (path) => {
-      const files = locate(path, where);
-      return files.length || !path.includes("%") ? files : locate(decoded(path), where);
-    };
-    let realRoot; // the root as the filesystem spells it, read on first use
-    // An exclusion holds whichever way code reaches the file: as code spells it, or as it is on
-    // disk, through a symlinked folder or in another letter case (--flagged rewrites the file itself).
-    const off = (file) => excluded(root, file, exclude) || (exclude.length > 0 && excluded((realRoot ??= physical(root)), physical(file), exclude));
+    const project = projectFor(root, settings, options.exclude);
+    const { publicDirs, exclude, off } = project;
+    const { dir, local, lookup } = resultsFor(root, settings.cacheDir, context.cwd);
+    const find = finder(from, root, project);
+    const frameworks = optimizers(context, project.depends, [...between(dirname(from), root), root]);
     // a path as the person running the linter would type it
     const shown = (file) => pathFrom(context.cwd, file);
     // What a --check the rule prints names, to look where the lint does: the project's folder, or the
-    // `homes` of the images it names, from a lint run anywhere else (oxlint in src/, a folder beside
-    // it, a monorepo's root, where a bare --check would walk every package). Both ends as the
-    // filesystem spells them, or a file named through a link (macOS's /var) gives a long ../ chain.
+    // folders of the packages of the images it names, from a lint run anywhere else (oxlint in src/, a
+    // folder beside it, a monorepo's root, where a bare --check would walk every package). Both ends as
+    // the filesystem spells them, or a file named through a link (macOS's /var) gives a long ../ chain.
     const projectPaths = (homes = [root]) => {
       const paths = [...new Set(homes.map((home) => pathFrom(physical(context.cwd), physical(home)) || "."))];
       return paths.length === 1 && paths[0] === "." ? [] : paths;
     };
     const wait = measure === "always" || (measure === "auto" && !EDITOR);
     const found = [];
-    const nextImages = new Map(); // local name -> identifier importing next/image's default export
-    const astroImages = new Map(); // local name -> identifier importing Image/Picture from astro:assets
-    const nuxtImages = new Map(); // local name -> identifier importing NuxtImg/NuxtPicture
-    const hasNuxtImage = depends.has("@nuxt/image");
-
     const reported = new Set(); // images warned about in this file: once each, at their first mention
-    let disabled; // whether a comment turns this rule off at a source position, read on first use
-    let kept; // whether a comment there says to keep the image, even where the linter ignores it
-    if (!EDITOR) watch(root, { minSavedBytes, minSavedPercent, target, dir, scan, exclude, publicDirs }, from);
+    let offAt; // whether a comment turns this rule off at a source position, read on first use
+    const disabled = (at) => (offAt ??= disabledAt(context.sourceCode, id))(at);
+    let keptAt; // whether a comment there says to keep the image, read on first use
+    const kept = (at) => (keptAt ??= keeps())(at);
+    run.watch(root, { minSavedBytes, minSavedPercent, target, dir, scan, exclude, publicDirs }, from);
+
+    // The linter hides a warning a comment turns off by itself, but the image mustn't count as
+    // flagged either, or --flagged would rewrite an image someone chose to keep. ESLint's
+    // --no-inline-config shows that warning, but the comment still says to keep the image. So does
+    // a comment with the rule's old name, though the linter no longer knows it (compat.js): read
+    // apart from the rule's own, as the linter doesn't take an old name's -enable as ending a -disable.
+    function keeps() {
+      const own = NO_INLINE_CONFIG ? disabledAt(context.sourceCode, id, false) : disabled;
+      const old = disabledAt(context.sourceCode, id, false, [OLD_RULE]);
+      return (at) => own(at) || old(at);
+    }
 
     function check(node, text, extract = imagesIn) {
       for (const { file, part, offset } of extract(text, find)) {
         if (off(file)) continue;
         const image = fileKey(file, target);
         const loc = part && within(node, part, text, offset);
-        if (!EDITOR) {
-          name(file);
-          disabled ??= disabledAt(context.sourceCode, context.id ?? RULE);
-          if (!disabled(loc?.start ?? node.loc.start)) requireTarget(file, target);
-        }
+        run.name(file);
+        if (!disabled(loc?.start ?? node.loc.start)) run.requireTarget(file, target);
         // a file smaller than minSavedBytes can't save that much: not worth measuring
         if (image && image.size >= minSavedBytes) found.push({ node, file, k: image.key, frames: image.frames, loc });
       }
@@ -219,21 +174,10 @@ const rule = {
     }
 
     function report({ node, file, k, loc }, result, note) {
-      if (!reportable(result, { minSavedBytes, minSavedPercent })) return;
+      if (!reportable(result, thresholds)) return;
       // one image, however this file and others spell it (logo.png for Logo.png)
       const path = physical(file);
       if (reported.has(path)) return;
-      // The linter hides a warning a comment turns off by itself, but the image mustn't count as
-      // flagged either, or --flagged would rewrite an image someone chose to keep. ESLint's
-      // --no-inline-config shows that warning, but the comment still says to keep the image. So does
-      // a comment with the rule's old name, though the linter no longer knows it (compat.js): read
-      // apart from the rule's own, as the linter doesn't take an old name's -enable as ending a -disable.
-      disabled ??= disabledAt(context.sourceCode, context.id ?? RULE);
-      if (!kept) {
-        const own = NO_INLINE_CONFIG ? disabledAt(context.sourceCode, context.id ?? RULE, false) : disabled;
-        const old = disabledAt(context.sourceCode, context.id ?? RULE, false, [OLD_RULE]);
-        kept = (at) => own(at) || old(at);
-      }
       const at = loc?.start ?? node.loc.start;
       const suppressed = disabled(at);
       // The linter needs the report even when disabled, to recognize a used directive.
@@ -243,16 +187,14 @@ const rule = {
       // image's own package's local one: the settings name another, or the image is another package's
       const home = projectRoot(dirname(file), context.cwd);
       const measuredIn = dir === cacheDir(home) ? undefined : dir;
-      if (!EDITOR && !kept(at)) flag(file, from, { original: result.original, compressed: result.compressed, outcome: result.outcome, score: result.score, target, key: k, cacheDir: measuredIn });
+      if (!kept(at)) run.flag(file, from, { original: result.original, compressed: result.compressed, outcome: result.outcome, score: result.score, target, key: k, cacheDir: measuredIn });
       // one a comment keeps: the run can't end saying no image saves enough for a warning (summary.js)
-      else if (!EDITOR) keep();
+      else run.keep();
       // the review reads a --cache-dir from the image's own package: the settings' folder as typed, or
       // for another package's image, the way from there to the folder this lint measured it into
       const reviewCache = measuredIn && (home === root ? settings.cacheDir : pathFrom(home, measuredIn));
       const { shrink, review } = commands(shown(file), result, { target, minSavedBytes, minSavedPercent, cacheDir: reviewCache });
-      const id = `${path}\0${target}`;
-      if (!EDITOR && !suppressed && !warned.has(id)) warned.set(id, from);
-      const repeat = !EDITOR && warned.has(id) && warned.get(id) !== from;
+      const repeat = run.again(`${path}\0${target}`, from, suppressed);
       const messageId = review ? (repeat ? "reviewAgain" : "review") : repeat ? "again" : result.outcome === "hit" ? "compressible" : "lossless";
       // a file name's control characters would reach the terminal through the linter's output
       const data = {
@@ -269,81 +211,10 @@ const rule = {
       if (review) {
         data.steps = reviewSteps({ review, shrink });
         // too wide for oxlint's default output, after its lead: each command on a line of its own
-        const lead = `  ! ${(context.id ?? RULE).replace("/", "(")}): `;
+        const lead = `  ! ${id.replace("/", "(")}): `;
         if (MAY_WRAP && columns(lead + fill(rule.meta.messages[messageId], data)) > WRAP) data.steps = reviewSteps({ review, shrink }, true);
       }
       context.report({ node, loc: loc ?? undefined, messageId, data });
-    }
-
-    /**
-     * Map of physical image paths -> framework optimizer name ("next/image", "astro:assets", or
-     * "@nuxt/image") when every mention of that image in this file goes through that optimizer and
-     * the nearest framework config doesn't turn optimization off.
-     */
-    function reencodedImages() {
-      const every = new Map();
-      for (const { node, file, frames } of found) {
-        const path = physical(file);
-        // Optimizers pass animated PNGs through unchanged.
-        const framework = frames === 1 ? renderedFramework(node) : null;
-        if (!every.has(path)) every.set(path, framework);
-        else if (every.get(path) !== framework) every.set(path, null);
-      }
-      const nextOff = [...every.values()].includes("next/image") && configMentions([...folders, root], NEXT_CONFIGS, /\b(?:unoptimized|loaderFile)\b/);
-      const astroOff = [...every.values()].includes("astro:assets") && configMentions([...folders, root], ASTRO_CONFIGS, /\bpassthroughImageService\b/);
-      const result = new Map();
-      for (const [path, framework] of every) {
-        if (!framework) continue;
-        if (framework === "next/image" && nextOff) continue;
-        if (framework === "astro:assets" && astroOff) continue;
-        result.set(path, framework);
-      }
-      return result;
-    }
-
-    /** Which framework optimizer renders every use of `node` (a literal or its import), or null. */
-    function renderedFramework(node) {
-      if (node.parent?.type !== "ImportDeclaration") return elementFramework(node);
-      const uses = context.sourceCode.getDeclaredVariables(node.parent).flatMap((variable) => variable.references);
-      if (uses.length === 0) return null;
-      const first = elementFramework(uses[0].identifier);
-      return first && uses.every((use) => elementFramework(use.identifier) === first) ? first : null;
-    }
-
-    /** Which framework optimizer component owns `node` as its whole `src` prop, or null. */
-    function elementFramework(node) {
-      const attribute = node.parent?.type === "JSXExpressionContainer" ? node.parent.parent : node.parent;
-      if (attribute?.type !== "JSXAttribute" || attribute.name.name !== "src") return null;
-      const element = attribute.parent;
-      if (nextImages.size && boundComponent(element.name, nextImages)) {
-        // unoptimized serves the file as it is, and so may a loader of its own or spread props
-        return element.attributes.every((other) => other.type === "JSXAttribute" && other.name.name !== "loader" && (other.name.name !== "unoptimized" || isFalse(other.value))) ? "next/image" : null;
-      }
-      if (astroImages.size && boundComponent(element.name, astroImages)) {
-        return element.attributes.every((other) => other.type === "JSXAttribute") ? "astro:assets" : null;
-      }
-      if ((nuxtImages.size && boundComponent(element.name, nuxtImages)) || (hasNuxtImage && unshadowedComponent(element.name, NUXT_COMPONENTS))) {
-        return element.attributes.every((other) => other.type === "JSXAttribute" && !(other.name.name === "provider" && isString(other.value, "none"))) ? "@nuxt/image" : null;
-      }
-      return null;
-    }
-
-    function boundComponent(tag, imports) {
-      if (tag.type !== "JSXIdentifier" || !imports.has(tag.name) || /^[a-z]/.test(tag.name)) return false;
-      for (let scope = context.sourceCode.getScope(tag); scope; scope = scope.upper) {
-        const binding = scope.set.get(tag.name);
-        if (binding && binding.isValueVariable !== false) return binding.identifiers.includes(imports.get(tag.name));
-      }
-      return false;
-    }
-
-    function unshadowedComponent(tag, names) {
-      if (tag.type !== "JSXIdentifier" || !names.has(tag.name)) return false;
-      for (let scope = context.sourceCode.getScope(tag); scope; scope = scope.upper) {
-        const binding = scope.set.get(tag.name);
-        if (binding && binding.isValueVariable !== false) return false;
-      }
-      return true;
     }
 
     // When the lint waits for measuring, says once per image what the warnings can't: why one is
@@ -385,47 +256,24 @@ const rule = {
         // url() that closes before one names a whole file: styled.div`background: url("/bg.png"); color: ${c};`
         else for (const quasi of node.quasis) check(quasi, text(quasi), urlsIn);
       },
-      ImportDeclaration(node) {
-        if (node.importKind === "type") return;
-        const source = node.source.value;
-        if (NEXT_IMAGE.has(source)) {
-          for (const specifier of node.specifiers) {
-            const imported = specifier.imported?.name ?? specifier.imported?.value;
-            if (specifier.importKind !== "type" && (specifier.type === "ImportDefaultSpecifier" || imported === "default")) nextImages.set(specifier.local.name, specifier.local);
-          }
-        } else if (source === ASTRO_ASSETS) {
-          for (const specifier of node.specifiers) {
-            const imported = specifier.imported?.name ?? specifier.imported?.value;
-            if (specifier.importKind !== "type" && specifier.type === "ImportSpecifier" && ASTRO_COMPONENTS.has(imported)) astroImages.set(specifier.local.name, specifier.local);
-          }
-        } else if (NUXT_IMAGE_MODULES.has(source)) {
-          for (const specifier of node.specifiers) {
-            const imported = specifier.imported?.name ?? specifier.imported?.value;
-            if (specifier.importKind !== "type" && specifier.type === "ImportSpecifier" && NUXT_COMPONENTS.has(imported)) nuxtImages.set(specifier.local.name, specifier.local);
-          }
-        }
-      },
+      ImportDeclaration: frameworks.ImportDeclaration,
       // In project mode, the first file also measures unnamed images in the same parallel batch.
       // Later files find theirs cached, and the summary can list images only CSS or HTML uses.
       "Program:exit"() {
         // a disable comment with the rule's old name, which the linter no longer knows (compat.js),
         // unless the line it covers is off anyway: the comment names the rule both ways, or a bare -disable
-        if (!EDITOR && (context.id ?? RULE) !== OLD_RULE && context.sourceCode.text.includes(OLD_RULE)) {
-          disabled ??= disabledAt(context.sourceCode, context.id ?? RULE);
+        if (id !== OLD_RULE && context.sourceCode.text.includes(OLD_RULE)) {
           const covered = ({ kind, comment }) => (kind === "disable-next-line" ? { line: comment.loc.end.line + 1, column: 0 } : comment.loc.start);
           const old = directives(context.sourceCode).filter((directive) => directive.kind !== "enable" && directive.rules.includes(OLD_RULE) && !disabled(covered(directive)));
-          oldCommentLines(from, old.map(({ comment }) => ({ line: comment.loc.start.line })), context.cwd);
+          run.oldCommentLines(from, old.map(({ comment }) => ({ line: comment.loc.start.line })), context.cwd);
         }
         // the problem of a run that ran out of time, which the file that measured turned off (measureNow)
-        const owed = EDITOR ? null : owing();
-        if (owed) {
-          disabled ??= disabledAt(context.sourceCode, context.id ?? RULE);
-          if (!disabled(START)) incomplete(owed);
-        }
+        const owed = run.owing();
+        if (owed && !disabled(START)) incomplete(owed);
         const group = JSON.stringify([root, dir, target, minSavedBytes, scan, exclude]);
         const first = scan === "project" && measure !== "never" && !scanned.has(group);
         if (found.length === 0 && !first) {
-          if (!EDITOR) share();
+          run.share();
           return;
         }
         if (first) scanned.add(group);
@@ -437,12 +285,12 @@ const rule = {
         };
         // with measure "never" only --check fills the cache: an empty one would report nothing, without a word
         const named = new Set(found.map(({ file }) => file));
-        const missing = measure === "never" && !EDITOR ? [...named].filter(unmeasured) : [];
+        const missing = measure === "never" ? [...named].filter(unmeasured) : [];
         if (missing.length) {
-          // --check measures an image into its own package's folder, where lookup() finds it (homes())
+          // --check measures an image into its own package's folder, where lookup() finds it
           const paths = projectPaths(missing.map((file) => projectRoot(dirname(file), context.cwd)));
-          const command = checkCommand(paths, { target, exclude: excludeOption, minSavedBytes, minSavedPercent, cacheDir: settings.cacheDir });
-          neverLine(command, settings.cacheDir ?? pathFrom(root, local));
+          const command = checkCommand(paths, { target, exclude: options.exclude, minSavedBytes, minSavedPercent, cacheDir: settings.cacheDir });
+          run.neverLine(command, settings.cacheDir ?? pathFrom(root, local));
         }
         // the walk takes a linked image file by the link's own path: an exclusion holds for where it leads too
         const candidates = first ? new Set([...named, ...projectImages(root, minSavedBytes, exclude).filter((file) => !off(file))]) : named;
@@ -456,19 +304,19 @@ const rule = {
             fillInBackground({ dir, failures: local, target, files });
           } else if (!failed.has(root)) measureNow(files, unmeasured);
         }
-        const reencoded = nextImages.size || astroImages.size || nuxtImages.size || hasNuxtImage ? reencodedImages() : new Map();
+        const reencoded = frameworks.reencoded(found);
         const results = new Map();
         for (const ref of found) {
           // Identical bytes can live in packages with different cache folders.
-          const id = `${ref.file}\0${ref.k}`;
-          const result = results.get(id) ?? lookup(ref.k, ref.file);
-          if (result) results.set(id, result);
+          const key = `${ref.file}\0${ref.k}`;
+          const result = results.get(key) ?? lookup(ref.k, ref.file);
+          if (result) results.set(key, result);
           tell(ref.file, result);
-          if (!EDITOR) seen(ref.file, result, target, { minSavedBytes, minSavedPercent });
+          run.seen(ref.file, result, target, thresholds);
           const framework = reencoded.size ? reencoded.get(physical(ref.file)) : undefined;
           report(ref, result, framework ? reencodedNote(framework) : "");
         }
-        if (!EDITOR) share();
+        run.share();
       },
     };
 
@@ -481,24 +329,24 @@ const rule = {
       // descriptor, as the batch does: in ESLint's --concurrency threads, process.stderr isn't a TTY.
       const clear = isatty(2) ? "\r\x1b[K" : "";
       // an old cache folder beside the one the results go into (compat.js), named before the batch's own line
-      if (!EDITOR) oldCacheLines([dir], context.cwd);
+      run.oldCacheLines([dir], context.cwd);
       try {
         // measure: "always" waits in an editor too: a core stays free for the editor, as in its background batches (sync.js)
         const { computed, declined, ms } = fillSync({ dir, failures: local, target, files, progress: true, minSavedBytes, minSavedPercent, spare: EDITOR ? 1 : 0 });
-        if (!EDITOR) measured({ computed, declined, files });
+        run.measured({ computed, declined, files });
         if (clear) process.stderr.write(clear);
         if (computed) process.stderr.write(`slimdeer: measured ${count(computed, "image")} in ${(ms / 1000).toFixed(1)} s; later runs read the cache\n`);
         // without a word, an image the floor turns down would just be missing: said once, as it's measured
         if (declined) {
           // the --check it gives looks where this batch did (projectPaths()), and without the images the rule leaves out
-          const options = { paths: projectPaths(), exclude: excludeOption, minSavedBytes, minSavedPercent, cacheDir: dir === local ? undefined : settings.cacheDir };
-          process.stderr.write(`${printable(`slimdeer: ${floorLine(computed, declined, options)}`)}\n`);
+          const said = { paths: projectPaths(), exclude: options.exclude, minSavedBytes, minSavedPercent, cacheDir: dir === local ? undefined : settings.cacheDir };
+          process.stderr.write(`${printable(`slimdeer: ${floorLine(computed, declined, said)}`)}\n`);
         }
       } catch (error) {
         // the images stay unmeasured (and unreported) rather than failing the lint, and the rest
         // of this run doesn't try again
         failed.add(root);
-        if (!EDITOR) measured({ stopped: true });
+        run.measured({ stopped: true });
         // in --check's words, and what they mean here: no warning. No count: the images of the files
         // linted after this one, which aren't measured either, aren't known yet. For a folder it may
         // not write, which the error names, the way out is to let it write there: another cacheDir
@@ -512,9 +360,7 @@ const rule = {
           const data = { after: error.after, left: count(files.filter(unmeasured).length, "image") };
           // ESLint drops a problem where a comment turns the rule off: the next file in this thread
           // that doesn't reports it, or else, if no thread reported one, the summary fails the lint
-          disabled ??= disabledAt(context.sourceCode, context.id ?? RULE);
-          if (!EDITOR && disabled(START)) owe(data);
-          else incomplete(data);
+          if (!(disabled(START) && run.owe(data))) incomplete(data);
         }
       }
     }
@@ -526,15 +372,75 @@ const rule = {
         messageId: "incomplete",
         data,
       });
-      if (!EDITOR) settle();
+      run.settle();
     }
   },
 };
 
-export default rule;
+/**
+ * What the rule takes of the project at `root`, with its `settings` (settings.slimdeer) and the
+ * rule's `exclude` option: what it `depends` on, its `publicDirs`, the exclusions that hold
+ * (`exclude`), its path `aliases`, whether Metro serves image variants (`metro`), and `off(file)`,
+ * whether an exclusion leaves a file out.
+ */
+function projectFor(root, settings, excludeOption) {
+  const depends = dependencies(root);
+  // Gatsby serves static/, and builds into public/: copies of static/ and the images it generates,
+  // which the next build overwrites
+  const gatsby = depends.has("gatsby");
+  const { publicDirs = gatsby ? ["static"] : ["public", "static"] } = settings;
+  const exclude = gatsby && !publicDirs.includes("public") ? [...excludeOption, "public"] : excludeOption;
+  let real; // the root as the filesystem spells it, read on first use
+  return {
+    depends,
+    publicDirs,
+    exclude,
+    aliases: settings.aliases ?? configAliases(root) ?? ALIASES,
+    // Metro serves logo@2x.png, logo@3x.png and logo.ios.png for require("./logo.png")
+    metro: depends.has("react-native") || depends.has("expo"),
+    // An exclusion holds whichever way code reaches the file: as code spells it, or as it is on
+    // disk, through a symlinked folder or in another letter case (--flagged rewrites the file itself).
+    off: (file) => excluded(root, file, exclude) || (exclude.length > 0 && excluded((real ??= physical(root)), physical(file), exclude)),
+  };
+}
 
-// A run's last word, outside editors: what all the warnings add up to (summary.js).
-if (!EDITOR) process.once("exit", () => summarize());
+/**
+ * Where the lint keeps results for the project at `root`: `dir`, the folder settings.slimdeer.cacheDir
+ * (`custom`) names from the root, a folder the team commits, which keeps CI and fresh clones warm, or
+ * else `local`, its default one; and `lookup(k, file)`, the entry for the cache key `k` of the image
+ * at `file`, or null.
+ */
+function resultsFor(root, custom, cwd) {
+  const local = cacheDir(root);
+  const dir = custom ? resolve(root, custom) : local;
+  // the cache folders of the package an image is in, when it isn't this one (../../assets/logo.png):
+  // --check measures an image into its own package's, as a cache folder is from each package
+  const homes = (file) => {
+    const home = projectRoot(dirname(file), cwd);
+    return home === root ? [] : [custom ? resolve(home, custom) : cacheDir(home), cacheDir(home)];
+  };
+  // slimdeer failing on an image is kept in `local` only: the failure may be this machine's alone
+  // (out of memory), and in a committed folder it would stick for the whole team. A known bug of
+  // its engine is the same everywhere (known.js), so it is kept as a result is (batch.js).
+  const lookup = (k, file) => {
+    const shared = read(dir, k);
+    if (shared) return shared;
+    const entry = readFirst(k, ...(dir === local ? [] : [local]), ...homes(file));
+    // measured before cacheDir was set, or in the image's own package: copy it here, as measuring
+    // it now would have
+    if (entry && (!entry.failed || entry.known)) {
+      try {
+        write(dir, k, entry);
+      } catch {
+        // a folder that can't be written: the local result still counts
+      }
+    }
+    return entry;
+  };
+  return { dir, local, lookup };
+}
+
+export default rule;
 
 /**
  * What a batch of `computed` images says of the `declined` ones the quality floor turned down
@@ -585,290 +491,4 @@ export function reviewSteps({ review, shrink }, lines = false) {
 /** A message with its {{placeholders}} filled from `data`, as the linter fills them. */
 function fill(template, data) {
   return template.replace(/\{\{\s*(\w+)\s*\}\}/g, (placeholder, key) => (key in data ? String(data[key]) : placeholder));
-}
-
-/**
- * Whether an editor started this linter, from the process's arguments and environment. Only the
- * script's path inside the package that ships it (after the last node_modules) counts, or else its
- * file name: a project at ~/code/yaml-language-server, or CI's checkout of it, still lints as a
- * command. JetBrains IDEs run ESLint in their js-language-service.js.
- */
-export function editor(argv, env) {
-  const script = (argv[1] ?? "").split(/[\\/]node_modules[\\/]/);
-  const path = script.length > 1 ? script.at(-1) : script[0].split(/[\\/]/).at(-1);
-  return argv.includes("--lsp") || /eslintServer|language-?serv(?:er|ice)|eslint_d/i.test(path) || env.ELECTRON_RUN_AS_NODE === "1";
-}
-
-/**
- * Whether ESLint's own command runs this lint: its script (eslint/bin/eslint.js), or the link to it in
- * node_modules/.bin; or one of its --concurrency threads, whose process.argv names their own script
- * (eslint/lib/eslint/worker.js), and which see no -f either.
- */
-export function eslintCommand(argv) {
-  return /(?:^|[\\/])(?:eslint[\\/]bin[\\/]eslint\.js|\.bin[\\/]eslint|eslint[\\/]lib[\\/]eslint[\\/]worker\.js)$/i.test(argv[1] ?? "");
-}
-
-/**
- * The image files a string in the code names, as [{ file, part }]: the string itself (part null),
- * else a srcSet's candidates, else a style's url()s, each with the text that names it. `find` gives
- * the files a path names (more than one for Metro's variants).
- */
-function imagesIn(text, find) {
-  const trimmed = text.trim();
-  const whole = strip(trimmed);
-  // A whole path first, as file names can hold spaces and commas ("Screenshot … at 10.12.33.png"),
-  // with its query or hash; but a srcSet whose first candidate has one goes on after it.
-  const files = usable(whole) && !/[\s,]/.test(trimmed.slice(whole.length)) ? find(whole) : [];
-  if (files.length) return files.map((file) => ({ file, part: null }));
-  const candidates = srcSet(text).flatMap(({ part, offset }) => filesOf(part, find, offset));
-  return candidates.length ? candidates : urlsIn(text, find);
-}
-
-/** A srcSet URL runs to the next ASCII whitespace. Commas inside it belong to the URL. */
-function srcSet(text) {
-  const parts = [];
-  const urls = /[^,\t\n\f\r ][^\t\n\f\r ]*/g;
-  for (let match; (match = urls.exec(text));) {
-    let endURL = urls.lastIndex;
-    while (text[endURL - 1] === ",") endURL--;
-    const part = text.slice(match.index, endURL);
-    parts.push({ part, offset: match.index });
-    if (endURL < urls.lastIndex) continue;
-    const comma = text.indexOf(",", urls.lastIndex);
-    const end = comma < 0 ? text.length : comma;
-    const descriptor = text.slice(urls.lastIndex, end).trim();
-    if (descriptor && !DESCRIPTOR.test(descriptor)) return [];
-    urls.lastIndex = end;
-  }
-  return parts;
-}
-
-/** The image files the CSS url()s in a text name, as imagesIn() gives them: background: url("/bg.png"). */
-function urlsIn(text, find) {
-  return [...text.matchAll(URL_ARGUMENT)]
-    .map((match) => match[1] ?? match[2] ?? match[3])
-    .flatMap((part) => filesOf(part, find));
-}
-
-/** The image files one `part` of a text names, as imagesIn() gives them; none if it can't name a local image. */
-function filesOf(part, find, offset) {
-  const path = strip(part);
-  return usable(path) ? find(path).map((file) => ({ file, part, offset })) : [];
-}
-
-/** A path without its query or hash; a leading # is a subpath import ("#assets/x.png"), not a hash. */
-function strip(path) {
-  return path.replace(/(?!^)[?#].*$/, "");
-}
-
-/** Whether a path may name a local image: a PNG or JPEG name, with no scheme. */
-function usable(path) {
-  return IMAGE.test(path) && !REMOTE.test(path);
-}
-
-/**
- * Whether a comment turns this rule off at a source position: `oxlint-` or `eslint-disable-next-line` above it,
- * `-disable-line` on it, or a `-disable` block around it, for this rule (`id`, as the config names
- * the plugin, or any name in `also`) or for all rules. Nowhere when the linter `ignores` such comments.
- */
-function disabledAt(source, id, ignores = NO_INLINE_CONFIG, also = []) {
-  if (ignores) return () => false;
-  const names = [id, RULE, ...also];
-  const lines = new Set();
-  const blocks = [];
-  let open = null;
-  for (const { kind, rules, comment } of directives(source)) {
-    if (rules.length && !rules.some((rule) => names.includes(rule))) continue;
-    if (kind === "disable-next-line") lines.add(comment.loc.end.line + 1);
-    else if (kind === "disable-line") lines.add(comment.loc.start.line);
-    else if (kind === "disable") open ??= comment.loc.start;
-    else if (open !== null) {
-      blocks.push([open, comment.loc.start]);
-      open = null;
-    }
-  }
-  if (open !== null) blocks.push([open, null]);
-  const compare = (a, b) => a.line - b.line || a.column - b.column;
-  return (at) => lines.has(at.line) || blocks.some(([from, to]) => compare(from, at) <= 0 && (!to || compare(at, to) < 0));
-}
-
-/** The comments in a file that turn rules off or on again, as { kind, rules, comment }: `rules` empty for all of them. */
-function directives(source) {
-  return source.getAllComments().flatMap((comment) => {
-    const directive = DIRECTIVE.exec(comment.value);
-    if (!directive) return [];
-    const [, kind, rest] = directive;
-    return [{ kind, rules: rest.split("--")[0].split(",").map((rule) => rule.trim()).filter(Boolean), comment }];
-  });
-}
-
-/**
- * The files a path in `from` names, or []: relative to the file; or "/x" in a public dir, the file's
- * own and those above it first (`servedDirs()`), then in the root itself; or through an alias. With
- * `variants`, a file comes with its variants on disk, and names them even when it doesn't exist itself.
- */
-function locate(path, { from, root, servedDirs, aliases, variants }) {
-  const tries = [];
-  if (path.startsWith("./") || path.startsWith("../")) tries.push(resolve(dirname(from), path));
-  else if (path.startsWith("/")) tries.push(...servedDirs().map((dir) => join(dir, path)), join(root, path));
-  else {
-    const prefix = Object.keys(aliases).filter((prefix) => path.startsWith(prefix)).sort((a, b) => b.length - a.length)[0];
-    if (prefix !== undefined) {
-      for (const target of [].concat(aliases[prefix])) tries.push(join(root, target, path.slice(prefix.length)));
-    }
-  }
-  for (const file of tries) {
-    const files = (variants ? [file, ...variants(file)] : [file]).filter(isFile);
-    if (files.length) return files;
-  }
-  return [];
-}
-
-/** The folders from `dir` up to `root`, nearest first, without `root`; none if `dir` isn't inside it. */
-function between(dir, root) {
-  const folders = [];
-  for (let at = dir; at !== root; at = dirname(at)) {
-    // the filesystem's root: a file linted from outside the project
-    if (dirname(at) === at) return [];
-    folders.push(at);
-  }
-  return folders;
-}
-
-/**
- * The files Metro, React Native's bundler, serves for an image besides the file itself, by scale and
- * platform: logo@2x.png, logo@3x.png, logo.ios.png, logo@2x.android.png for logo.png.
- */
-function metroVariants(file) {
-  const name = basename(file);
-  return (metroGroups(dirname(file)).get(name) ?? []).filter((entry) => entry !== name).map((entry) => join(dirname(file), entry));
-}
-
-// a file name as Metro reads it: the name code requires, then a scale and a platform before its extension
-const METRO_NAME = /^(.+?)(?:@\d+(?:\.\d+)?x)?(?:\.(?:ios|android|native|web))?(\.[^.]+)$/;
-const listings = new Map(); // folder -> { mtimeMs, groups }
-
-/**
- * A folder's files by the name code requires them by (logo.png for logo@2x.ios.png), sorted: read
- * once, and again when the folder changes, as an app names hundreds of images in one folder.
- */
-function metroGroups(dir) {
-  const mtimeMs = mtimeOf(dir);
-  const memo = listings.get(dir);
-  if (memo && memo.mtimeMs === mtimeMs) return memo.groups;
-  const groups = new Map();
-  let entries = [];
-  try {
-    entries = readdirSync(dir).sort();
-  } catch {
-    // no such folder: no variants
-  }
-  for (const entry of entries) {
-    const match = METRO_NAME.exec(entry);
-    if (!match) continue;
-    const group = groups.get(match[1] + match[2]) ?? [];
-    group.push(entry);
-    groups.set(match[1] + match[2], group);
-  }
-  listings.set(dir, { mtimeMs, groups });
-  return groups;
-}
-
-const reads = new Map(); // project file -> { mtimeMs, value }
-
-/** What `parse` makes of a project file's text (null if there's none), read again when it changes: an editor runs for hours. */
-function readProject(path, parse) {
-  const mtimeMs = mtimeOf(path);
-  const memo = reads.get(path);
-  if (memo && memo.mtimeMs === mtimeMs) return memo.value;
-  let text = null;
-  try {
-    text = readFileSync(path, "utf8");
-  } catch {
-    // none, or unreadable: as if there were none
-  }
-  const value = parse(text);
-  reads.set(path, { mtimeMs, value });
-  return value;
-}
-
-/** The names the project's package.json depends on, in dependencies or devDependencies. */
-function dependencies(root) {
-  return readProject(join(root, "package.json"), (text) => {
-    try {
-      const manifest = JSON.parse(text);
-      return new Set([...Object.keys(manifest.dependencies ?? {}), ...Object.keys(manifest.devDependencies ?? {})]);
-    } catch {
-      // the linter's folder stands in for a project without one, or it isn't JSON
-      return new Set();
-    }
-  });
-}
-
-/** Whether the nearest framework config in `folders` (nearest first) matches `pattern`. */
-function configMentions(folders, names, pattern) {
-  for (const dir of folders) {
-    for (const name of names) {
-      const mentions = readProject(join(dir, name), (text) => (text === null ? null : pattern.test(text)));
-      if (mentions !== null) return mentions;
-    }
-  }
-  return false;
-}
-
-/** Whether a JSX attribute's value is the literal false: unoptimized={false}. */
-function isFalse(value) {
-  return value?.type === "JSXExpressionContainer" && value.expression.type === "Literal" && value.expression.value === false;
-}
-
-/** Whether a JSX attribute's value is the string literal `expected` (provider="none" or provider={"none"}). */
-function isString(value, expected) {
-  const literal = value?.type === "JSXExpressionContainer" ? value.expression : value;
-  return literal?.type === "Literal" && literal.value === expected;
-}
-
-function mtimeOf(path) {
-  try {
-    return statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? -1;
-  } catch {
-    return -1;
-  }
-}
-
-/** `path` with its %-escapes decoded, as a browser or server reads a URL; as it is if one is malformed. */
-function decoded(path) {
-  try {
-    // keep encoded path separators (%2F, %5C) from turning into folders
-    return path.replace(/(?:%(?!2f|5c)[0-9a-f]{2})+/gi, decodeURIComponent);
-  } catch {
-    return path;
-  }
-}
-
-/** `files` with each file once, where code spells it in another case or Unicode form than the disk (macOS, Windows). */
-function distinct(files) {
-  const paths = new Set();
-  return files.filter((file) => {
-    const path = physical(file);
-    if (paths.has(path)) return false;
-    paths.add(path);
-    return true;
-  });
-}
-
-function isFile(path) {
-  try {
-    return statSync(path).isFile();
-  } catch {
-    return false;
-  }
-}
-
-function isDirectory(path) {
-  try {
-    // no exception for a folder that isn't there, as most files have no public dir beside them
-    return statSync(path, { throwIfNoEntry: false })?.isDirectory() ?? false;
-  } catch {
-    return false;
-  }
 }

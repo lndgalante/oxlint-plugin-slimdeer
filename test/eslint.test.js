@@ -8,7 +8,7 @@ import { basename, join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { cacheDir, key, write } from "../src/cache.js";
-import { flaggedList, readFlagged } from "../src/summary.js";
+import { flaggedList, readFlagged } from "../src/flagged.js";
 import { board, eslint, eslintSummary, flatJpeg, handled, names, oxlint, plugin, slimdeer, project, tight } from "./helpers.js";
 
 test("ESLint gives the same warnings as oxlint, and waits for a cold cache the same way", () => {

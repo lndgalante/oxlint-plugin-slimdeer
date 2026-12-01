@@ -9,7 +9,7 @@ import { fill } from "../src/batch.js";
 import { compress } from "../src/engine.js";
 import { mark } from "../src/marker.js";
 import { notes } from "../src/check.js";
-import { reviewCommand, size, smaller } from "../src/text.js";
+import { size, smaller } from "../src/text.js";
 import { board, fade, flatJpeg, grayWithProfile, names, oxlint, plugin, project } from "./helpers.js";
 
 function check(cwd, ...args) {
@@ -724,7 +724,7 @@ test("in a Gatsby project, check leaves out the build output in public/ unless i
   // a review's page shows one run's images, so its command takes the review's paths as well, which
   // reach every image
   const found = { rows: [], declined: [], missed: [], errors: [], counts: { checked: 1, measured: 0, cached: 1, skipped: 0, packages: 1 }, builds: [{ path: "public", images: 2 }] };
-  assert.deepEqual(notes(["."], found, { cwd: dir }, reviewCommand), ["slimdeer: left out 2 images in public, Gatsby's build output; to review them too, run: npx oxlint-plugin-slimdeer --review . public"]);
+  assert.deepEqual(notes(["."], found, { cwd: dir }, { review: true }), ["slimdeer: left out 2 images in public, Gatsby's build output; to review them too, run: npx oxlint-plugin-slimdeer --review . public"]);
   const both = check(dir, ".", "public");
   assert.match(both.stdout, /^slimdeer: checked 3 images; /m);
   assert.doesNotMatch(both.stdout, /left out/);

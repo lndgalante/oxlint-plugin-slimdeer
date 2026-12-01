@@ -1,15 +1,26 @@
-// The lines of a project that name an image, as the lint's summary finds the file that does
-// (summary.js): what the command lists once it has written a copy, so each can be pointed at the new
-// file, and what --check --json gives agents. Found in each file's text as it is, with no parsing.
+// Where a project names an image, found in each file's text as it is, with no parsing: the file the
+// lint's summary points at for an image no warning does (summary.js), the lines the command lists once
+// it has written a copy, so each can be pointed at the new file (copies.js), and what --check --json
+// gives agents.
 import { readFileSync } from "node:fs";
-import { basename, dirname, extname, isAbsolute, join, relative, sep } from "node:path";
-import { projectFiles, projectRoot } from "./scan.js";
-import { holds, holdsPath, ORDER, PAGE_BYTES } from "./summary.js";
+import { basename, dirname, extname, join } from "node:path";
+import { CASELESS, within } from "./paths.js";
+import { projectRoot } from "./project.js";
+import { projectFiles } from "./scan.js";
 import { pathFrom } from "./text.js";
 
+// Files the linter doesn't read but that use images, most telling first: styles, pages and
+// templates, then content and data. Markdown comes last, and only "mentions" an image: a README
+// that names one may just be describing it.
+const PAGES = [".css", ".scss", ".sass", ".less", ".styl", ".html", ".htm", ".vue", ".svelte", ".astro", ".mdx", ".json", ".webmanifest", ".xml", ".yml", ".yaml"];
+export const DOCS = [".md"];
+// JS and TS that names an image the rule didn't report: a file this run didn't lint (one file,
+// lint-staged, a parse error, an ignore pattern), or a path the rule doesn't resolve (bare, built at
+// runtime, another package's)
+export const SOURCES = [".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts"];
+export const ORDER = [...PAGES, ...SOURCES, ...DOCS];
+const PAGE_BYTES = 1e6; // bigger ones are build output or lockfiles, not where people name images
 const WIDTH = 100; // characters of a line shown, so a minified file's line stays one line
-// macOS and Windows don't tell letter case apart in file names: there, code may name hero.png HERO.PNG
-const CASELESS = process.platform === "darwin" || process.platform === "win32";
 
 /**
  * Every line that names `image`, an image of the project at `root`, by a path (from its own file, from
@@ -21,22 +32,70 @@ const CASELESS = process.platform === "darwin" || process.platform === "win32";
  * Give `image` and `root` the same spelling (both from resolve(), say), or the paths won't match.
  */
 export function mentions(image, root, publicDirs = ["public", "static"], cwd = process.cwd()) {
-  // folded before any path is made from them, so SRC/ASSETS typed for src/assets still leads from src/
+  const { names, paths } = spellings(image, root, publicDirs);
+  const pages = pagesIn(scopeOf(root, cwd), true).filter(({ folded }) => names.some((name) => folded.includes(name)));
+  const byPath = pages.flatMap((page) => lines(page, paths(page.path), holdsPath));
+  return byPath.length ? byPath : pages.flatMap((page) => lines(page, names, holds));
+}
+
+/**
+ * The most telling file that names `image`, the path of one in the project folders `roots` (its own
+ * first), as mentions() looks for its lines, packages inside each left to themselves: by its path
+ * first, then by its name alone; in each project in turn; or null.
+ */
+export function namedIn(image, roots, publicDirs = []) {
+  for (const root of new Set(roots)) {
+    const { names, paths } = spellings(image, root, publicDirs);
+    const pages = pagesIn(root, false).filter(({ folded }) => names.some((name) => folded.includes(name)));
+    const page =
+      pages.find(({ path, folded }) => paths(path).some((spelling) => holdsPath(folded, spelling))) ??
+      pages.find(({ folded }) => names.some((name) => holds(folded, name)));
+    if (page) return page.path;
+  }
+  return null;
+}
+
+/**
+ * How a file may name `image`, from the project at `root`: `names`, its name alone, and `paths(page)`,
+ * the paths that lead to it from the file `page`, from the root, or "/x" from one of `publicDirs`.
+ * Each as written and URL-encoded, and where letter case doesn't count in file names (code may name
+ * hero.png HERO.PNG), folded, as pagesIn()'s text is: before any path is made from them, so SRC/ASSETS
+ * typed for src/assets still leads from src/.
+ */
+function spellings(image, root, publicDirs) {
   const fold = (text) => (CASELESS ? text.toLowerCase() : text);
-  const spellings = (forms) => [...new Set(forms.flatMap((form) => [form, encodeURI(form)]).map(fold))];
+  const forms = (list) => [...new Set(list.flatMap((form) => [form, encodeURI(form)]).map(fold))];
   const [path, home] = [fold(image), fold(root)];
-  const names = spellings([basename(path)]);
-  // every path ends in the name, so only files that hold it need a closer look
-  const pages = pagesIn(scopeOf(root, cwd)).filter(({ folded }) => names.some((name) => folded.includes(name)));
-  const byPath = pages.flatMap((page) => {
-    const paths = spellings([
-      pathFrom(fold(dirname(page.path)), path),
+  return {
+    // every path ends in the name, so only files that hold it need a closer look
+    names: forms([basename(path)]),
+    paths: (page) => forms([
+      pathFrom(fold(dirname(page)), path),
       pathFrom(home, path),
       ...publicDirs.map((dir) => `/${pathFrom(join(home, dir), path)}`).filter((form) => !form.startsWith("/..")),
-    ]);
-    return lines(page, paths, holdsPath);
-  });
-  return byPath.length ? byPath : pages.flatMap((page) => lines(page, names, holds));
+    ]),
+  };
+}
+
+/** Whether `text` holds `path` whole, not as the end of a longer name (my-logo.png for logo.png). */
+function holds(text, path) {
+  for (let at = text.indexOf(path); at >= 0; at = text.indexOf(path, at + 1)) {
+    if (at === 0 || !/[\w.-]/.test(text[at - 1])) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether `text` names a file by `spelling`, a path from the file or the project: a bare name only
+ * alone, or after "/" or "./" that start a path, as "img/hero.png" names another hero.png.
+ */
+function holdsPath(text, spelling) {
+  if (spelling.includes("/")) return holds(text, spelling);
+  for (let at = text.indexOf(spelling); at >= 0; at = text.indexOf(spelling, at + 1)) {
+    const start = at >= 2 && text.startsWith("./", at - 2) ? at - 2 : text[at - 1] === "/" ? at - 1 : at;
+    if (start === 0 || !/[\w./-]/.test(text[start - 1])) return true;
+  }
+  return false;
 }
 
 /** The lines of `page` ({ path, text, folded }) where `test(line, spelling)` finds one of `spellings`. */
@@ -51,19 +110,22 @@ function lines({ path, text, folded }, spellings, test) {
 function scopeOf(root, cwd) {
   // with no package.json above `cwd`, it holds no project but `root`'s
   const here = projectRoot(cwd, root);
-  const down = relative(here, root);
-  return down === "" || (!isAbsolute(down) && down !== ".." && !down.startsWith(`..${sep}`)) ? here : root;
+  return within(here, root) ? here : root;
 }
 
-const pages = new Map(); // folder -> [{ path, text, folded }] of the files under it that may name images, in ORDER, read once
+const pages = new Map(); // `${folder}\0${nested}` -> [{ path, text, folded }], read once
 
-/** The files under `folder` that may name images, packages inside it included, as the lint's summary reads them (summary.js pagesOf()). */
-function pagesIn(folder) {
-  if (!pages.has(folder)) {
+/**
+ * The files under `folder` that may name images, with `nested` the packages inside it too: in ORDER,
+ * then by path, as the walk's order is the file system's, which differs; each with its text, and that
+ * text `folded` where letter case doesn't count in file names.
+ */
+function pagesIn(folder, nested) {
+  const key = `${folder}\0${nested}`;
+  if (!pages.has(key)) {
     const rank = (path) => ORDER.indexOf(extname(path).toLowerCase());
-    // one walk, sorted by kind, then by path: the walk's order is the file system's, which differs
-    const files = projectFiles(folder, ORDER, 0, PAGE_BYTES, [], { nested: true }).sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0));
-    pages.set(folder, files.flatMap((path) => {
+    const files = projectFiles(folder, ORDER, 0, PAGE_BYTES, [], { nested }).sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0));
+    pages.set(key, files.flatMap((path) => {
       try {
         const text = readFileSync(path, "utf8");
         return [{ path, text, folded: CASELESS ? text.toLowerCase() : text }];
@@ -72,7 +134,7 @@ function pagesIn(folder) {
       }
     }));
   }
-  return pages.get(folder);
+  return pages.get(key);
 }
 
 /** `text` at most WIDTH characters long, its last one "…" when it was longer. */

@@ -47,27 +47,17 @@ export function convert(bytes, format, target) {
   // the engine's search never ends at a NaN target
   if (!Number.isFinite(target)) throw new TypeError(`convert() needs a target score, not ${target}`);
   start();
-  const webp = format === "webp";
   let out;
   try {
-    out = webp ? compressWebp(bytes, target) : compressAvif(bytes, target);
+    out = format === "webp" ? compressWebp(bytes, target) : compressAvif(bytes, target);
   } catch (error) {
-    if (error instanceof WebAssembly.RuntimeError) {
-      panicked = true;
-      throw failure(`slimdeer couldn't write this image as ${webp ? "WebP" : "AVIF"}: ${error.message}${BUG}`, bytes, target);
-    }
+    if (panic(error)) throw failure(`slimdeer couldn't write this image as ${format === "webp" ? "WebP" : "AVIF"}: ${error.message}${BUG}`, bytes, target);
     // the engine turns an image down with a plain Error in its own words; anything else is a mistake in the call
     if (error.constructor !== Error) throw error;
     throw Object.assign(new Error(error.message), { refused: true });
   }
-  try {
-    // each getter copies out of the engine's memory, so each is read once
-    const output = webp ? out.webp : out.avif;
-    const report = JSON.parse(out.report);
-    return { output, outcome: report.score >= target ? "hit" : "miss", score: report.score, target: report.target, mode: report.mode };
-  } finally {
-    out.free();
-  }
+  const { output, report } = take(out, format);
+  return { output, outcome: report.score >= target ? "hit" : "miss", score: report.score, target: report.target, mode: report.mode };
 }
 
 /** Whether this thread's engine has panicked: it then holds memory it can't free (worker.js). */
@@ -92,18 +82,33 @@ function failure(message, bytes, target) {
 
 function run(bytes, target) {
   start();
-  const jpeg = kind(bytes) === "jpeg";
+  const type = kind(bytes) === "jpeg" ? "jpeg" : "png";
   let out;
   try {
-    out = jpeg ? compressJpeg(bytes, target) : compressPng(bytes, target);
+    out = type === "jpeg" ? compressJpeg(bytes, target) : compressPng(bytes, target);
   } catch (error) {
-    // a panic inside the engine surfaces as a bare "unreachable"
-    const bug = error instanceof WebAssembly.RuntimeError;
-    if (bug) panicked = true;
-    throw failure(`slimdeer couldn't compress this image: ${error.message}${bug ? BUG : ""}`, bytes, target);
+    throw failure(`slimdeer couldn't compress this image: ${error.message}${panic(error) ? BUG : ""}`, bytes, target);
   }
-  const output = jpeg ? out.jpeg : out.png;
-  const { outcome, score } = JSON.parse(out.report);
-  out.free();
-  return { output, outcome, score };
+  const { output, report } = take(out, type);
+  return { output, outcome: report.outcome, score: report.score };
+}
+
+/**
+ * Whether `error` is the engine panicking, which surfaces as a bare "unreachable": noted, as the engine
+ * then holds memory it can't free (trapped()).
+ */
+function panic(error) {
+  if (!(error instanceof WebAssembly.RuntimeError)) return false;
+  panicked = true;
+  return true;
+}
+
+/** The file in `out` (its getter named by the format: "png", "jpeg", "webp", "avif") and its parsed report, with `out` freed. */
+function take(out, format) {
+  try {
+    // each getter copies out of the engine's memory, so each is read once
+    return { output: out[format], report: JSON.parse(out.report) };
+  } finally {
+    out.free();
+  }
 }

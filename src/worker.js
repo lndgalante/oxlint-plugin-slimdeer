@@ -13,7 +13,9 @@ import { convertImage } from "./convert.js";
 import { compress, convert, trapped } from "./engine.js";
 import { kind } from "./images.js";
 import { keepOrientation, mark } from "./marker.js";
-import { plain, save, shrink } from "./shrink.js";
+import { previewName } from "./previews.js";
+import { save, shrink } from "./shrink.js";
+import { plain } from "./text.js";
 
 parentPort.on("message", (message) => {
   const reply = answer(message);
@@ -46,7 +48,7 @@ function answer({ file, target, format, out, mode, lint, committed, preview }) {
     const result = { input, original: bytes.length, compressed, outcome, score, output: key(output, target) };
     if (preview && reportable(result, preview)) {
       try {
-        save(join(preview.dir, `${input}${kind(bytes) === "jpeg" ? ".jpg" : ".png"}`), final);
+        save(join(preview.dir, previewName(input, kind(bytes))), final);
       } catch {
         // the measurement still stands; review() writes any preview that couldn't be saved here
       }

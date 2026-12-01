@@ -7,6 +7,7 @@
 // don't point into the project.
 import { readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
+import { mtimeOf } from "./project.js";
 
 const found = new Map(); // project root -> { aliases, seen: Map(config path -> mtime, or -1 if missing) }
 const told = new Set(); // configs that couldn't be read, already said so
@@ -126,12 +127,4 @@ export function parseJsonc(text) {
 /** TypeScript 5.5's ${configDir}: the folder of the config being resolved, not of the one that says it. */
 function expand(path, configDir) {
   return path.replace(/^\$\{configDir\}/, configDir);
-}
-
-function mtimeOf(file) {
-  try {
-    return statSync(file).mtimeMs;
-  } catch {
-    return -1;
-  }
 }

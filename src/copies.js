@@ -2,24 +2,20 @@
 // (convert.js), one image in this thread and several on the pool's engines; says how each copy
 // compares with the image's own shrink; then lists the lines of code that still name each original
 // (mentions.js), as the copies help only once the code uses them. Nothing already there is replaced.
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
-import { peakOf, pool } from "./batch.js";
+import { eachImage } from "./batch.js";
 import { cautions, convertImage, FORMATS, inPlace, rootOf, sibling } from "./convert.js";
-import { mentions } from "./mentions.js";
+import { mentions, ORDER } from "./mentions.js";
+import { CASELESS, physical } from "./paths.js";
 import { SLOW } from "./progress.js";
-import { physical } from "./scan.js";
-import { plain } from "./shrink.js";
-import { ORDER } from "./summary.js";
-import { belowReview, count, literal, pathFrom, printable, size } from "./text.js";
+import { belowReview, count, literal, pathFrom, plain, printable, size } from "./text.js";
 
 // the folders a site serves as they are, where other sites and emails may link to an image
 const PUBLIC = ["public", "static"];
 const LINES = 10; // code lines listed after writing
 const PLACES = 5; // Markdown places listed after writing
 const NAMES = 3; // images named in the line for those no file names
-// macOS and Windows don't tell letter case apart in file names: there, Hero.webp is hero.webp
-const CASELESS = process.platform === "darwin" || process.platform === "win32";
 // a file with a copy's extension gets no copy (it's no PNG or JPEG, or it's named like its own copy)
 const COPIES = new Set(Object.values(FORMATS).map(({ extension }) => extension));
 
@@ -88,37 +84,15 @@ export async function writeCopies(images, { format, target, output, jobs: maxWor
     if (failed) status = 1;
   };
 
-  if (several) {
-    const jobs = [];
-    for (const image of images) {
-      const out = copyOf(image, format);
-      let bytes;
-      try {
-        bytes = readFileSync(image);
-      } catch (error) {
-        report(image, out, { error: plain(error) });
-        continue;
-      }
-      // the pool goes by file size, the best guess of an image's time (batch.js)
-      jobs.push({ image, out, size: bytes.length, peak: peakOf(bytes, format), message: { file: image, target, format, out, mode } });
-    }
-    try {
-      await pool(jobs, { workers: maxWorkers, done: (job, result) => report(job.image, job.out, result) });
-    } catch (error) {
-      // an engine died: the copies written before are there all the same, and still need the code changed
-      console.error(printable(`oxlint-plugin-slimdeer: ${plain(error)}`));
-      status = 1;
-    }
-  } else {
-    const [image] = images;
-    const out = output ?? copyOf(image, format);
-    let result;
-    try {
-      result = convertImage(image, out, { format, target, mode });
-    } catch (error) {
-      result = { error: plain(error) };
-    }
-    report(image, out, result);
+  const jobs = images.map((image) => {
+    const out = several || output === undefined ? copyOf(image, format) : output;
+    return { image, out, file: image, message: { file: image, target, format, out, mode } };
+  });
+  const died = await eachImage(jobs, { here: ({ image, out }) => convertImage(image, out, { format, target, mode }), done: (job, result) => report(job.image, job.out, result), format, workers: maxWorkers });
+  if (died) {
+    // an engine died: the copies written before are there all the same, and still need the code changed
+    console.error(printable(`oxlint-plugin-slimdeer: ${plain(died)}`));
+    status = 1;
   }
 
   // in the order given, not the order the engines finished in

@@ -7,18 +7,18 @@ import { existsSync, lstatSync, readdirSync, readFileSync, renameSync, rmSync, w
 import { isAbsolute, join, relative, resolve, sep, win32 } from "node:path";
 import { pathToFileURL } from "node:url";
 import { peakOf, pool } from "./batch.js";
-import { cacheDir, convertKey, key, makeDir } from "./cache.js";
+import { convertKey, key, makeDir } from "./cache.js";
 import { cautionsOf, checkCopyNames, knownLines, knownText, listing, notes, print, saving } from "./check.js";
 import { measureAll, shortened } from "./measure.js";
 import { cautions, FORMATS } from "./convert.js";
 import { dimensions, kind, transparent } from "./images.js";
 import { marked } from "./marker.js";
-import { unwrapped } from "./progress.js";
+import { previewName, reviewFolder } from "./previews.js";
+import { counter, firstLine } from "./progress.js";
+import { projectRoot } from "./project.js";
 import { commandCount, page } from "./review-page.js";
-import { projectRoot } from "./scan.js";
 import { offerRule } from "./setup.js";
-import { plain } from "./shrink.js";
-import { checkCommand, count, pathFrom, printable, reviewCommand } from "./text.js";
+import { count, pathFrom, plain, printable, reviewCommand } from "./text.js";
 
 const ISSUES = "https://github.com/lndgalante/oxlint-plugin-slimdeer/issues";
 // How long --open waits for the opener to give up before it takes the page as opening.
@@ -39,7 +39,7 @@ export async function review(inputs, { cwd = process.cwd(), target, minSavedByte
   // what an error that may clear on its own says to run again: this review, not --check
   const again = `--review${flagged ? " --flagged" : stagedIndex ? " --staged" : ""}${format ? ` --format ${format}` : ""}`;
   // the local cache, never a --cache-dir that may be committed
-  const folder = join(cacheDir(projectRoot(cwd, cwd)), "review");
+  const folder = reviewFolder(projectRoot(cwd, cwd));
   // Measuring saves previews here. If node_modules is read-only, a same-format review can still
   // run the check and report why the cache failed.
   let previewDir = folder;
@@ -53,7 +53,7 @@ export async function review(inputs, { cwd = process.cwd(), target, minSavedByte
     }
   }
   const options = { cwd, target, minSavedBytes, minSavedPercent, exclude, cacheDir: customCacheDir, again, staged: Boolean(stagedIndex), ...(previewDir && { previewDir }), ...(format && { format }), ...(jobs !== undefined && { jobs }), ...(source !== undefined && { source }) };
-  // an image changed since the lint isn't the one it flagged (summary.js): neither measured nor shown
+  // an image changed since the lint isn't the one it flagged (flagged.js): neither measured nor shown
   const changed = (flagged ?? []).filter((image) => image.changed).map(({ file }) => ({ file, path: pathFrom(cwd, file), message: "changed since the last lint here; lint again to check it" }));
   const lists = flagged ? await measureFlagged(flagged.filter((image) => !image.changed), options) : [{ inputs, settings: options, result: await measureAll(inputs, { ...options, index: stagedIndex, review: true }) }];
   if (format) checkCopyNames(lists.map(({ result }) => result));
@@ -64,7 +64,7 @@ export async function review(inputs, { cwd = process.cwd(), target, minSavedByte
   const result = { format, rows: all("rows"), declined: all("declined"), missed: each("missed"), notWorthIt: each("notWorthIt"), leftOut: all("leftOut"), existing: all("existing"), known: all("known"), errors: [...changed, ...all("errors")] };
   // what the page leaves out, as --check says it (for a lint's list, of each target's images), with
   // --review where a note gives the same run again (a lint's list names each image, so it gets none)
-  const unlisted = (rerun) => lists.flatMap(({ inputs, settings, result }) => notes(inputs, result, settings, rerun));
+  const unlisted = (review) => lists.flatMap(({ inputs, settings, result }) => notes(inputs, result, settings, { review }));
   // with a format, what to keep in mind before converting, as --check says it of the same images
   const caution = (show) => cautionsOf(result, { cwd }, show);
   // what couldn't be checked, before the previews take their time; then what a known bug of the engine
@@ -88,7 +88,7 @@ export async function review(inputs, { cwd = process.cwd(), target, minSavedByte
       return status;
     }
     // with a format, in --check's words, as without --flagged: there's no page for an image not to be on
-    for (const line of unlisted(format ? checkCommand : reviewCommand)) console.log(printable(line));
+    for (const line of unlisted(!format)) console.log(printable(line));
     for (const line of caution()) console.error(printable(line));
     console.log(`slimdeer: ${nothing(flagged, result.errors.length, target, format)}`);
     return result.errors.length ? 2 : 0;
@@ -125,7 +125,7 @@ export async function review(inputs, { cwd = process.cwd(), target, minSavedByte
   const several = commandCount(cards, format) > 1;
   console.log(`slimdeer: ${saving(rows, format)}. Images unchanged.`);
   // the terminal names what the page leaves out too
-  for (const line of unlisted(reviewCommand)) console.log(printable(line));
+  for (const line of unlisted(true)) console.log(printable(line));
   for (const line of caution()) console.error(printable(line));
   console.log(`slimdeer: the page that compares ${one ? "it" : "each one"} before and after: ${pathToFileURL(index).href}`);
   const failure = open ? await launch(index) : null;
@@ -263,7 +263,7 @@ async function previews(rows, folder, cwd, again, format, error, maxWorkers) {
       // changed image gets a new one
       const { target } = row;
       const k = format ? convertKey(bytes, row.equal, format) : key(bytes, target);
-      const name = `${k}${format ? FORMATS[format].extension : type === "jpeg" ? ".jpg" : ".png"}`;
+      const name = previewName(k, format ?? type);
       if ((row.key && row.key !== k) || (format && join(folder, name) !== row.preview)) throw new Error(`changed while reviewing; run ${again} again`);
       if (!cards.has(name)) {
         const [width, height] = dimensions(bytes, type);
@@ -393,19 +393,14 @@ function href(folder, file) {
  */
 function progress(total) {
   if (total === 0) return () => {};
-  const tty = process.stderr.isTTY;
-  let last = Date.now();
+  // through the stream, as the review's other lines go
+  const out = { tty: process.stderr.isTTY, write: (text) => process.stderr.write(text) };
   const line = `slimdeer: writing ${count(total, "preview")}...`;
-  process.stderr.write(tty ? unwrapped(line) : `${line}\n`);
+  firstLine(line, out);
+  const tick = counter((done) => `${line} ${done}/${total}`, (done) => `slimdeer: wrote ${done} of ${count(total, "preview")}...`, out);
   return (done) => {
-    if (done === null) {
-      if (tty) process.stderr.write("\r\x1b[K");
-      return;
-    }
-    if (tty) return void process.stderr.write(unwrapped(`\r${line} ${done}/${total}\x1b[K`));
-    if (Date.now() - last < 30_000) return;
-    last = Date.now();
-    process.stderr.write(`slimdeer: wrote ${done} of ${count(total, "preview")}...\n`);
+    if (done !== null) tick(done);
+    else if (out.tty) out.write("\r\x1b[K");
   };
 }
 

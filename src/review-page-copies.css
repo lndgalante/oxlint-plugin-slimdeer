@@ -1,0 +1,6 @@
+.cautions { margin: 0 0 16px; padding-left: 20px; font-size: 14px; max-width: 70ch; }
+.cautions li { margin: 0 0 4px; }
+.writes { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
+.bar.empty .writes { display: none; }
+.unshown { position: absolute; inset: 0; background: var(--surface); }
+.unshown-note { margin: 6px 0 0; color: var(--warn); font-size: 13px; }

@@ -83,9 +83,7 @@ export function belowFloor({ outcome, score }) {
 }
 
 /**
- * { original, compressed, outcome, score }, compressed counting the mark the command adds;
- * { skipped } (with failed: true if slimdeer itself failed, and `known` if that is a known bug of its
- * engine: known.js); { outcome: "output" } for bytes the command writes; or null if not cached yet.
+ * The entry for the cache key `k` in `dir`, as entryKind() tells them apart, or null if not cached yet.
  */
 export function read(dir, k) {
   try {
@@ -108,6 +106,21 @@ export function readFirst(k, ...dirs) {
   return null;
 }
 
+/**
+ * What a cache entry is, or null for none:
+ * - "measured": { original, compressed, outcome, score }, compressed counting the mark the command adds;
+ * - "output": { original, outcome: "output" }, bytes the command writes, which need no measuring;
+ * - "skipped": { original, skipped }, an image slimdeer turns down, `skipped` saying why;
+ * - "failed": { skipped, failed: true }, slimdeer failing on it, in its words, with `known` if that is
+ *   a known bug of its engine (known.js).
+ */
+export function entryKind(entry) {
+  if (!entry) return null;
+  if (entry.failed) return "failed";
+  if (entry.skipped) return "skipped";
+  return entry.outcome === "output" ? "output" : "measured";
+}
+
 /** Whether `entry` is a measurement as write() stores one, of an image of `original` bytes: one edited by hand may not be. */
 export function valid(entry, original) {
   if (entry.outcome === "output") return Number.isFinite(entry.original) && entry.original > 0;
@@ -124,9 +137,14 @@ export function floored(entry, target, thresholds) {
   return !thresholds || reportable({ ...entry, outcome: "hit" }, thresholds);
 }
 
+/** Whether an outcome is a file slimdeer would write: one that reached the target, or kept every pixel. */
+export function saves(outcome) {
+  return outcome === "hit" || outcome === "exact" || outcome === "lossless";
+}
+
 /** Whether an entry is a saving the rule reports: smaller at the target, by both thresholds. */
 export function reportable(entry, { minSavedBytes, minSavedPercent }) {
-  if (!entry || entry.skipped || !["hit", "exact", "lossless"].includes(entry.outcome)) return false;
+  if (entryKind(entry) !== "measured" || !saves(entry.outcome)) return false;
   const saved = entry.original - entry.compressed;
   return saved > 0 && saved >= minSavedBytes && (100 * saved) / entry.original >= minSavedPercent;
 }

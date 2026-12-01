@@ -24,16 +24,25 @@ export function kind(bytes) {
 export function dimensions(bytes, type) {
   if (type === "png") {
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    const [width, height] = [view.getUint32(16), view.getUint32(20)];
-    for (let pos = 8; pos + 16 <= bytes.length; pos += 12 + view.getUint32(pos)) {
-      const chunk = String.fromCharCode(...bytes.subarray(pos + 4, pos + 8));
-      if (chunk === "IDAT") break;
-      if (chunk === "acTL") return [width, height, view.getUint32(pos + 8)];
-    }
-    return [width, height, 1];
+    const acTL = pngChunk(bytes, "acTL");
+    return [view.getUint32(16), view.getUint32(20), acTL?.length >= 4 ? Buffer.from(acTL).readUInt32BE(0) : 1];
   }
   const frame = jpegFrame(bytes);
   return frame ? [frame[0], frame[1], 1] : [0, 0, 1];
+}
+
+/**
+ * A PNG's chunks after its signature, up to and with IEND, as `{ type, length, data }`: `length` as
+ * the chunk says it, and `data` cut short where the file ends before it does.
+ */
+export function* pngChunks(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let pos = 8; pos + 12 <= bytes.length; pos += 12 + view.getUint32(pos)) {
+    const length = view.getUint32(pos);
+    const type = String.fromCharCode(...bytes.subarray(pos + 4, pos + 8));
+    yield { type, length, data: bytes.subarray(pos + 8, pos + 8 + length) };
+    if (type === "IEND") return;
+  }
 }
 
 /** Segments before the scan (SOS) in a JPEG, as `{ marker, data, end }`. */
@@ -61,11 +70,9 @@ export function* jpegSegments(bytes) {
 
 /** The data of a PNG's first chunk of this type before its image data, or null. */
 export function pngChunk(bytes, type) {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  for (let pos = 8; pos + 12 <= bytes.length; pos += 12 + view.getUint32(pos)) {
-    const chunk = String.fromCharCode(...bytes.subarray(pos + 4, pos + 8));
-    if (chunk === "IDAT" || chunk === "IEND") break;
-    if (chunk === type) return bytes.subarray(pos + 8, pos + 8 + view.getUint32(pos));
+  for (const chunk of pngChunks(bytes)) {
+    if (chunk.type === "IDAT" || chunk.type === "IEND") break;
+    if (chunk.type === type) return chunk.data;
   }
   return null;
 }
@@ -92,12 +99,7 @@ export function seeThrough(bytes) {
   if (pngChunk(bytes, "acTL") !== null) return true;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const [width, height, depth, interlaced] = [view.getUint32(16), view.getUint32(20), bytes[24], bytes[28] === 1];
-  const idat = [];
-  for (let pos = 8; pos + 12 <= bytes.length; pos += 12 + view.getUint32(pos)) {
-    const chunk = String.fromCharCode(...bytes.subarray(pos + 4, pos + 8));
-    if (chunk === "IDAT") idat.push(bytes.subarray(pos + 8, pos + 8 + view.getUint32(pos)));
-    else if (chunk === "IEND") break;
-  }
+  const idat = [...pngChunks(bytes)].filter(({ type }) => type === "IDAT").map(({ data }) => data);
   // gray and alpha, or RGBA, at 8 or 16 bits a sample; alpha the last sample of each pixel
   const sample = depth / 8;
   if (sample !== 1 && sample !== 2) return true;
@@ -145,11 +147,10 @@ export function seeThrough(bytes) {
 export function unsupported(bytes) {
   const type = kind(bytes);
   if (!type) return pointer(bytes) ? LFS : "not a PNG or JPEG";
-  const frame = type === "jpeg" ? jpegFrame(bytes) : null;
-  const [width, height, frames] = type === "jpeg" ? (frame ? [frame[0], frame[1], 1] : [0, 0, 1]) : dimensions(bytes, type);
+  const [width, height, frames] = dimensions(bytes, type);
   if (!width || !height) return "unreadable header";
   // slimdeer's JPEG decoder only handles 1- and 3-component images, not 4-component CMYK/YCCK
-  if (frame && frame[2] === 4) return "a CMYK JPEG (convert it to RGB)";
+  if (type === "jpeg" && jpegFrame(bytes)[2] === 4) return "a CMYK JPEG (convert it to RGB)";
   // slimdeer writes these as palette PNGs and keeps the gray profile, which a palette PNG can't use,
   // so browsers can show them darker. Until slimdeer keeps them gray, they're left alone.
   if (type === "png" && (bytes[25] === 0 || bytes[25] === 4) && pngChunk(bytes, "iCCP")) return "a grayscale PNG with a color profile (slimdeer's output can look darker)";

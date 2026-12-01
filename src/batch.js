@@ -6,11 +6,13 @@ import { availableParallelism, totalmem } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { threadId } from "node:worker_threads";
-import { belowFloor, convertKey, floored, key, legacyKey, read, readFirst, reportable, valid, write } from "./cache.js";
+import { belowFloor, convertKey, entryKind, floored, key, legacyKey, read, readFirst, reportable, valid, write } from "./cache.js";
 import { dimensions, kind, unsupported } from "./images.js";
 import { marked } from "./marker.js";
+import { THRESHOLDS } from "./options.js";
+import { physical } from "./paths.js";
 import { say } from "./progress.js";
-import { physical } from "./scan.js";
+import { plain } from "./text.js";
 import { startWorker } from "./threads.js";
 
 const MAX_WORKERS = 8;
@@ -49,6 +51,8 @@ export async function fill(request, progress = () => {}, onStart = () => {}) {
  * fill() does, if an engine dies, or if a cache folder fails after its probe (a disk filling up).
  */
 export async function fillAll(requests, progress = () => {}, onStart = () => {}) {
+  // what slimdeer fails on goes into `dir` unless a request names another folder for it
+  for (const request of requests) request.failures ??= request.dir;
   return locked(requests, (ready) => measure(ready, progress, onStart));
 }
 
@@ -85,7 +89,7 @@ async function locked(requests, work, what) {
   });
   // each folder once however it's spelled (case, links, a trailing separator), and in one order
   // everywhere: two runs that need some of the same folders never each hold one the other waits for
-  const folders = [...new Set(ready.map(({ dir, failures = dir }) => physical(resolve(failures))))].sort();
+  const folders = [...new Set(ready.map(({ failures }) => physical(resolve(failures))))].sort();
   const releases = [];
   try {
     for (const folder of folders) releases.push(await lock(folder, what));
@@ -100,7 +104,7 @@ async function locked(requests, work, what) {
 
 // A cache that can't be written fails here, before any image is compressed for nothing; each thread
 // probes with its own file, as ESLint's --concurrency threads probe at once.
-function probe({ dir, failures = dir }) {
+function probe({ dir, failures }) {
   const name = `probe-${process.pid}-${threadId}`;
   for (const folder of new Set([dir ?? failures, failures])) {
     write(folder, name, {});
@@ -114,7 +118,7 @@ async function measure(requests, progress, onStart) {
   const queued = new Set(); // each job's folders and key: copies of one image are measured once
   const counts = { computed: 0, cached: 0, skipped: 0, failed: 0, declined: 0 };
   for (const request of requests) {
-    const { dir, failures = dir, target, previewDir } = request;
+    const { dir, failures, target, previewDir } = request;
     const preview = previewDir === undefined ? undefined : { dir: previewDir, ...thresholds(request) };
     for (const file of new Set(request.files)) {
       let bytes;
@@ -152,7 +156,7 @@ async function measure(requests, progress, onStart) {
 
   // a finished image's result, in its request's folders; returns what it could save
   const record = ({ request, k }, result) => {
-    const { dir, failures = dir } = request;
+    const { dir, failures } = request;
     // the file changed or went away after it was queued: cache nothing, the next lint measures it again
     if (result.input !== k) {
       counts.failed++;
@@ -172,7 +176,7 @@ async function measure(requests, progress, onStart) {
     const entry = { original: result.original, compressed: result.compressed, outcome: result.outcome, score: result.score };
     // slimdeer writes these same bytes everywhere: if they land on disk, they're done (a JPEG would
     // otherwise lose about another fifth each time it's recompressed). Such a mark is never replaced.
-    if (read(dir, k)?.outcome !== "output") write(dir, k, entry);
+    if (entryKind(read(dir, k)) !== "output") write(dir, k, entry);
     if (result.output !== k) write(dir, result.output, { original: entry.compressed, outcome: "output" });
     if (floored(entry, request.target, thresholds(request))) counts.declined++;
     return saving(request, entry);
@@ -187,7 +191,7 @@ async function measure(requests, progress, onStart) {
     workers,
     // the same bytes may have been measured, or marked as the command's output, since the batch started
     skip: (job) => {
-      const { dir, failures = dir } = job.request;
+      const { dir, failures } = job.request;
       const entry = readFirst(job.k, dir, failures);
       if (!entry) return false;
       counts.cached++;
@@ -272,7 +276,7 @@ function saving(request, entry) {
 }
 
 /** A request's thresholds, the rule's defaults if it has none. */
-function thresholds({ minSavedBytes = 4096, minSavedPercent = 10 }) {
+function thresholds({ minSavedBytes = THRESHOLDS.minSavedBytes, minSavedPercent = THRESHOLDS.minSavedPercent }) {
   return { minSavedBytes, minSavedPercent };
 }
 
@@ -310,6 +314,15 @@ export async function pool(jobs, { done, skip = () => false, spare = 0, workers 
   const wake = () => waiting.splice(0).forEach((resolve) => resolve());
   let failure = null;
 
+  // Wasm memory never shrinks: an engine is stopped to give back what it holds, which it holds until it's gone
+  const retire = async (self) => {
+    const worker = self.worker;
+    if (!worker) return;
+    await worker.terminate();
+    self.worker = null;
+    self.held = 0;
+  };
+
   const lane = async (self) => {
     while (todo.length && !failure) {
       // the next image that fits next to what the other engines hold; anything, if none is busy
@@ -318,13 +331,10 @@ export async function pool(jobs, { done, skip = () => false, spare = 0, workers 
       const index = todo.findIndex((job) => alone || others + Math.max(self.held, job.peak) <= limit);
       if (index < 0) {
         if (self.worker) {
-          // Wasm memory never shrinks, and in this order an image with many pixels in a small file
-          // (a flat screenshot) can come last: an idle engine frees what it holds before it waits,
-          // so that image never runs on top of it. Then look again, as a wake() may have come meanwhile.
-          const worker = self.worker;
-          self.worker = null;
-          self.held = 0;
-          await worker.terminate();
+          // In this order an image with many pixels in a small file (a flat screenshot) can come
+          // last: an idle engine frees what it holds before it waits, so that image never runs on top
+          // of it. Then look again, as a wake() may have come meanwhile.
+          await retire(self);
           continue;
         }
         await new Promise((resolve) => waiting.push(resolve));
@@ -339,11 +349,7 @@ export async function pool(jobs, { done, skip = () => false, spare = 0, workers 
         const reply = await ask(self.worker, job.message);
         done(job, reply);
         // a panicked engine keeps what that image used, and may fail the next ones (worker.js)
-        if (job.peak > BIG || reply.trapped) {
-          await self.worker.terminate();
-          self.worker = null;
-          self.held = 0;
-        }
+        if (job.peak > BIG || reply.trapped) await retire(self);
       } catch (error) {
         failure ??= error;
         // stop the other engines now rather than after their current image
@@ -354,12 +360,7 @@ export async function pool(jobs, { done, skip = () => false, spare = 0, workers 
       }
     }
     // free this lane's wasm heap as soon as no jobs remain, rather than holding it while slower lanes finish
-    if (self.worker) {
-      const worker = self.worker;
-      self.worker = null;
-      self.held = 0;
-      await worker.terminate();
-    }
+    await retire(self);
   };
   try {
     await Promise.all(lanes.map(lane));
@@ -367,6 +368,44 @@ export async function pool(jobs, { done, skip = () => false, spare = 0, workers 
     await Promise.all(lanes.map((l) => l.worker?.terminate()));
   }
   if (failure) throw failure;
+}
+
+/**
+ * Runs `jobs` ({ file, message }), each an image the engine answers `message` for (worker.js): one in
+ * this thread by `here(job)`, several on the pool, by file size, with their expected memory written as
+ * `format` if given. Each answer goes to `done(job, answer)` as it lands, or { error } (and `known`, a
+ * known bug of the engine) for one `here` threw on or a file that can't be read. Resolves why the pool
+ * stopped (an engine died), or null.
+ */
+export async function eachImage(jobs, { here, done, format, workers }) {
+  if (jobs.length === 1) {
+    let answer;
+    try {
+      answer = here(jobs[0]);
+    } catch (error) {
+      answer = { error: plain(error), ...(error?.known && { known: error.known }) };
+    }
+    done(jobs[0], answer);
+    return null;
+  }
+  const work = [];
+  for (const job of jobs) {
+    let bytes;
+    try {
+      bytes = readFileSync(job.file);
+    } catch (error) {
+      done(job, { error: plain(error) });
+      continue;
+    }
+    // the pool goes by file size, the best guess of an image's time
+    work.push({ ...job, size: bytes.length, peak: peakOf(bytes, format) });
+  }
+  try {
+    await pool(work, { workers, done });
+    return null;
+  } catch (error) {
+    return error;
+  }
 }
 
 // What each lock in a cache folder keeps to one batch at a time, as a batch waiting for it says

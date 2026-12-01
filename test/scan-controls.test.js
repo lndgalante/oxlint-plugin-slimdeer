@@ -3,7 +3,7 @@ import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { cacheDir, key, read, write } from "../src/cache.js";
-import { readFlagged } from "../src/summary.js";
+import { readFlagged } from "../src/flagged.js";
 import { eslint, eslintSummary, names, oxlint, oxlintSummary, project } from "./helpers.js";
 
 const ball = "src/assets/crystal-ball.png";

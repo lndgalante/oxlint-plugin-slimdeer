@@ -2,6 +2,7 @@
 // how a failure is told from any other, and how a line says it. An image either one hits is one
 // slimdeer can't make smaller, not a mistake, nor a bug to report again. A new engine: try both
 // images again (test/helpers.js fade(), flatJpeg()) and drop the ones it fixes.
+import { entryKind } from "./cache.js";
 import { kind, seeThrough } from "./images.js";
 import { quote } from "./text.js";
 
@@ -37,7 +38,7 @@ export function knownBug(message, bytes, target) {
  * wrote, which holds the engine's words alone, the one they say; undefined for any other entry.
  */
 export function knownFailure(entry, bytes, target) {
-  if (!entry?.failed) return undefined;
+  if (entryKind(entry) !== "failed") return undefined;
   if (Object.hasOwn(REPORTS, entry.known ?? "")) return entry.known;
   return knownBug(entry.skipped, bytes, target);
 }

@@ -3,19 +3,19 @@
 // copies of them (copies.js).
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
-import { peakOf, pool } from "../src/batch.js";
 import { fileKey } from "../src/cache.js";
 import { loadConfig } from "../src/config.js";
 import { FORMATS, sibling } from "../src/convert.js";
 import { clash, writeCopies } from "../src/copies.js";
-import { changedImages, restorable } from "../src/git.js";
+import { readFlagged } from "../src/flagged.js";
+import { changedImages } from "../src/git.js";
 import { kind } from "../src/images.js";
-import { knownLine } from "../src/known.js";
-import { physical } from "../src/scan.js";
-import { initGuide, offerRule, quickStart } from "../src/setup.js";
-import { plain, shrink } from "../src/shrink.js";
-import { readFlagged } from "../src/summary.js";
-import { count, pathFrom, printable, quote, restoreCommand, runner, size, underVitePlus } from "../src/text.js";
+import { must, THRESHOLDS, valid } from "../src/options.js";
+import { physical } from "../src/paths.js";
+import { initGuide, quickStart } from "../src/setup.js";
+import { shrinkImages } from "../src/shrinks.js";
+import { pathFrom, plain, printable, quote, runner, underVitePlus } from "../src/text.js";
+import { VERSION } from "../src/version.js";
 
 const HELP = `usage: oxlint-plugin-slimdeer IMAGE... [--target auto|T] [--format webp|avif]
        oxlint-plugin-slimdeer IMAGE -o OUT [--target auto|T]
@@ -45,8 +45,8 @@ where they stay until node_modules is deleted (npm ci deletes it).
   --init        print tailored setup instructions for oxlint, Vite+ or ESLint (changes no files)
 
 Options for --check and --review:
-  --min-saved-bytes N    smallest saving in bytes (default: 4096); with --format, beyond shrink
-  --min-saved-percent N  smallest saving in percent (default: 10); with --format, of shrink size
+  --min-saved-bytes N    smallest saving in bytes (default: ${THRESHOLDS.minSavedBytes}); with --format, beyond shrink
+  --min-saved-percent N  smallest saving in percent (default: ${THRESHOLDS.minSavedPercent}); with --format, of shrink size
   --exclude PATTERN      leave out a file, folder or glob (*, **, ?); repeat for more
   --cache-dir PATH       cache folder from each package (default: node_modules/.cache/slimdeer)
   --config FILE          read target, thresholds, exclude and cacheDir from an oxlint config
@@ -72,18 +72,39 @@ ending in .webp or .avif, it exits 0 only when it wrote OUT.
 PNGs and JPEGs it writes are marked, so the lint rule doesn't flag them again. WebP and AVIF
 files aren't marked: the rule doesn't measure those formats.`;
 
-const CHECK_OPTIONS = {
-  "--min-saved-bytes": "minSavedBytes",
-  "--min-saved-percent": "minSavedPercent",
-  "--exclude": "exclude",
-  "--cache-dir": "cacheDir",
+// The options that take no value, and what each turns on
+const SWITCHES = { "--check": "check", "--flagged": "flagged", "--json": "json", "--review": "review", "--open": "open", "--init": "init", "--staged": "staged", "--stdin": "stdin" };
+const FLAGS = new Set([...Object.keys(SWITCHES), "--help", "--version"]);
+// What each option that takes a value does with it, `value` as given (never empty) for option `arg`:
+// sets it on the options `o`, or says what's wrong with it
+const VALUES = {
+  "-o": (value, o) => {
+    o.output = value;
+  },
+  "--target": (value, o) => {
+    o.targeted = true;
+    o.target = value === "auto" ? undefined : Number(value);
+    if (o.target !== undefined && !(value.trim() !== "" && valid("target", o.target))) return `--target must be auto or a number from 0 to 100, not ${value}`;
+  },
+  "--format": (value, o) => {
+    o.format = value.toLowerCase();
+    if (!Object.hasOwn(FORMATS, o.format)) return `--format must be webp or avif, not ${value} (without --format, each image keeps its own format)`;
+  },
+  "--jobs": (value, o) => {
+    o.jobs = Number(value);
+    if (!(value.trim() !== "" && Number.isSafeInteger(o.jobs) && o.jobs >= 1)) return `--jobs must be a positive integer, not ${value}`;
+  },
+  "--config": text((o, value) => (o.config = value)),
+  "--since": text((o, value) => (o.since = value)),
+  // the options for --check and --review alone
+  "--min-saved-bytes": number("minSavedBytes"),
+  "--min-saved-percent": number("minSavedPercent"),
+  "--exclude": text((o, value) => (o.measuring.exclude ??= []).push(value)),
+  "--cache-dir": text((o, value) => (o.measuring.cacheDir = value)),
 };
-// the options that take a value, and those that take none
-const VALUED = new Set(["-o", "--target", "--format", "--jobs", "--config", "--since", ...Object.keys(CHECK_OPTIONS)]);
-const FLAGS = new Set(["--check", "--flagged", "--json", "--review", "--open", "--init", "--staged", "--stdin", "--help", "--version"]);
 // what a mistyped option is matched with: the long ones, and what other tools call a run that changes
 // nothing, with what it is here
-const LONG = [...FLAGS, ...VALUED].filter((option) => option.startsWith("--"));
+const LONG = [...FLAGS, ...Object.keys(VALUES)].filter((option) => option.startsWith("--"));
 const ALIASES = { "--dry-run": "--check" };
 // options people type without their dashes (slimdeer check): a mistake where no file here has that name
 const BARE = new Set(["check", "review", "flagged", "help", "version", "open", "json", "format", "target", "init"]);
@@ -92,6 +113,39 @@ const NAMED = { ".png": "png", ".apng": "png", ".jpg": "jpeg", ".jpeg": "jpeg", 
 // What --flagged finds where no lint left a list: none ran here (or one ran in a folder above), eslint
 // ran with --cache, or a lint here flagged nothing and had no cache folder to leave an empty list in.
 const NO_LIST = `no list of flagged images here: lint in this folder first (${underVitePlus() ? "vp lint" : "npx oxlint"}, or eslint without --cache); if a lint here flagged no image, there is nothing to do`;
+
+// the options that say where --check and --review find their images, as given
+const sources = (o) => [o.staged && "--staged", o.since !== undefined && "--since", o.stdin && "--stdin"].filter(Boolean);
+// the command neither checks nor reviews: it writes images
+const writing = (o) => !o.check && !o.review;
+
+// What options can't go together, each with what it says, in the order they're named: after the
+// options themselves, before any work.
+const MISTAKES = [
+  [(o) => sources(o).length > 1, () => "--staged, --since and --stdin cannot be combined"],
+  [(o) => sources(o).length && writing(o), (o) => `${sources(o)[0]} requires --check or --review`],
+  [(o) => sources(o).length && (o.flagged || o.inputs.length), (o) => `${sources(o)[0]} cannot be combined with --flagged or image paths`],
+  [(o) => o.config !== undefined && writing(o), () => "--config requires --check or --review"],
+  [(o) => o.config !== undefined && o.flagged, () => "--config cannot be combined with --flagged"],
+  [(o) => o.review && (o.check || o.output !== undefined || o.json), () => "--review cannot be combined with --check, -o or --json"],
+  [(o) => o.review && o.flagged && o.inputs.length, () => "--flagged takes no images and no -o"],
+  // the lint chose the images by its own thresholds and exclusions
+  [(o) => o.review && o.flagged && ["exclude", "minSavedBytes", "minSavedPercent"].some((name) => name in o.measuring), () => "--review --flagged cannot be combined with --exclude, --min-saved-bytes or --min-saved-percent"],
+  [(o) => !o.review && o.open, () => "--open requires --review"],
+  [(o) => o.check && (o.flagged || o.output !== undefined), () => "--check cannot be combined with --flagged or -o"],
+  // each copy needs its own change in the code, which the review page lets a person choose
+  [(o) => writing(o) && o.flagged && o.format, (o) => `--flagged --format would write a new file for every image the lint flagged, and each one needs a change in the code: review them first with ${runner()} --review --flagged --format ${o.format}, and run the command the page gives`],
+  [(o) => writing(o) && o.json, () => "--json requires --check"],
+  [(o) => writing(o) && Object.keys(o.measuring).length, () => "--min-saved-bytes, --min-saved-percent, --exclude and --cache-dir require --check or --review"],
+  [(o) => writing(o) && o.flagged && (o.inputs.length || o.output !== undefined), () => "--flagged takes no images and no -o"],
+  [(o) => writing(o) && !o.flagged && o.inputs.length === 0, () => "no image given"],
+  [(o) => writing(o) && o.output !== undefined && o.inputs.length > 1, ({ format, output }) => {
+    // OUT.webp asks for copies, but without -o only --format writes them: the images alone are shrunk in place
+    const asked = format ?? NAMED[extname(output).toLowerCase()];
+    const without = Object.hasOwn(FORMATS, asked) ? `each image's ${FORMATS[asked].name} copy is written next to it${format ? "" : ` with --format ${asked}`}` : "each image is written in place";
+    return `-o takes one image; without it, ${without}`;
+  }],
+];
 
 // A reader that stops early (| head) closes the pipe: the printing stops there, but the work goes on.
 // Each image is written whole, one by one, and a list shrunk halfway without a word would be worse.
@@ -108,350 +162,203 @@ async function main(args) {
     console.error(start());
     return 2;
   }
-  const inputs = [];
-  let ended = Infinity; // how many inputs came before a --, after which each is a path
-  let output;
-  let format;
-  let target;
-  let targeted = false;
-  let maxWorkers;
-  let configFile;
-  let since;
-  let staged = false;
-  let fromStdin = false;
-  let init = false;
-  let fromLint = false;
-  let checking = false;
-  let json = false;
-  let reviewing = false;
-  let open = false;
-  const checkOptions = {};
+  const parsed = parse(args);
+  if (parsed.print !== undefined) {
+    console.log(parsed.print);
+    return 0;
+  }
+  if (parsed.mistake) return fail(parsed.mistake);
+  const o = parsed.options;
+  // before any work: `slimdeer a.png check` would shrink a.png, then say check is missing. One whose
+  // option is given (--check check) is a path, which the run then says is missing
+  const given = (word) => args.some((arg) => arg === `--${word}` || arg.startsWith(`--${word}=`));
+  const word = o.inputs.slice(0, o.ended).find((input) => BARE.has(input) && !existsSync(input) && !given(input));
+  if (word) return fail(`${word} is not a file here; did you mean --${word}?`);
+  if (o.init) {
+    if (o.given.size > 1 || o.inputs.length) return fail("--init cannot be combined with other options or paths");
+    console.log(initGuide());
+    return 0;
+  }
+  const mistake = MISTAKES.find(([wrong]) => wrong(o));
+  if (mistake) return fail(mistake[1](o));
+  if (!writing(o)) return measuring(o);
+  // OUT's extension says what to write: a copy's format, or the image's own
+  const { wrong, format = o.format } = o.output === undefined ? {} : out(o);
+  if (wrong) return fail(wrong);
+  if (format) {
+    const images = once(o.inputs.map((input) => ({ input }))).map(({ input }) => input);
+    const clashing = o.output === undefined && clash(images, format);
+    if (clashing) return fail(clashing);
+    return writeCopies(images, { format, target: o.target, output: o.output, jobs: o.jobs });
+  }
+  return shrinking(o);
+}
+
+/**
+ * The command line `args` as options: { options } ({ inputs, ended (how many inputs came before a --,
+ * after which each is a path), given (each option given), measuring (the options for --check and
+ * --review), and one key per option given }), or { print } for --help and --version, or the
+ * { mistake } in them.
+ */
+function parse(args) {
+  const o = { inputs: [], ended: Infinity, given: new Set(), measuring: {}, targeted: false };
   for (let i = 0; i < args.length; i++) {
     let arg = args[i];
     let value;
     if (arg === "--") {
-      ended = inputs.length;
-      inputs.push(...args.slice(i + 1));
+      o.ended = o.inputs.length;
+      o.inputs.push(...args.slice(i + 1));
       break;
     }
     // --target=80, as linters take their options
     const joined = /^(--[a-z-]+)=(.*)$/s.exec(arg);
-    if (joined && FLAGS.has(joined[1])) return fail(`${joined[1]} takes no value`);
-    if (joined && VALUED.has(joined[1])) [, arg, value] = joined;
-    if (arg === "-h" || arg === "--help") {
-      console.log(HELP);
-      return 0;
-    }
-    if (arg === "-v" || arg === "--version") {
-      console.log(version());
-      return 0;
-    }
-    if (arg === "--flagged") fromLint = true;
-    else if (arg === "--check") checking = true;
-    else if (arg === "--json") json = true;
-    else if (arg === "--review") reviewing = true;
-    else if (arg === "--open") open = true;
-    else if (arg === "--init") init = true;
-    else if (arg === "--staged") staged = true;
-    else if (arg === "--stdin") fromStdin = true;
-    else if (VALUED.has(arg)) {
+    if (joined && FLAGS.has(joined[1])) return { mistake: `${joined[1]} takes no value` };
+    if (joined && Object.hasOwn(VALUES, joined[1])) [, arg, value] = joined;
+    if (arg === "-h" || arg === "--help") return { print: HELP };
+    if (arg === "-v" || arg === "--version") return { print: VERSION };
+    if (Object.hasOwn(SWITCHES, arg)) o[SWITCHES[arg]] = true;
+    else if (Object.hasOwn(VALUES, arg)) {
       if (value === undefined) {
         value = args[++i];
-        if (value === undefined || value.startsWith("--") || ["-h", "-v", "-o"].includes(value)) return fail(`${arg} needs a value`);
+        if (value === undefined || value.startsWith("--") || ["-h", "-v", "-o"].includes(value)) return { mistake: `${arg} needs a value` };
       }
       // empty either way, as a script's unset variable gives it (-o "$OUT"): else -o "" blames the image
-      if (value === "") return fail(`${arg} needs a value`);
-      if (arg === "-o") output = value;
-      else if (arg === "--format") {
-        format = value.toLowerCase();
-        if (!Object.hasOwn(FORMATS, format)) return fail(`--format must be webp or avif, not ${value} (without --format, each image keeps its own format)`);
-      } else if (arg === "--target") {
-        targeted = true;
-        target = value === "auto" ? undefined : Number(value);
-        if (target !== undefined && !(value.trim() !== "" && target >= 0 && target <= 100)) return fail(`--target must be auto or a number from 0 to 100, not ${value}`);
-      } else if (arg === "--jobs") {
-        const number = Number(value);
-        if (!(value.trim() !== "" && Number.isSafeInteger(number) && number >= 1)) return fail(`--jobs must be a positive integer, not ${value}`);
-        maxWorkers = number;
-      } else if (arg === "--config" || arg === "--since") {
-        if (!value.trim() || value.startsWith("--")) return fail(`${arg} needs a value`);
-        if (arg === "--config") configFile = value;
-        else since = value;
-      } else if (arg === "--exclude" || arg === "--cache-dir") {
-        if (!value.trim() || value.startsWith("--")) return fail(`${arg} needs a value`);
-        if (arg === "--exclude") (checkOptions.exclude ??= []).push(value);
-        else checkOptions.cacheDir = value;
-      } else {
-        const number = Number(value);
-        const valid = value.trim() !== "" && Number.isFinite(number) && number >= 0 &&
-          (arg === "--min-saved-bytes" ? Number.isSafeInteger(number) : number <= 100);
-        if (!valid) return fail(`${arg} must be ${arg === "--min-saved-bytes" ? "a nonnegative integer" : "a number from 0 to 100"}, not ${value}`);
-        checkOptions[CHECK_OPTIONS[arg]] = number;
-      }
-    } else if (arg.startsWith("-") && arg !== "-") return fail(unknown(arg, args.includes("--") ? args.slice(0, args.indexOf("--")) : args));
-    else inputs.push(arg);
-  }
-  // before any work: `slimdeer a.png check` would shrink a.png, then say check is missing. One whose
-  // option is given (--check check) is a path, which the run then says is missing
-  const given = (word) => args.some((arg) => arg === `--${word}` || arg.startsWith(`--${word}=`));
-  const word = inputs.slice(0, ended).find((input) => BARE.has(input) && !existsSync(input) && !given(input));
-  if (word) return fail(`${word} is not a file here; did you mean --${word}?`);
-  if (init) {
-    if (checking || reviewing || fromLint || output !== undefined || format || json || open || staged || since !== undefined || fromStdin || configFile !== undefined || maxWorkers !== undefined || targeted || inputs.length || Object.keys(checkOptions).length) {
-      return fail("--init cannot be combined with other options or paths");
+      if (value === "") return { mistake: `${arg} needs a value` };
+      const wrong = VALUES[arg](value, o, arg);
+      if (wrong) return { mistake: wrong };
+    } else if (arg.startsWith("-") && arg !== "-") return { mistake: unknown(arg, args.includes("--") ? args.slice(0, args.indexOf("--")) : args) };
+    else {
+      o.inputs.push(arg);
+      continue;
     }
-    console.log(initGuide());
-    return 0;
+    o.given.add(arg);
   }
-  const sources = [staged && "--staged", since !== undefined && "--since", fromStdin && "--stdin"].filter(Boolean);
-  if (sources.length > 1) return fail("--staged, --since and --stdin cannot be combined");
-  if (sources.length && !(checking || reviewing)) return fail(`${sources[0]} requires --check or --review`);
-  if (sources.length && (fromLint || inputs.length)) return fail(`${sources[0]} cannot be combined with --flagged or image paths`);
-  if (configFile !== undefined && !(checking || reviewing)) return fail("--config requires --check or --review");
-  if (configFile !== undefined && fromLint) return fail("--config cannot be combined with --flagged");
-  if (configFile !== undefined) {
+  return { options: o };
+}
+
+/** VALUES's way with an option whose value is text: none that's blank, or that looks like another option. */
+function text(set) {
+  return (value, o, arg) => {
+    if (!value.trim() || value.startsWith("--")) return `${arg} needs a value`;
+    set(o, value);
+  };
+}
+
+/** VALUES's way with one of the rule's thresholds, `name`: the number it must be (options.js). */
+function number(name) {
+  return (value, o, arg) => {
+    const parsed = Number(value);
+    if (!(value.trim() !== "" && valid(name, parsed))) return `${arg} must be ${must(name)}, not ${value}`;
+    o.measuring[name] = parsed;
+  };
+}
+
+/** --check or --review, with the options `o`: their images, from the paths given, git or stdin, and an oxlint config's options. Resolves the exit code. */
+async function measuring(o) {
+  const settings = { ...o.measuring };
+  let { target } = o;
+  if (o.config !== undefined) {
     let loaded;
     try {
-      loaded = loadConfig(configFile);
+      loaded = loadConfig(o.config);
     } catch (error) {
       return fail(plain(error));
     }
-    if (!targeted && "target" in loaded) target = loaded.target;
-    if (checkOptions.minSavedBytes === undefined && loaded.minSavedBytes !== undefined) checkOptions.minSavedBytes = loaded.minSavedBytes;
-    if (checkOptions.minSavedPercent === undefined && loaded.minSavedPercent !== undefined) checkOptions.minSavedPercent = loaded.minSavedPercent;
-    if (checkOptions.cacheDir === undefined && loaded.cacheDir !== undefined) checkOptions.cacheDir = loaded.cacheDir;
-    if (loaded.exclude?.length) checkOptions.exclude = [...loaded.exclude, ...(checkOptions.exclude ?? [])];
+    // what's given here wins, and adds to the config's exclusions
+    if (!o.targeted && "target" in loaded) target = loaded.target;
+    for (const name of ["minSavedBytes", "minSavedPercent", "cacheDir"]) if (settings[name] === undefined && loaded[name] !== undefined) settings[name] = loaded[name];
+    if (loaded.exclude?.length) settings.exclude = [...loaded.exclude, ...(settings.exclude ?? [])];
   }
+  let paths = o.inputs.length ? o.inputs : ["."];
   let source;
-  let targetInputs = inputs;
-  if (staged || since !== undefined) {
-    const found = changedImages(process.cwd(), { staged, since });
+  if (o.staged || o.since !== undefined) {
+    const found = changedImages(process.cwd(), { staged: o.staged, since: o.since });
     if (found.error) {
       console.error(printable(`oxlint-plugin-slimdeer: ${found.error}`));
       return 2;
     }
-    if (found.index) checkOptions.index = found.index;
-    targetInputs = found.files;
-    source = staged ? "staged changes" : `changes since ${since}`;
-  } else if (fromStdin) {
-    targetInputs = readStdinPaths();
+    if (found.index) settings.index = found.index;
+    paths = found.files;
+    source = o.staged ? "staged changes" : `changes since ${o.since}`;
+  } else if (o.stdin) {
+    paths = readStdinPaths();
     source = "stdin";
   }
-  if (reviewing) {
-    if (checking || output !== undefined || json) return fail("--review cannot be combined with --check, -o or --json");
-    let flagged;
-    if (fromLint) {
-      if (inputs.length) return fail("--flagged takes no images and no -o");
-      // the lint chose the images by its own thresholds and exclusions
-      if (["exclude", "minSavedBytes", "minSavedPercent"].some((option) => option in checkOptions)) return fail("--review --flagged cannot be combined with --exclude, --min-saved-bytes or --min-saved-percent");
-      const list = readFlagged(process.cwd());
-      if (!list) {
-        console.error(`oxlint-plugin-slimdeer: ${NO_LIST}`);
-        return 2;
-      }
-      // a --target given here wins over the lint's, as with --flagged, and so does a --cache-dir over
-      // the folder the lint measured into
-      flagged = list.map(({ file, target: own, key, cacheDir, changed }) => ({
-        file, target: targeted ? target : own, cacheDir: checkOptions.cacheDir ?? cacheDir, changed,
-        lint: key && { key, target: own },
-      }));
-    }
-    try {
-      // the review page (review.js) loads only when asked for
-      const { review } = await import("../src/review.js");
-      const paths = source !== undefined ? targetInputs : targetInputs.length ? targetInputs : ["."];
-      return await review(paths, { ...checkOptions, target, open, flagged, format, jobs: maxWorkers, source });
-    } catch (error) {
-      console.error(printable(`oxlint-plugin-slimdeer: ${plain(error)}`));
+  let flagged;
+  if (o.review && o.flagged) {
+    const list = readFlagged(process.cwd());
+    if (!list) {
+      console.error(`oxlint-plugin-slimdeer: ${NO_LIST}`);
       return 2;
-    } finally {
-      checkOptions.index?.close();
     }
+    // a --target given here wins over the lint's, as with --flagged, and so does a --cache-dir over
+    // the folder the lint measured into
+    flagged = list.map(({ file, target: own, key, cacheDir, changed }) => ({
+      file, target: o.targeted ? target : own, cacheDir: settings.cacheDir ?? cacheDir, changed,
+      lint: key && { key, target: own },
+    }));
   }
-  if (open) return fail("--open requires --review");
-  if (checking) {
-    if (fromLint || output !== undefined) return fail("--check cannot be combined with --flagged or -o");
-    try {
-      const { check } = await import("../src/check.js");
-      const paths = source !== undefined ? targetInputs : targetInputs.length ? targetInputs : ["."];
-      return await check(paths, { ...checkOptions, target, json, format, jobs: maxWorkers, source });
-    } catch (error) {
-      console.error(printable(`oxlint-plugin-slimdeer: ${plain(error)}`));
-      return 2;
-    } finally {
-      checkOptions.index?.close();
-    }
+  try {
+    // the review page (review.js) loads only when asked for
+    const run = o.review ? (await import("../src/review.js")).review : (await import("../src/check.js")).check;
+    return await run(paths, { ...settings, target, format: o.format, jobs: o.jobs, source, ...(o.review ? { open: o.open, flagged } : { json: o.json }) });
+  } catch (error) {
+    console.error(printable(`oxlint-plugin-slimdeer: ${plain(error)}`));
+    return 2;
+  } finally {
+    settings.index?.close();
   }
-  // each copy needs its own change in the code, which the review page lets a person choose
-  if (fromLint && format) return fail(`--flagged --format would write a new file for every image the lint flagged, and each one needs a change in the code: review them first with ${runner()} --review --flagged --format ${format}, and run the command the page gives`);
-  if (json) return fail("--json requires --check");
-  if (Object.keys(checkOptions).length) return fail("--min-saved-bytes, --min-saved-percent, --exclude and --cache-dir require --check or --review");
-  if (fromLint && (inputs.length || output !== undefined)) return fail("--flagged takes no images and no -o");
-  if (!fromLint && inputs.length === 0) return fail("no image given");
-  if (output !== undefined && inputs.length > 1) {
-    // OUT.webp asks for copies, but without -o only --format writes them: the images alone are shrunk in place
-    const asked = format ?? NAMED[extname(output).toLowerCase()];
-    const without = Object.hasOwn(FORMATS, asked) ? `each image's ${FORMATS[asked].name} copy is written next to it${format ? "" : ` with --format ${asked}`}` : "each image is written in place";
-    return fail(`-o takes one image; without it, ${without}`);
-  }
-  if (output !== undefined && folder(output)) {
+}
+
+/**
+ * What -o's OUT says, for the one image given: the { format } its extension names a copy in, or what's
+ * `wrong` with it. A PNG never lands under a JPEG's name.
+ */
+function out({ output, inputs: [image], format }) {
+  if (folder(output)) {
     // with --format, the copy's name; else the image's, which in its own folder (however it's spelled
     // or linked) would write over it
-    const example = join(output, basename(format ? sibling(inputs[0], format) : inputs[0])).split(sep).join("/");
-    const own = !format && physical(output) === physical(dirname(resolve(inputs[0])));
-    return fail(`-o ${output} is a folder: give the file to write${own ? "" : `, like -o ${quote(example)}`}`);
+    const example = join(output, basename(format ? sibling(image, format) : image)).split(sep).join("/");
+    const own = !format && physical(output) === physical(dirname(resolve(image)));
+    return { wrong: `-o ${output} is a folder: give the file to write${own ? "" : `, like -o ${quote(example)}`}` };
   }
   // -o is for a new file: the image itself, through a link or in another letter case (macOS,
   // Windows), would be written over, and its in-place checks skipped (shrink.js)
-  if (output !== undefined && physical(resolve(output)) === physical(resolve(inputs[0]))) {
-    return fail(`-o ${output} is ${inputs[0]} itself: give another name, or leave out -o to shrink it in place`);
-  }
-  if (output !== undefined) {
-    // OUT's extension says what to write, so a PNG never lands under a JPEG's name
-    const named = NAMED[extname(output).toLowerCase()];
-    if (format && named && named !== format) return fail(`--format ${format} and -o ${output} name different formats: give one of them`);
-    if (Object.hasOwn(FORMATS, named)) format = named;
-    else {
-      const type = kindOf(inputs[0]);
-      if (type && type !== named) return fail(`-o ${output}: ${inputs[0]} is a ${type === "png" ? "PNG, so OUT must end in .png" : "JPEG, so OUT must end in .jpg or .jpeg"}, or in .webp or .avif to write that format`);
-    }
-  }
-  if (format) {
-    const images = once(inputs.map((input) => ({ input }))).map(({ input }) => input);
-    const mistake = output === undefined && clash(images, format);
-    if (mistake) return fail(mistake);
-    return writeCopies(images, { format, target, output, jobs: maxWorkers });
-  }
+  if (physical(resolve(output)) === physical(resolve(image))) return { wrong: `-o ${output} is ${image} itself: give another name, or leave out -o to shrink it in place` };
+  const named = NAMED[extname(output).toLowerCase()];
+  if (format && named && named !== format) return { wrong: `--format ${format} and -o ${output} name different formats: give one of them` };
+  if (Object.hasOwn(FORMATS, named)) return { format: named };
+  const type = kindOf(image);
+  if (type && type !== named) return { wrong: `-o ${output}: ${image} is a ${type === "png" ? "PNG, so OUT must end in .png" : "JPEG, so OUT must end in .jpg or .jpeg"}, or in .webp or .avif to write that format` };
+  return {};
+}
 
-  const flagged = fromLint ? readFlagged(process.cwd()) : null;
-  if (fromLint && !flagged) {
+/** Shrinks the images given, or with --flagged the ones the last lint here flagged, each at its own target. Resolves the exit code. */
+async function shrinking({ flagged: fromLint, inputs, output, target, targeted, jobs: workers }) {
+  const list = fromLint ? readFlagged(process.cwd()) : null;
+  if (fromLint && !list) {
     console.error(`oxlint-plugin-slimdeer: ${NO_LIST}`);
     return 1;
   }
-  if (fromLint && flagged.length === 0) {
+  if (fromLint && list.length === 0) {
     console.log("the last lint here left no images to shrink with --flagged");
     return 0;
   }
-  // an image changed since the lint isn't the one it flagged (summary.js): left as it is
-  const changed = fromLint ? flagged.filter((image) => image.changed) : [];
+  // an image changed since the lint isn't the one it flagged (flagged.js): left as it is
+  const changed = fromLint ? list.filter((image) => image.changed) : [];
   for (const { file } of changed) console.error(printable(`${pathFrom(process.cwd(), file)}: changed since the last lint here; left as is (lint again to check it)`));
   // each image, the path to show for it, and its target: a --target given here wins over the lint's.
   // Older lists lack a key. For those, guard the bytes present as this run starts.
   const jobs = once(
     fromLint
-      ? flagged.filter((image) => !image.changed).map(({ file, key, target: own }) => ({
+      ? list.filter((image) => !image.changed).map(({ file, key, target: own }) => ({
         input: pathFrom(process.cwd(), file), target: targeted ? target : own,
         lint: { key: key ?? fileKey(file, own)?.key, target: own },
       }))
       : inputs.map((input) => ({ input, target })),
   );
   if (jobs.length === 0) return 1;
-
-  // the copies and images are named as the disk spells them, so the folder they're named from is too:
-  // Windows keeps the current folder as it was typed (a short name like RUNNER~1, a subst drive), and
-  // that spelling would put ../../.. before each
-  const here = physical(process.cwd());
-  // Written over in place, an image is copied first (shrink.js) unless git can give back its bytes
-  // as they are now (git.js): `committed` is their SHA-256
-  const answers = output === undefined ? restorable(jobs.map(({ input }) => resolve(input))) : new Map();
-  const committed = (input) => answers.get(resolve(input))?.committed;
-  const kept = []; // the copy of each image whose original this run kept
-  // how to put a kept original back, after the image's own line and on stdout with it: a script that
-  // keeps the results keeps this too
-  const sayKept = (input, copy) => {
-    // each as the disk spells it, and an image reached through a link as the file it leads to, which
-    // git was asked about, and which cp and Copy-Item then write rather than the link
-    copy = physical(copy);
-    kept.push(copy);
-    // named as its copy is: shrink() names the copy as the disk spells the image, which physical()
-    // alone didn't give on Windows runners (Logo.png typed for logo.png kept its typed case there)
-    const image = pathFrom(here, join(dirname(physical(resolve(input))), basename(copy)));
-    const reason = answers.get(resolve(input))?.reason ?? "changed since the last commit";
-    const { text, shell } = restoreCommand(pathFrom(here, copy), image);
-    console.log(printable(`slimdeer: git can't restore ${image} (${reason}), so its original is kept; to put it back, run${shell}: ${text}`));
-  };
-
-  // one image runs here; several run on a pool of engines, one per core, each line printed as it lands
-  if (jobs.length === 1) {
-    const [{ input, target, lint }] = jobs;
-    try {
-      const result = shrink(input, output ?? input, target, lint, committed(input));
-      // with -o, say where it wrote, so a preview doesn't read like an in-place write
-      console.log(printable(`${output === undefined ? input : `${input} → ${output}`}: ${result.text}`));
-      if (result.kept) sayKept(input, result.kept);
-      // -o's file is a preview: the image is as it was. --flagged read the list a lint here left.
-      if (output === undefined && result.written) offerRule(fromLint ? { linted: true } : {});
-      return changed.length ? 1 : 0;
-    } catch (error) {
-      console.error(printable(`${input}: ${failure(error, target, output === undefined ? "left as is" : "nothing written")}`));
-      return 1;
-    }
-  }
-  console.error(`slimdeer: shrinking ${count(jobs.length, "image")} in place (lossy; git can undo committed images, and any other is copied first)`);
-  let status = changed.length ? 1 : 0;
-  let finished = 0;
-  let original = 0;
-  let compressed = 0;
-  let shrunk = 0;
-  const report = (input, result, target) => {
-    const step = `[${++finished}/${jobs.length}] ${input}`;
-    if (result.error) {
-      console.error(printable(`${step}: ${failure(result, target, "left as is")}`));
-      status = 1;
-      return;
-    }
-    console.log(printable(`${step}: ${result.text}`));
-    if (result.kept) sayKept(input, result.kept);
-    if (result.written) {
-      shrunk++;
-      original += result.original;
-      compressed += result.written;
-    }
-  };
-  const work = [];
-  for (const { input, target, lint } of jobs) {
-    let bytes;
-    try {
-      bytes = readFileSync(input);
-    } catch (error) {
-      report(input, { error: plain(error) });
-      continue;
-    }
-    // the pool goes by file size, the best guess of an image's time (batch.js)
-    work.push({ input, size: bytes.length, peak: peakOf(bytes), message: { file: input, target, out: input, lint, committed: committed(input) } });
-  }
-  try {
-    await pool(work, { workers: maxWorkers, done: (job, result) => report(job.input, result, job.message.target) });
-  } catch (error) {
-    console.error(printable(`oxlint-plugin-slimdeer: ${plain(error)}`));
-    return 1;
-  }
-  if (shrunk) {
-    // each package keeps its own: one folder is named, several are each package's
-    const folders = new Set(kept.map((copy) => dirname(dirname(copy))));
-    const where = folders.size === 1 ? pathFrom(here, [...folders][0]) : "each package's node_modules/.cache/slimdeer/originals";
-    const originals = kept.length ? `; kept ${count(kept.length, "original")} in ${where}` : "";
-    // a lint here left the list it flagged, and linting again shows what's left. Without one, the lines
-    // above are the answer: --check counts an image this command wrote as already optimized, without
-    // measuring it again, so it would confirm nothing.
-    const linted = fromLint || readFlagged(process.cwd()) !== null;
-    console.error(printable(`slimdeer: ${count(shrunk, "image")}, ${size(original)} → ${size(compressed)} (${size(original - compressed)} smaller)${originals}.${linted ? " Lint again to check." : ""}`));
-    offerRule({ linted });
-  }
-  return status;
-}
-
-/**
- * Why an image wasn't shrunk at `target`, from an error or a worker's { error, known }: a known bug of
- * the engine said plainly, with what was done instead (`left`), else as the error says it. Either
- * way the command exits 1, as for an image slimdeer turns down (a CMYK JPEG): it was asked to shrink
- * that image and couldn't, though nothing is wrong with it. --format, whose work includes the images
- * it leaves out for a reason it names (no copy reaching the quality, say), takes a known bug as one
- * of those (convert.js), so there only -o's file makes it exit 1.
- */
-function failure(cause, target, left) {
-  if (cause?.known) return knownLine(cause.known, target, { instead: left, writes: true });
-  return typeof cause?.error === "string" ? cause.error : plain(cause);
+  return shrinkImages(jobs, { output, workers, fromLint, status: changed.length ? 1 : 0 });
 }
 
 /** Each image once: overlapping globs or ./ forms would shrink it twice, the second time lossily. */
@@ -485,11 +392,6 @@ function folder(path) {
   }
 }
 
-/** The package's version, as --version prints it. */
-function version() {
-  return JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
-}
-
 /** What the command says run bare: what it does, the commands to start with, and the lint rule's quick start. */
 function start() {
   const commands = [
@@ -501,7 +403,7 @@ function start() {
   // in columns, however long the runner is (vp exec under Vite+)
   const width = Math.max(...commands.map(([command]) => command.length));
   return [
-    `oxlint-plugin-slimdeer ${version()}`,
+    `oxlint-plugin-slimdeer ${VERSION}`,
     "Finds PNGs and JPEGs that could be at least 4 KiB and 10% smaller at about the same visual",
     "quality. It changes no image until you run a shrink command.",
     "",

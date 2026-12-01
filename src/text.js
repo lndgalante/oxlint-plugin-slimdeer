@@ -1,5 +1,6 @@
 import { relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { THRESHOLDS } from "./options.js";
 
 /** A file size as people read it: decimal kB, MB and GB. */
 export function size(bytes) {
@@ -74,6 +75,27 @@ export function belowReview(low, total) {
 
 /** What the quality numbers mean, in looks()'s words, for a table that shows the numbers alone. */
 export const LEGEND = "quality is SSIMULACRA2, out of 100: 90+ looks identical, 80+ the same side by side, 70+ close, with differences you might spot side by side, below 70 visibly different";
+
+/** An error as one line a person can act on. */
+export function plain(error) {
+  if (error?.code === "ENOENT") return "no such file or folder";
+  if (error?.code === "EACCES" || error?.code === "EPERM") return "permission denied";
+  if (error?.code === "EISDIR") return "a folder, not an image";
+  return String(error?.message ?? error);
+}
+
+// How wide a terminal draws a character: East Asian wide ones and emoji take two columns, and
+// combining marks (the accent of an NFD é) and the vowels and finals of a decomposed Hangul syllable
+// none, as in Markus Kuhn's wcwidth.
+const WIDE = /[\u1100-\u115f\u2329\u232a\u2e80-\u303e\u3040-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe10-\ufe19\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{20000}-\u{2fffd}\u{30000}-\u{3fffd}]|\p{Emoji_Presentation}/u;
+const ZERO_WIDTH = /[\p{Mn}\p{Me}\p{Cf}\u1160-\u11ff]/u;
+
+/** How many columns a terminal takes to draw `text`. */
+export function columns(text) {
+  let n = 0;
+  for (const char of text) n += ZERO_WIDTH.test(char) ? 0 : WIDE.test(char) ? 2 : 1;
+  return n;
+}
 
 /** "1 image", "5 images". */
 export function count(n, noun) {
@@ -157,12 +179,12 @@ export function reviewCommand(paths, settings = {}, platform = process.platform)
   return measuring(["--review"], paths, settings, platform);
 }
 
-function measuring(flags, paths, { target, format, exclude = [], cacheDir, minSavedBytes = 4096, minSavedPercent = 10, staged }, platform) {
+function measuring(flags, paths, { target, format, exclude = [], cacheDir, minSavedBytes = THRESHOLDS.minSavedBytes, minSavedPercent = THRESHOLDS.minSavedPercent, staged }, platform) {
   const options = [
     ...exclude.map((pattern) => ["--exclude", pattern]),
     ...(cacheDir === undefined ? [] : [["--cache-dir", cacheDir]]),
-    ...(minSavedBytes === 4096 ? [] : [["--min-saved-bytes", String(minSavedBytes)]]),
-    ...(minSavedPercent === 10 ? [] : [["--min-saved-percent", String(minSavedPercent)]]),
+    ...(minSavedBytes === THRESHOLDS.minSavedBytes ? [] : [["--min-saved-bytes", String(minSavedBytes)]]),
+    ...(minSavedPercent === THRESHOLDS.minSavedPercent ? [] : [["--min-saved-percent", String(minSavedPercent)]]),
   ];
   return command(staged ? [...flags, "--staged"] : flags, staged ? [] : paths, { target, format }, platform, options);
 }

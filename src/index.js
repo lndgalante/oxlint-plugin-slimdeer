@@ -1,11 +1,10 @@
-import { readFileSync } from "node:fs";
+import { RULE } from "./options.js";
 import compressibleImage from "./rule.js";
-
-// ESLint's --cache keys on the plugin's version, so a new version (and engine) is linted afresh.
-const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+import { VERSION } from "./version.js";
 
 const plugin = {
-  meta: { name: "slimdeer", version },
+  // ESLint's --cache keys on the plugin's version, so a new version (and engine) is linted afresh
+  meta: { name: "slimdeer", version: VERSION },
   rules: { "compressible-image": compressibleImage },
 };
 
@@ -15,7 +14,7 @@ plugin.configs = {
   recommended: {
     name: "slimdeer/recommended",
     plugins: { slimdeer: plugin },
-    rules: { "slimdeer/compressible-image": "warn" },
+    rules: { [RULE]: "warn" },
   },
 };
 

@@ -17,9 +17,9 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { closeSync, lstatSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, extname, join, resolve } from "node:path";
 import { EXTENSIONS, pointer } from "./images.js";
-import { physical } from "./scan.js";
+import { inside, physical } from "./paths.js";
 import { pathFrom } from "./text.js";
 
 // A git that hangs (a network drive, a filter waiting on a server) mustn't hold the command: past
@@ -98,9 +98,8 @@ function ask(folder, images) {
   // as git spells it, which may differ from the .git found (one that isn't a repository is passed over)
   const root = physical(resolve(top.stdout.replace(/\r?\n$/, "")));
   for (const image of images) {
-    const path = relative(root, image.real);
-    if (path === "" || path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path)) answers.set(image.file, { reason: UNCHECKED });
-    else image.path = path.split(sep).join("/");
+    if (inside(root, image.real)) image.path = pathFrom(root, image.real);
+    else answers.set(image.file, { reason: UNCHECKED });
   }
   images = images.filter(({ file }) => !answers.has(file));
   if (images.length === 0) return answers;

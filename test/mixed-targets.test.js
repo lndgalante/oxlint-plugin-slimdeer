@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { cacheDir, key, write } from "../src/cache.js";
-import { readFlagged } from "../src/summary.js";
+import { readFlagged } from "../src/flagged.js";
 import { eslintSummary, oxlintSummary, plugin, slimdeer, project } from "./helpers.js";
 
 function mixed({ strict = 95, entry = "miss", minSavedBytes = 4096, files = 2 } = {}) {

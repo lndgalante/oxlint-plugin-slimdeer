@@ -1,14 +1,16 @@
 // Making one image smaller on disk: what the command does to each image it's given, in its own
 // thread for one image or on the pool's engines for several (worker.js).
 import { createHash } from "node:crypto";
-import { accessSync, chmodSync, closeSync, constants, fsyncSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { cacheDir, floored, key, localCache, makeDir, readFirst, valid } from "./cache.js";
+import { accessSync, chmodSync, closeSync, constants, fsyncSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
+import { cacheDir, floored, key, localCache, makeDir, readFirst, saves, valid } from "./cache.js";
 import { compress } from "./engine.js";
 import { dimensions, kind, refuse } from "./images.js";
 import { keepOrientation, mark, marked } from "./marker.js";
-import { physical, projectRoot } from "./scan.js";
-import { looks, pathFrom, size, smaller } from "./text.js";
+import { inside, physical } from "./paths.js";
+import { projectRoot } from "./project.js";
+import { findPreview, previewName } from "./previews.js";
+import { looks, pathFrom, plain, size, smaller } from "./text.js";
 
 /**
  * Writes `input` made smaller to `output`, marked: { text } saying what happened, plus
@@ -47,7 +49,7 @@ export function shrink(input, output, target, lint, committed) {
     return { text: `${note}; copied as is` };
   };
   if (marked(bytes)) return unchanged("already shrunk by this command");
-  // --flagged compares the list with the images as it starts (summary.js), but a long run leaves a
+  // --flagged compares the list with the images as it starts (flagged.js), but a long run leaves a
   // branch switch or an export time to land before an image's turn: these are the bytes it compresses
   if (lint?.key && key(bytes, lint.target) !== lint.key) throw new Error("changed since the last lint here; left as is (lint again to check it)");
   refuse(bytes);
@@ -139,14 +141,6 @@ function keepOriginal(bytes, name, dir, committed) {
   return path;
 }
 
-/** An error as one line a person can act on. */
-export function plain(error) {
-  if (error?.code === "ENOENT") return "no such file or folder";
-  if (error?.code === "EACCES" || error?.code === "EPERM") return "permission denied";
-  if (error?.code === "EISDIR") return "a folder, not an image";
-  return String(error?.message ?? error);
-}
-
 /**
  * Writes a whole new file or nothing: the image is often written over itself. `durable`, it returns
  * once the file and its name are on disk.
@@ -223,30 +217,15 @@ function cachedPreview(bytes, target, folders, output) {
   if (!type) return null;
   const k = key(bytes, target);
   const entry = readFirst(k, ...folders);
-  if (!entry || !valid(entry, bytes.length) || !["hit", "exact", "lossless"].includes(entry.outcome) || entry.compressed >= bytes.length) return null;
-  const name = `${k}${type === "jpeg" ? ".jpg" : ".png"}`;
+  if (!entry || !valid(entry, bytes.length) || !saves(entry.outcome) || entry.compressed >= bytes.length) return null;
   const [w1, h1, f1] = dimensions(bytes, type);
-  const out = physical(output);
-  for (const folder of folders) {
-    const file = join(folder, "review", name);
-    if (physical(file) === out) continue;
-    try {
-      const stat = lstatSync(file);
-      if (stat.isSymbolicLink() || !stat.isFile() || stat.size !== entry.compressed) continue;
-      const result = readFileSync(file);
-      if (result.length !== entry.compressed || kind(result) !== type || !marked(result)) continue;
-      const [w2, h2, f2] = dimensions(result, type);
-      if (f1 !== f2 || !((w1 === w2 && h1 === h2) || (w1 === h2 && h1 === w2))) continue;
-      return { result, outcome: entry.outcome, score: entry.score };
-    } catch {
-      // missing or unreadable: try the next folder, or compress anew
-    }
-  }
-  return null;
-}
-
-/** Whether `path` is inside the folder `dir`. */
-function inside(dir, path) {
-  const rest = relative(dir, path);
-  return rest !== "" && rest !== ".." && !rest.startsWith(`..${sep}`) && !isAbsolute(rest);
+  // slimdeer's file for this image: marked, of its size, turned or not as keepOrientation() turns it
+  const fits = (result) => {
+    if (kind(result) !== type || !marked(result)) return false;
+    const [w2, h2, f2] = dimensions(result, type);
+    return f1 === f2 && ((w1 === w2 && h1 === h2) || (w1 === h2 && h1 === w2));
+  };
+  // none: compress anew
+  const result = findPreview(folders, previewName(k, type), entry.compressed, fits, output);
+  return result && { result, outcome: entry.outcome, score: entry.score };
 }

@@ -1,8 +1,7 @@
 // Markdown for a GitHub Actions job summary, which the lint's summary (summary.js) and --check
 // (check.js) each write when GITHUB_STEP_SUMMARY names one.
 import { appendFileSync, existsSync, statSync } from "node:fs";
-import { isAbsolute } from "node:path";
-import { physical } from "./scan.js";
+import { physical, within } from "./paths.js";
 import { pathFrom, printable } from "./text.js";
 
 const REPORT_BYTES = 1024 * 1024; // GitHub drops a step's whole job summary past 1 MiB
@@ -48,8 +47,9 @@ function fence(text, min = 1) {
  * long ../ chain.
  */
 export function inCheckout(cwd) {
-  const below = process.env.GITHUB_WORKSPACE ? pathFrom(physical(process.env.GITHUB_WORKSPACE), physical(cwd)) : "";
-  return below === ".." || below.startsWith("../") || isAbsolute(below) ? "" : below;
+  if (!process.env.GITHUB_WORKSPACE) return "";
+  const [checkout, here] = [physical(process.env.GITHUB_WORKSPACE), physical(cwd)];
+  return within(checkout, here) ? pathFrom(checkout, here) : "";
 }
 
 export function capital(text) {

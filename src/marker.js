@@ -6,7 +6,7 @@
 // about another fifth each time, so the rule never measures a marked file, and a file edited since
 // (its size no longer matching) is measured again.
 import { crc32 } from "node:zlib";
-import { jpegSegments, kind, pngChunk } from "./images.js";
+import { jpegSegments, kind, pngChunk, pngChunks } from "./images.js";
 
 const LABEL = /^(?:pngdeer|slimdeer) (\d+)$/;
 
@@ -37,8 +37,7 @@ export function mark(bytes) {
  * eXIf before the image data counts, as browsers ignore one after it. JPEGs keep their orientation.
  */
 export function keepOrientation(input, output) {
-  const exif = kind(input) === "png" && pngChunk(input, "eXIf");
-  const orientation = exif ? exifOrientation(exif) : 1;
+  const orientation = pngOrientation(input);
   if (orientation < 2 || orientation > 8 || kind(output) !== "png" || pngChunk(output, "eXIf")) return output;
   // the chunk goes after IHDR, which a valid PNG starts with
   if (String.fromCharCode(...output.subarray(12, 16)) !== "IHDR") return output;
@@ -51,9 +50,14 @@ export function keepOrientation(input, output) {
  * keepOrientation() reads it: the engine's WebP and AVIF files can't carry that, and would show it unturned.
  */
 export function turned(bytes) {
-  const exif = kind(bytes) === "png" && pngChunk(bytes, "eXIf");
-  const orientation = exif ? exifOrientation(exif) : 1;
+  const orientation = pngOrientation(bytes);
   return orientation >= 2 && orientation <= 8;
+}
+
+/** The orientation an eXIf chunk before the image data gives the PNG `bytes`, or 1: none for a JPEG, which keeps its own. */
+function pngOrientation(bytes) {
+  const exif = kind(bytes) === "png" && pngChunk(bytes, "eXIf");
+  return exif ? exifOrientation(exif) : 1;
 }
 
 /** The Orientation tag in an eXIf chunk's TIFF data (IFD0's 0x0112, in either byte order), or 1. */
@@ -85,15 +89,11 @@ export function marked(bytes) {
   const type = kind(bytes);
   const matches = (text, added) => Number(LABEL.exec(text)?.[1]) === bytes.length - added;
   if (type === "png") {
-    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    for (let pos = 8; pos + 12 <= bytes.length; pos += 12 + view.getUint32(pos)) {
-      const chunk = String.fromCharCode(...bytes.subarray(pos + 4, pos + 8));
+    for (const { type: chunk, length, data } of pngChunks(bytes)) {
       if (chunk === "IDAT" || chunk === "IEND") break;
-      const length = view.getUint32(pos);
-      if (chunk === "tEXt" && pos + 8 + length <= bytes.length) {
-        const [keyword, text] = Buffer.from(bytes.subarray(pos + 8, pos + 8 + length)).toString("latin1").split("\0");
-        if (keyword === "Software" && matches(text, 12 + length)) return true;
-      }
+      if (chunk !== "tEXt" || data.length < length) continue;
+      const [keyword, text] = Buffer.from(data).toString("latin1").split("\0");
+      if (keyword === "Software" && matches(text, 12 + length)) return true;
     }
   } else if (type === "jpeg") {
     for (const { marker, data } of jpegSegments(bytes)) {

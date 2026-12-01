@@ -4,7 +4,9 @@ import { join, relative, resolve } from "node:path";
 import { test } from "node:test";
 import { Worker } from "node:worker_threads";
 import { cacheDir, key, write } from "../src/cache.js";
-import { flaggedList, format, noneLine, readFlagged } from "../src/summary.js";
+import { flaggedList, readFlagged } from "../src/flagged.js";
+import { format } from "../src/linter.js";
+import { noneLine } from "../src/summary.js";
 import { oxlintSummary, slimdeer, project } from "./helpers.js";
 
 let runs = 0;

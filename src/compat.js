@@ -4,8 +4,9 @@
 import { existsSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { isMainThread } from "node:worker_threads";
+import { RULE } from "./options.js";
+import { physical } from "./paths.js";
 import { say } from "./progress.js";
-import { physical } from "./scan.js";
 import { pathFrom, printable } from "./text.js";
 
 const OLD = "pngdeer";
@@ -13,7 +14,6 @@ export const OLD_SETTINGS = OLD;
 export const OLD_RULE = `${OLD}/compressible-image`;
 // the package's old name: a project that still depends on it has the rule (setup.js)
 export const OLD_PACKAGE = `oxlint-plugin-${OLD}`;
-const RULE = "slimdeer/compressible-image";
 // the old comments a run names one by one; the rest get one line that says how to find them
 const COMMENTS = 5;
 // what each setting must be (index.d.ts), and how a line says it

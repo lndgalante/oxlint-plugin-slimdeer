@@ -12,8 +12,9 @@ npm ci
 |---|---|---|
 | `npm run test:fast` | fast unit, CLI config/git, schema and naming tests (no heavy WASM batches) | about 3 s |
 | `npm test` | every test | about 100 s |
-| `node --test test/tsconfig.test.js` | one test file | under a second; files that lint a project take longer, like `test/rule.test.js` at about 100 s |
-| `node --test test/review.test.js` | `--review` and its page | about 30 s |
+| `node --test test/tsconfig.test.js` | one test file | under a second; files that lint a project take longer, like `test/rule.test.js` at about 60 s |
+| `node --test test/review.test.js` | `--review` | about 35 s |
+| `node --test test/review-page.test.js` | the review page's script and markup, without a browser | under a second |
 | `node --test test/lsp.test.js` | oxlint's language server, started as the Oxc extensions start it | about a second |
 | `npm run lint` | oxlint on the repo's own code, failing on any warning | under a second |
 | `npm run check:package` | packs the package and runs it in a fresh app with oxlint and ESLint | a few seconds |

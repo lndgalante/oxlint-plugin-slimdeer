@@ -2,16 +2,18 @@
 // quality the image's own shrink would have, so "smaller" compares like with like, and only where
 // that's smaller. The image itself is never written: the code that names it has to change to use the copy.
 import { closeSync, linkSync, lstatSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { cacheDir, convertKey, FLOOR, key, readFirst, reportable, valid } from "./cache.js";
+import { basename, dirname, extname, join, resolve } from "node:path";
+import { cacheDir, convertKey, FLOOR, key, readFirst, reportable, saves, valid } from "./cache.js";
 import { compress, convert } from "./engine.js";
 import { dimensions, kind, refuse } from "./images.js";
 import { knownLine } from "./known.js";
 import { keepOrientation, mark, marked, turned } from "./marker.js";
-import { physical, projectRoot } from "./scan.js";
-import { cached, plain, save } from "./shrink.js";
-import { nextMetadata } from "./summary.js";
-import { apart, belowReview, looks, pathFrom, quote, reviewCommand, seeFirst, shrinkCommand, size, smaller } from "./text.js";
+import { THRESHOLDS } from "./options.js";
+import { physical, within } from "./paths.js";
+import { dependencies, nextMetadata, projectRoot } from "./project.js";
+import { findPreview, previewName } from "./previews.js";
+import { cached, save } from "./shrink.js";
+import { apart, belowReview, looks, pathFrom, plain, quote, reviewCommand, seeFirst, shrinkCommand, size, smaller } from "./text.js";
 
 // each with the article a line puts before its name ("a WebP file", "an AVIF file")
 export const FORMATS = { webp: { name: "WebP", extension: ".webp", article: "a" }, avif: { name: "AVIF", extension: ".avif", article: "an" } };
@@ -35,6 +37,9 @@ export function sibling(file, format) {
   return `${file.slice(0, file.length - extname(file).length)}${FORMATS[format].extension}`;
 }
 
+// What leftOut() says of the command's own output
+export const MARKED = { kind: "marked", reason: "already shrunk by this command, so converting it would be a second lossy pass; convert the original from before it was shrunk" };
+
 /**
  * Why the command won't write the image `file` (its `bytes`, in the project at `root`) as `format`:
  * { kind, reason }, the first of these that holds, or null.
@@ -43,7 +48,7 @@ export function leftOut(bytes, file, format, root) {
   const { name } = FORMATS[format];
   const type = kind(bytes);
   const [width, height, frames] = type ? dimensions(bytes, type) : [0, 0, 1];
-  if (marked(bytes)) return { kind: "marked", reason: "already shrunk by this command, so converting it would be a second lossy pass; convert the original from before it was shrunk" };
+  if (marked(bytes)) return MARKED;
   if (frames > 1) return { kind: "animated", reason: `animated PNGs can't be written as ${name} yet` };
   if (turned(bytes)) return { kind: "turned", reason: `its eXIf data turns it, and the ${name} file would show it unturned; shrink it as PNG instead` };
   // rounded up, so an image just over the limit doesn't read as 24.0 MP
@@ -73,7 +78,7 @@ export function equalTarget(target, { outcome, score }) {
  * shrink's file (`sameFormat`, { compressed, outcome }) when that is smaller, else the image itself.
  */
 export function baseOf({ compressed, outcome }, original) {
-  return ["hit", "exact", "lossless"].includes(outcome) && compressed < original ? compressed : original;
+  return saves(outcome) && compressed < original ? compressed : original;
 }
 
 /**
@@ -193,7 +198,7 @@ export function inPlace(path, target, sameFormat, original, platform = process.p
   const shrink = shrinkCommand([path], target, platform);
   if (!seeFirst(sameFormat)) return { shrink };
   // the defaults, which a review without the options goes by
-  const listed = reportable({ ...sameFormat, original }, { minSavedBytes: 4096, minSavedPercent: 10 });
+  const listed = reportable({ ...sameFormat, original }, THRESHOLDS);
   return { shrink, review: reviewCommand([path], { target, ...(!listed && { minSavedBytes: 0, minSavedPercent: 0 }) }, platform) };
 }
 
@@ -210,8 +215,7 @@ export function cautions(roots, format, files, show = (path) => path, cwd = proc
     const framework = FRAMEWORKS.find((dependency) => dependencies(root).has(dependency));
     if (!framework) continue;
     // as the filesystem spells them, so a link (macOS's /var) doesn't hide that one folder holds the other
-    const up = relative(physical(root), physical(cwd));
-    const here = !isAbsolute(up) && up !== ".." && !up.startsWith(`..${sep}`);
+    const here = within(physical(root), physical(cwd));
     lines.push(`slimdeer: ${here ? "this project" : show(pathFrom(cwd, root))} depends on ${framework}, which can serve images as WebP by itself; convert only images it doesn't serve, or they go through a second lossy pass`);
   }
   if (format !== "avif") return lines;
@@ -247,22 +251,6 @@ export function own(type) {
   return type === "jpeg" ? "JPEG" : "PNG";
 }
 
-const packages = new Map(); // project root -> the names its package.json depends on, read once
-
-function dependencies(root) {
-  if (!packages.has(root)) {
-    let names = [];
-    try {
-      const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-      names = [...Object.keys(pkg.dependencies ?? {}), ...Object.keys(pkg.devDependencies ?? {})];
-    } catch {
-      // no package.json there, or one that can't be read: nothing it depends on is known
-    }
-    packages.set(root, new Set(names));
-  }
-  return packages.get(root);
-}
-
 /**
  * Writes `bytes` to `path` only if nothing is there, not even a link or a folder, and whole or not at
  * all: null when it did; else "already" when `path` holds these very bytes, or "inTheWay".
@@ -296,22 +284,9 @@ function cachedCopyPreview(bytes, format, target, folders, output) {
   const ck = convertKey(bytes, equal, format);
   const copyEntry = readFirst(ck, ...folders);
   if (!copyEntry || copyEntry.format !== format || copyEntry.original !== bytes.length || copyEntry.outcome !== "hit" || !Number.isFinite(copyEntry.compressed) || copyEntry.compressed <= 0 || !Number.isFinite(copyEntry.score)) return null;
-  const name = `${ck}${FORMATS[format].extension}`;
-  const out = physical(output);
-  for (const folder of folders) {
-    const file = join(folder, "review", name);
-    if (physical(file) === out) continue;
-    try {
-      const stat = lstatSync(file);
-      if (stat.isSymbolicLink() || !stat.isFile() || stat.size !== copyEntry.compressed) continue;
-      const preview = readFileSync(file);
-      if (preview.length !== copyEntry.compressed || !isFormat(preview, format)) continue;
-      return { sameFormat, equal, copy: { output: preview, outcome: "hit", score: copyEntry.score } };
-    } catch {
-      // missing or unreadable: try the next folder, or convert anew
-    }
-  }
-  return null;
+  // none: convert anew
+  const preview = findPreview(folders, previewName(ck, format), copyEntry.compressed, (bytes) => isFormat(bytes, format), output);
+  return preview && { sameFormat, equal, copy: { output: preview, outcome: "hit", score: copyEntry.score } };
 }
 
 /** Whether `bytes` start with the magic header of `format` ("webp" or "avif"). */

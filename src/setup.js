@@ -5,8 +5,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { compileFunction } from "node:vm";
 import { OLD_PACKAGE } from "./compat.js";
-import { projectRoot } from "./scan.js";
-import { readFlagged } from "./summary.js";
+import { readFlagged } from "./flagged.js";
+import { manifest, projectRoot } from "./project.js";
 import { runner, underVitePlus } from "./text.js";
 
 const README = "https://github.com/lndgalante/oxlint-plugin-slimdeer";
@@ -175,16 +175,10 @@ function link(names, env) {
  */
 function readPackage(cwd) {
   const root = projectRoot(resolve(cwd), null);
-  if (root === null) return null;
-  try {
-    const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-    // not an object: what it depends on isn't known
-    if (!manifest || typeof manifest !== "object" || Array.isArray(manifest)) return null;
-    const names = FIELDS.flatMap((field) => (manifest[field] && typeof manifest[field] === "object" ? Object.keys(manifest[field]) : []));
-    if (typeof manifest.name === "string") names.push(manifest.name);
-    return { type: manifest.type, names: new Set(names) };
-  } catch {
-    // unreadable, or not JSON
-    return null;
-  }
+  // unreadable, not JSON, or not an object: what it depends on isn't known
+  const pkg = root === null ? null : manifest(root);
+  if (!pkg) return null;
+  const names = FIELDS.flatMap((field) => (pkg[field] && typeof pkg[field] === "object" ? Object.keys(pkg[field]) : []));
+  if (typeof pkg.name === "string") names.push(pkg.name);
+  return { type: pkg.type, names: new Set(names) };
 }

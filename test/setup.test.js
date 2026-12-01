@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { OLD_PACKAGE } from "../src/compat.js";
-import { projectRoot } from "../src/scan.js";
+import { projectRoot } from "../src/project.js";
 import { AGENTS, quickStart, ruleLine } from "../src/setup.js";
 import { board, oxlint, plugin, project } from "./helpers.js";
 

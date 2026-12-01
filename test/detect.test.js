@@ -6,7 +6,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, syml
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { cacheDir, key, read } from "../src/cache.js";
-import { readFlagged } from "../src/summary.js";
+import { readFlagged } from "../src/flagged.js";
 import { animate, eslint, names, oxlint, oxlintSummary, project } from "./helpers.js";
 
 const ball = new URL("../example/src/assets/crystal-ball.png", import.meta.url);

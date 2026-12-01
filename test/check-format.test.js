@@ -13,7 +13,7 @@ import { pathToFileURL } from "node:url";
 import { cacheDir, convertKey, key, write } from "../src/cache.js";
 import { listing, notes, saving } from "../src/check.js";
 import { mark } from "../src/marker.js";
-import { looks, reviewCommand, size, smaller } from "../src/text.js";
+import { looks, size, smaller } from "../src/text.js";
 import { chunk, fade, gradient, plugin, project, turn } from "./helpers.js";
 
 const ball = readFileSync(join(plugin, "example/src/assets/crystal-ball.png"));
@@ -323,8 +323,8 @@ test("copies that don't save enough beyond their shrink name their sizes, and th
   // the page leaves out what the lines leave out, and a result listed already stays as it is
   assert.deepEqual([listing(result).rows, listing(result).existing.map(({ path }) => path)], [[], ["public/done.png"]]);
   assert.deepEqual(listing(listing(result)), listing(result));
-  assert.deepEqual(notes(["."], listing(result), { cwd: dir }, reviewCommand), notes(["."], result, { cwd: dir }, reviewCommand));
-  assert.deepEqual(notes(["."], result, { cwd: dir }, reviewCommand), [
+  assert.deepEqual(notes(["."], listing(result), { cwd: dir }, { review: true }), notes(["."], result, { cwd: dir }, { review: true }));
+  assert.deepEqual(notes(["."], result, { cwd: dir }, { review: true }), [
     `slimdeer: public/a.png isn't on the page: as WebP it would save less than 4.1 kB or 10% more than shrinking it in place; ${command}`,
     "slimdeer: public/done.png already has a WebP file next to it, which --format never replaces, so it isn't on the page",
     "slimdeer: public/header.png isn't on the page: shrunk in place it doesn't reach quality 70, so there is no quality to match; to choose one, run: npx oxlint-plugin-slimdeer --check public/header.png --target 80 --format webp",

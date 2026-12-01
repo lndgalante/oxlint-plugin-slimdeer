@@ -14,9 +14,9 @@ import { after, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import vm from "node:vm";
 import { cacheDir, convertKey, key, read, write } from "../src/cache.js";
+import { flaggedList } from "../src/flagged.js";
 import { mark } from "../src/marker.js";
 import { page } from "../src/review-page.js";
-import { flaggedList } from "../src/summary.js";
 import { shrinkCommand, size, smaller } from "../src/text.js";
 import { gradient, oxlintSummary, plugin, project, slimdeer } from "./helpers.js";
 
@@ -160,8 +160,8 @@ test("--review --format webp writes a page of the copies that beat their own shr
   const { commands, tally, instruction } = run(script);
   assert.equal(spaced(tally(data, [true, false, true])), "2 of 3 images ticked: as WebP, could save 448 kB (545 kB → 97 kB, 82% smaller)");
   assert.equal(commands(data, [false, true, false]).lines[0], shrinkCommand([DIAGRAM], undefined, process.platform, "webp").text);
-  assert.equal(instruction(1, 1, ""), "To write it, run this");
-  assert.equal(instruction(0, 0, ""), "Tick the images to write, and the command that writes them appears here.");
+  assert.equal(instruction(data, 1, 1, ""), "To write it, run this");
+  assert.equal(instruction(data, 0, 0, ""), "Tick the images to write, and the command that writes them appears here.");
   // the policy stays as strict: no inline handler, nothing from the network
   assert.match(text, /<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'sha256-[^']+'; script-src 'sha256-[^']+'; base-uri 'none'; form-action 'none'">/);
   assert.doesNotMatch(text, /\son[a-z]+=|\sstyle=|(?:src|href)="(?:https?:)?\/\//);

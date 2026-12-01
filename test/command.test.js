@@ -7,9 +7,9 @@ import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { test } from "node:test";
 import { cacheDir } from "../src/cache.js";
+import { flaggedList } from "../src/flagged.js";
 import { mark, marked } from "../src/marker.js";
 import { save } from "../src/shrink.js";
-import { flaggedList } from "../src/summary.js";
 import { board, fade, flatJpeg, handled, oxlintSummary, plugin, slimdeer, project } from "./helpers.js";
 
 test("--flagged keeps the lint's key when an export lands after the list is checked", () => {
