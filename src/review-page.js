@@ -24,10 +24,11 @@ const LIST = 10;
 const UNSAVED = `autocomplete="off"`;
 // What an AVIF page shows where a browser can't show its "after".
 const UNSHOWN = "This browser can't show AVIF (Safari needs 16.4 or later).";
-const STYLE = readFileSync(new URL("./review-page.css", import.meta.url), "utf8");
+// Normalize CRLF to LF on Windows checkouts so HTML5 <style>/<script> parsing matches CSP sha256 hashes.
+const STYLE = readFileSync(new URL("./review-page.css", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 // A page of copies adds what to keep in mind before converting, what its command does, and, where an
 // "after" can't be shown, a blank right of the divider, where the "after" would be, and the reason under it.
-const COPIES_STYLE = readFileSync(new URL("./review-page-copies.css", import.meta.url), "utf8");
+const COPIES_STYLE = readFileSync(new URL("./review-page-copies.css", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
 /**
  * The page for `cards` (biggest saving first), each one picture: { paths (its copies, the first
@@ -62,7 +63,7 @@ export function page({ cwd, date, target, cards, declined = [], missed = [], kno
   // an AVIF page says where a browser can't show the copy
   const run = format === "avif" ? `{\n  start();\n  unshown(${JSON.stringify(UNSHOWN)});\n}` : "start();";
   const fns = [size, smaller, count, looks, commands, unticked, tally, instruction, unbroken, start, viewer, follow, copy, ...(serve ? [serveControls] : []), ...(format === "avif" ? [unshown] : [])];
-  const script = `"use strict";\n${fns.map(String).join("\n\n")}\n\nif (typeof document === "object") ${run}\n`;
+  const script = `"use strict";\n${fns.map((fn) => String(fn).replace(/\r\n/g, "\n")).join("\n\n")}\n\nif (typeof document === "object") ${run}\n`;
   const { lines, shell } = commands(data, on);
   const lows = cards.filter(low).length;
   const several = cards.length > 1;

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.8 (2026-12-01)
+
+- Added a zero-install composite GitHub Action (`action.yml`), `--check --github` PR diff annotations, and `.pre-commit-hooks.yaml` (`slimdeer-check`).
+- Added `--review --serve` (loopback-only `127.0.0.1` session for live per-card quality switching and one-click shrinking/WebP/AVIF writing) and polished `--review` accessibility, sticky bar bounds, unticked `--exclude` flags, and Windows CRLF CSP hashes.
+- Added Biome detection to `--init` and `--init --write` to create or merge `.oxlintrc.json`, create `eslint.config.mjs`/`.cjs`, or add `"check:images"` for Biome.
+- Fixed `astro:assets` (`public/` string paths, `.astro` templates, `getImage`) and `@nuxt/image` (`.vue` SFC templates, `provider: "none"`) re-encoding detection, ESLint handling of `oxlint-disable*` comments, preview reuse with custom `cacheDir`, `exclude: ["/"]`, `jsPlugins` merging across `extends`, and `--staged`/`--since` scoping in monorepos (with optional `[PATH...]` filters). Added the `"unreferenced"` rule option (`"summary" | "flag" | "error"`).
+
+[Release notes](docs/releases/0.6.8.md)
+
 ## 0.6.7 (2026-12-01)
 
 - `--check --staged` measures the bytes Git will commit, even when the working copy has changed or is missing. `--review --staged` reports a mismatch before offering to shrink that file.

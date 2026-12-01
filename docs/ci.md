@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: lndgalante/oxlint-plugin-slimdeer@v0.6.7
+      - uses: lndgalante/oxlint-plugin-slimdeer@v0.6.8
         with:
           comment: "true"
 ```
@@ -160,7 +160,7 @@ Or with `pre-commit` (`.pre-commit-config.yaml`, works in non-JS repositories to
 ```yaml
 repos:
   - repo: https://github.com/lndgalante/oxlint-plugin-slimdeer
-    rev: v0.6.7
+    rev: v0.6.8
     hooks:
       - id: slimdeer-check
 ```

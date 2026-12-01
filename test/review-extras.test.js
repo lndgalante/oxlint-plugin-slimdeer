@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
+import { request as httpRequest } from "node:http";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { test } from "node:test";
@@ -189,12 +190,35 @@ test("startReviewServer (--review --serve) enforces loopback token/host/origin c
   });
   t.after(() => srv.close());
 
+  // Use node:http rather than WHATWG fetch() so raw Host and Origin headers are sent over TCP
+  // (WHATWG fetch silently strips forbidden Host and Origin request headers).
   async function request(path, init = {}) {
     try {
-      return await fetch(`${srv.url}${path}`, init);
+      return await new Promise((resolve, reject) => {
+        const req = httpRequest(
+          {
+            hostname: "127.0.0.1",
+            port: srv.port,
+            path: `/${path}`,
+            method: init.method ?? "GET",
+            headers: { Host: `127.0.0.1:${srv.port}`, ...init.headers },
+          },
+          (res) => {
+            const chunks = [];
+            res.on("data", (chunk) => chunks.push(chunk));
+            res.on("end", () => {
+              const textBody = Buffer.concat(chunks).toString("utf8");
+              resolve({ status: res.statusCode, text: async () => textBody, json: async () => JSON.parse(textBody) });
+            });
+          },
+        );
+        req.on("error", reject);
+        if (init.body) req.write(init.body);
+        req.end();
+      });
     } catch (error) {
       // Networkless build sandboxes (Nix, Seatbelt) may forbid TCP connect to 127.0.0.1 with EPERM.
-      if (error?.cause?.code !== "EPERM" && error?.cause?.code !== "EACCES") throw error;
+      if (error?.code !== "EPERM" && error?.code !== "EACCES") throw error;
       const headers = Object.fromEntries(Object.entries({ host: `127.0.0.1:${srv.port}`, ...init.headers }).map(([k, v]) => [k.toLowerCase(), v]));
       const req = Readable.from(init.body ? [Buffer.from(init.body)] : []);
       req.method = init.method ?? "GET";
