@@ -1,18 +1,19 @@
 // Local loopback server for `slimdeer --review --serve`: serves the review page on 127.0.0.1 with
 // live per-card quality target switching and one-click shrinking or WebP/AVIF writing.
 import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { lstatSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname, extname, join, resolve } from "node:path";
-import { convertKey, key, read, write } from "./cache.js";
-import { convertImage, equalTarget, FORMATS } from "./convert.js";
+import { peakOf, pool } from "./batch.js";
+import { convertKey, key, read, saves, valid, write } from "./cache.js";
+import { equalTarget, FORMATS, sameText } from "./convert.js";
 import { copyOf } from "./copies.js";
-import { compress, convert } from "./engine.js";
 import { restorable } from "./git.js";
-import { keepOrientation, mark } from "./marker.js";
+import { knownLine } from "./known.js";
+import { capital } from "./markdown.js";
+import { marked } from "./marker.js";
 import { previewName } from "./previews.js";
 import { page } from "./review-page.js";
-import { save, shrink } from "./shrink.js";
 import { count, plain, size } from "./text.js";
 
 const MIME = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".avif": "image/avif" };
@@ -106,12 +107,12 @@ export function createReviewHandler({ folder, cards, format, pageModel, expected
 
       const body = await readJson(req);
       if (url.pathname === "/api/target") {
-        const result = repreviewCard(cards, folder, local, format, body);
+        const result = await repreviewCard(cards, folder, local, format, body);
         return json(res, 200, result);
       }
 
       if (url.pathname === "/api/apply") {
-        const result = applyCards(cards, format, body);
+        const result = await applyCards(cards, format, body);
         return json(res, 200, result);
       }
 
@@ -124,7 +125,27 @@ export function createReviewHandler({ folder, cards, format, pageModel, expected
   return { token, handler };
 }
 
-function repreviewCard(cards, folder, local, format, body) {
+async function runWorkerJob(bytes, format, message) {
+  let reply;
+  await pool([{ size: bytes.length, peak: peakOf(bytes, format), message }], {
+    done: (_job, answer) => {
+      reply = answer;
+    },
+  });
+  return reply;
+}
+
+function hasPreview(path, expectedSize, expectMarked) {
+  try {
+    const stat = lstatSync(path);
+    if (!stat.isFile() || stat.size !== expectedSize) return false;
+    return expectMarked ? marked(readFileSync(path)) : true;
+  } catch {
+    return false;
+  }
+}
+
+async function repreviewCard(cards, folder, local, format, body) {
   const index = body?.index;
   if (!Number.isInteger(index) || index < 0 || index >= cards.length) throw new Error("Invalid card index");
   const rawTarget = body?.target;
@@ -133,42 +154,72 @@ function repreviewCard(cards, folder, local, format, body) {
   }
   const target = rawTarget === "auto" ? undefined : rawTarget;
   const card = cards[index];
-  const bytes = readFileSync(card.files[0]);
+  const file = card.files[0];
+  const bytes = readFileSync(file);
+  if (marked(bytes)) throw new Error(`${card.paths[0]} was already shrunk on disk`);
 
   if (format) {
-    const shrunk = compress(bytes, target);
-    const sameFormat = {
-      compressed: shrunk.outcome === "original" ? bytes.length : mark(keepOrientation(bytes, shrunk.output)).length,
-      outcome: shrunk.outcome,
-      score: shrunk.score,
-    };
+    const ownKey = key(bytes, target);
+    let ownEntry = read(local, ownKey);
+    if (!ownEntry || ownEntry.skipped || !valid(ownEntry, bytes.length) || ownEntry.outcome === "output") {
+      const reply = await runWorkerJob(bytes, undefined, { file, target });
+      if (reply.error) throw new Error(reply.known ? knownLine(reply.known, target) : reply.error);
+      ownEntry = { original: reply.original, compressed: reply.compressed, outcome: reply.outcome, score: reply.score };
+      if (!read(local, ownKey)) write(local, ownKey, ownEntry);
+    }
+    const sameFormat = { compressed: ownEntry.compressed, outcome: ownEntry.outcome, score: ownEntry.score };
     const equal = equalTarget(target, sameFormat);
     if (equal === null) throw new Error(`No ${FORMATS[format].name} quality target available at auto`);
-    const copy = convert(bytes, format, equal);
-    if (copy.outcome !== "hit") throw new Error(`No ${FORMATS[format].name} file reaches quality ${Math.round(equal)}/100`);
-    const ownKey = key(bytes, target);
+
     const ck = convertKey(bytes, equal, format);
     const name = previewName(ck, format);
-    save(join(folder, name), copy.output);
-    if (!read(local, ownKey)) write(local, ownKey, { original: bytes.length, ...sameFormat });
-    if (!read(local, ck)) write(local, ck, { format, original: bytes.length, compressed: copy.output.length, outcome: "hit", score: copy.score, target: equal });
-    return { after: `/after/${name}`, original: bytes.length, compressed: copy.output.length, outcome: "hit", score: copy.score };
+    const previewPath = join(folder, name);
+    const same = capital(sameText(sameFormat, bytes.length, target, card.type));
+    const cachedCopy = read(local, ck);
+    if (cachedCopy && !cachedCopy.skipped && cachedCopy.format === format && cachedCopy.original === bytes.length) {
+      if (cachedCopy.outcome !== "hit") throw new Error(`No ${FORMATS[format].name} file reaches quality ${Math.round(equal)}/100`);
+      if (hasPreview(previewPath, cachedCopy.compressed, false)) {
+        return { after: `/after/${name}`, original: bytes.length, compressed: cachedCopy.compressed, outcome: "hit", score: cachedCopy.score, sameText: same };
+      }
+    }
+
+    const reply = await runWorkerJob(bytes, format, { file, target: equal, format, out: previewPath });
+    if (reply.outcome === undefined) {
+      throw new Error(reply.known ? knownLine(reply.known, equal, { format }) : reply.error);
+    }
+    if (!read(local, ck)) {
+      write(local, ck, { format, original: bytes.length, compressed: reply.compressed, outcome: reply.outcome, score: reply.score, target: reply.target });
+    }
+    if (reply.outcome !== "hit") throw new Error(`No ${FORMATS[format].name} file reaches quality ${Math.round(equal)}/100`);
+    if (reply.error) throw new Error(reply.error);
+    return { after: `/after/${name}`, original: bytes.length, compressed: reply.compressed, outcome: "hit", score: reply.score, sameText: same };
   }
 
-  const measured = compress(bytes, target);
-  if (measured.outcome === "miss" || measured.outcome === "original") {
-    throw new Error(`No smaller file reaches ${target === undefined ? "the automatic quality" : `quality ${target}/100`} (best quality ${Math.floor(measured.score)}/100)`);
-  }
-  const final = mark(keepOrientation(bytes, measured.output));
-  if (final.length >= bytes.length) throw new Error("Compressed output is not smaller than the original");
   const k = key(bytes, target);
   const name = previewName(k, card.type);
-  save(join(folder, name), final);
-  if (!read(local, k)) write(local, k, { original: bytes.length, compressed: final.length, outcome: measured.outcome, score: measured.score });
-  return { after: `/after/${name}`, original: bytes.length, compressed: final.length, outcome: measured.outcome, score: measured.score };
+  const previewPath = join(folder, name);
+  const missError = (score) => new Error(`No smaller file reaches ${target === undefined ? "the automatic quality" : `quality ${target}/100`} (best quality ${Math.floor(score)}/100)`);
+
+  const cachedEntry = read(local, k);
+  if (cachedEntry && !cachedEntry.skipped && valid(cachedEntry, bytes.length) && cachedEntry.outcome !== "output") {
+    if (!saves(cachedEntry.outcome)) throw missError(cachedEntry.score);
+    if (cachedEntry.compressed >= bytes.length) throw new Error("Compressed output is not smaller than the original");
+    if (hasPreview(previewPath, cachedEntry.compressed, true)) {
+      return { after: `/after/${name}`, original: bytes.length, compressed: cachedEntry.compressed, outcome: cachedEntry.outcome, score: cachedEntry.score };
+    }
+  }
+
+  const reply = await runWorkerJob(bytes, undefined, { file, target, preview: { dir: folder, minSavedBytes: 0, minSavedPercent: 0 } });
+  if (reply.error) throw new Error(reply.known ? knownLine(reply.known, target) : reply.error);
+  if (!read(local, k)) {
+    write(local, k, { original: reply.original, compressed: reply.compressed, outcome: reply.outcome, score: reply.score });
+  }
+  if (!saves(reply.outcome)) throw missError(reply.score);
+  if (reply.compressed >= bytes.length) throw new Error("Compressed output is not smaller than the original");
+  return { after: `/after/${name}`, original: bytes.length, compressed: reply.compressed, outcome: reply.outcome, score: reply.score };
 }
 
-function applyCards(cards, format, body) {
+async function applyCards(cards, format, body) {
   const picks = Array.isArray(body?.picks) ? body.picks : [];
   if (picks.length === 0) throw new Error("No images selected");
   for (const pick of picks) {
@@ -178,6 +229,29 @@ function applyCards(cards, format, body) {
     }
   }
 
+  const jobs = [];
+  const resultsByCard = new Map(picks.map(({ index }) => [index, []]));
+  const allFiles = format ? [] : picks.flatMap(({ index }) => cards[index].files.map((file) => resolve(file)));
+  const gitAnswers = format ? new Map() : restorable(allFiles);
+
+  for (const { index, target } of picks) {
+    const card = cards[index];
+    for (const file of card.files) {
+      const bytes = readFileSync(file);
+      const out = format ? copyOf(file, format) : file;
+      const message = format
+        ? { file, target, format, out, mode: "sibling" }
+        : { file, target, out: file, committed: gitAnswers.get(resolve(file))?.committed };
+      jobs.push({ index, file, out, size: bytes.length, peak: peakOf(bytes, format), message });
+    }
+  }
+
+  await pool(jobs, {
+    done: (job, reply) => {
+      resultsByCard.get(job.index).push({ job, reply });
+    },
+  });
+
   const applied = [];
   let totalOriginal = 0;
   let totalWritten = 0;
@@ -185,21 +259,20 @@ function applyCards(cards, format, body) {
   let keptCount = 0;
 
   if (format) {
-    for (const { index, target } of picks) {
+    for (const { index } of picks) {
       const card = cards[index];
       let firstText = "";
-      for (const file of card.files) {
-        const out = copyOf(file, format);
-        const res = convertImage(file, out, { format, target, mode: "sibling" });
-        if (res.status === "written") {
-          totalOriginal += res.original;
-          totalWritten += res.written;
+      for (const { job, reply } of resultsByCard.get(index)) {
+        if (reply.error) throw new Error(`${card.paths[0]}: ${reply.error}`);
+        if (reply.status === "written") {
+          totalOriginal += reply.original;
+          totalWritten += reply.written;
           filesCount++;
-          firstText ||= `Wrote ${FORMATS[format].name}: ${res.text.split(";")[0]}`;
-        } else if (res.status === "already") {
+          firstText ||= `Wrote ${FORMATS[format].name}: ${reply.text.split(";")[0]}`;
+        } else if (reply.status === "already") {
           firstText ||= `Already written as ${FORMATS[format].name}`;
         } else {
-          throw new Error(`${card.paths[0]}: ${res.reason ?? `${out} exists already`}`);
+          throw new Error(`${card.paths[0]}: ${reply.reason ?? `${job.out} exists already`}`);
         }
       }
       applied.push({ index, text: firstText });
@@ -211,21 +284,21 @@ function applyCards(cards, format, body) {
     return { applied, summary };
   }
 
-  const allFiles = picks.flatMap(({ index }) => cards[index].files.map((file) => resolve(file)));
-  const gitAnswers = restorable(allFiles);
   for (const { index, target } of picks) {
     const card = cards[index];
     let firstText = "";
-    for (const file of card.files) {
-      const committed = gitAnswers.get(resolve(file))?.committed;
-      const res = shrink(file, file, target, undefined, committed);
-      if (res.written) {
-        totalOriginal += res.original;
-        totalWritten += res.written;
-        filesCount++;
-        if (res.kept) keptCount++;
+    for (const { reply } of resultsByCard.get(index)) {
+      if (reply.error) {
+        const msg = reply.known ? knownLine(reply.known, target, { writes: true }) : reply.error;
+        throw new Error(`${card.paths[0]}: ${msg}`);
       }
-      firstText ||= res.written ? `Shrunk: ${res.text}` : res.text;
+      if (reply.written) {
+        totalOriginal += reply.original;
+        totalWritten += reply.written;
+        filesCount++;
+        if (reply.kept) keptCount++;
+      }
+      firstText ||= reply.written ? `Shrunk: ${reply.text}` : reply.text;
     }
     applied.push({ index, text: firstText });
   }

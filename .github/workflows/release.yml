@@ -155,3 +155,16 @@ jobs:
           title="$(jq -r .name package.json) ${RELEASE_TAG#v}"
           # Each release opens a discussion in the Announcements category, which must keep that name.
           gh release create "$RELEASE_TAG" --verify-tag --title "$title" --notes-file "docs/releases/${RELEASE_TAG#v}.md" --discussion-category Announcements $pre
+          # Keep the floating major Action tag (e.g. v0) pointing at the latest stable release in that major.
+          case "$RELEASE_TAG" in
+            *-*) ;;
+            v[0-9]*.*)
+              major="${RELEASE_TAG%%.*}"
+              sha="${{ needs.verify.outputs.sha }}"
+              if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$major" >/dev/null 2>&1; then
+                gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$major" -f sha="$sha" -F force=true >/dev/null
+              else
+                gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$major" -f sha="$sha" >/dev/null
+              fi
+              ;;
+          esac

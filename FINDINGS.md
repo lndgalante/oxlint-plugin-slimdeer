@@ -66,6 +66,25 @@ src/review.js       --review: previews of what --check lists (or with --flagged,
 src/review-page.js  the review page: one HTML file, style and script inline, locked by its CSP;
                     commandCount() tells review.js how many commands it gives; unbroken() keeps each
                     size's number and unit on one line
+src/review-client.js the review page's browser script: commands(), unticked(), tally(), viewer() and
+                    serveControls() (--review --serve)
+src/review-server.js loopback-only (127.0.0.1) HTTP session for --review --serve, offloading uncached
+                    target switches and shrinks to the worker pool
+src/previews.js     content-keyed preview files in node_modules/.cache/slimdeer/review, reused by
+                    shrinking and format conversion without a second encode
+src/measure.js      what --check and --review measure across packages, formats and staged git blobs
+src/convert.js      WebP and AVIF conversion at equalTarget(), safety cautions, and preview reuse
+src/copies.js       writing WebP and AVIF sibling or named copies, clash checks, and code mentions
+src/mentions.js     where stylesheets, templates, code or Markdown name an image (bounded + mtime-fresh)
+src/frameworks.js   re-encoding detection for next/image, astro:assets, @nuxt/image, vite-imagetools
+                    and @sveltejs/enhanced-img
+src/directives.js   oxlint- and eslint-disable* comment parsing and position checks
+src/flagged.js      reading and writing node_modules/.cache/slimdeer/flagged.json for --flagged
+src/git.js          git restorability verification before in-place shrinks, plus --staged and --since
+src/setup.js        --init (--write, --skill), package-manager detection, and terminal rule prompts
+src/shrinks.js      batch/single in-place shrinking and backup original reporting
+action.yml          zero-install composite GitHub Action (--check --github + sticky PR comments)
+scripts/build-demo.js builds a self-contained static --review demo of example/ for GitHub Pages
 src/markdown.js     Markdown for GitHub Actions job summaries (the lint's summary and --check); prose()
                     escapes Markdown in error text
 src/worker.js       one wasm engine per worker thread

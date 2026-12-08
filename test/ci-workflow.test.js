@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { board, plugin, project } from "./helpers.js";
@@ -90,6 +90,9 @@ test("the documented PR workflow gates on the CLI result and keeps one current b
 
 test("root action.yml runs zero-install PR image checks, emits ::warning annotations, and respects fail-on-findings", { skip: process.platform === "win32" }, () => {
   const action = readFileSync(join(plugin, "action.yml"), "utf8");
+  const desc = /^description:\s*"([^"]+)"/m.exec(action)?.[1] ?? "";
+  assert.ok(desc.length > 0 && desc.length < 125, `GitHub Marketplace requires description < 125 chars, got ${desc.length}`);
+  assert.match(action, /^branding:\n  icon: "image"\n  color: "green"/m);
   const script = action.split("      run: |\n")[1].split("\n\n    - name: Update sticky PR comment")[0].replace(/^ {8}/gm, "");
 
   const cwd = project({ images: [], files: { "public/hero.png": board() } });
@@ -144,4 +147,40 @@ test("root action.yml runs zero-install PR image checks, emits ::warning annotat
   });
   assert.equal(nonBlocking.status, 0, nonBlocking.stderr || nonBlocking.stdout);
   assert.equal(readFileSync(output, "utf8").trim(), "code=1");
+
+  // Paths containing spaces and code=2 LFS pointer error reporting in slimdeer.md
+  mkdirSync(join(cwd, "public/my photos"), { recursive: true });
+  writeFileSync(join(cwd, "public/my photos/lfs.png"), "version https://git-lfs.github.com/spec/v1\noid sha256:00\nsize 9999\n");
+  writeFileSync(output, "");
+  writeFileSync(summary, "");
+  const lfsRun = spawnSync("bash", ["-e", "-c", script], {
+    cwd,
+    encoding: "utf8",
+    env: { ...baseEnv, INPUT_SINCE: "all", INPUT_PATHS: "public/my photos" },
+  });
+  assert.equal(lfsRun.status, 2, lfsRun.stderr || lfsRun.stdout);
+  assert.equal(readFileSync(output, "utf8").trim(), "code=2");
+  assert.match(readFileSync(join(temp, "slimdeer.md"), "utf8"), /Git LFS pointer/);
+});
+
+test(".pre-commit-hooks.yaml entry resolves from PATH in external repos and handles leading-dash filenames", { skip: process.platform === "win32" }, () => {
+  const hooks = readFileSync(join(plugin, ".pre-commit-hooks.yaml"), "utf8");
+  const entry = /^\s*entry:\s*(.+)$/m.exec(hooks)?.[1]?.trim();
+  assert.equal(entry, "oxlint-plugin-slimdeer --check --");
+
+  const externalRepo = project({ images: [], files: { "-hero.png": board(1) } });
+  const binDir = join(externalRepo, ".fake-node-env-bin");
+  mkdirSync(binDir);
+  const shim = join(binDir, "oxlint-plugin-slimdeer");
+  symlinkSync(join(plugin, "bin", "slimdeer.js"), shim);
+  chmodSync(join(plugin, "bin", "slimdeer.js"), 0o755);
+
+  const cmd = [...entry.split(/\s+/), "-hero.png"];
+  const res = spawnSync(cmd[0], cmd.slice(1), {
+    cwd: externalRepo,
+    encoding: "utf8",
+    env: { ...process.env, PATH: `${binDir}${delimiter}${process.env.PATH}` },
+  });
+  assert.equal(res.status, 1, res.stderr || res.stdout);
+  assert.match(res.stdout, /-hero\.png: could be /);
 });

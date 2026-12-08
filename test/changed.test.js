@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { cacheDir, convertKey, key, write } from "../src/cache.js";
@@ -300,4 +300,35 @@ test("--check --github emits GitHub Actions ::warning annotations and --format g
   const wrongFlag = slimdeer(dir, "--check", "--format", "github");
   assert.equal(wrongFlag.status, 2);
   assert.match(wrongFlag.stderr, /for GitHub Actions annotations, pass --github/);
+});
+
+test("--staged resolves parent/sibling paths accurately even when cwd is a symlink", async () => {
+  const dir = project({
+    images: [],
+    files: {
+      "packages/a/package.json": "{}",
+      "packages/b/package.json": "{}",
+    },
+  });
+  initRepo(dir);
+  writeFileSync(join(dir, "packages/b/hero.png"), board(2));
+  git(dir, "add", "packages/b/hero.png");
+
+  const outer = project({ images: [] });
+  mkdirSync(join(outer, "links"), { recursive: true });
+  const linkCwd = join(outer, "links", "app-a");
+  symlinkSync(join(dir, "packages/a"), linkCwd, "junction");
+
+  const { changedImages } = await import("../src/git.js");
+  const { measureAll } = await import("../src/measure.js");
+  const found = changedImages(linkCwd, { staged: true, inputs: [".."] });
+  assert.equal(found.error, undefined);
+  assert.deepEqual(found.files, ["../b/hero.png"]);
+  try {
+    const measured = await measureAll(found.files, { cwd: linkCwd, index: found.index });
+    assert.equal(measured.errors.length, 0, JSON.stringify(measured.errors));
+    assert.deepEqual(measured.rows.map((r) => r.path), ["../b/hero.png"]);
+  } finally {
+    found.index?.close();
+  }
 });

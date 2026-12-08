@@ -1,6 +1,6 @@
 - id: slimdeer-check
   name: Check compressible PNG and JPEG images
   description: Flags PNG and JPEG images that could be at least 4 KiB and 10% smaller locally in WebAssembly (no upload, no file modification).
-  entry: bin/slimdeer.js --check
+  entry: oxlint-plugin-slimdeer --check --
   language: node
   types_or: [png, jpeg]

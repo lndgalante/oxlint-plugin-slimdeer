@@ -22,8 +22,8 @@ try {
     source = join(work, packed.filename);
     // npm on Linux packs the same files about 14 kB bigger than on macOS (0.6.5: 2,006,908 against 1,993,001)
     assert.ok(packed.size <= 2_100_000, `the tarball is ${packed.size} bytes, over the 2,100,000 limit`);
-    const stray = packed.files.map((file) => file.path).filter((path) => /^(legacy|test|docs|example|bench)\//.test(path));
-    assert.deepEqual(stray, [], "the tarball holds no legacy, test, docs, example or bench files");
+    const stray = packed.files.map((file) => file.path).filter((path) => /^(legacy|packages|test|docs|example|bench)\//.test(path));
+    assert.deepEqual(stray, [], "the tarball holds no legacy, packages, test, docs, example or bench files");
     // skills installers find the agent skill in node_modules as well as in the repository
     assert.ok(packed.files.some((file) => file.path === "skills/oxlint-plugin-slimdeer/SKILL.md"), "the tarball holds the agent skill, skills/oxlint-plugin-slimdeer/SKILL.md");
   }
@@ -46,6 +46,7 @@ assert.equal(typeof plugin.rules["compressible-image"].create, "function");
 `);
   run(join(app, "check.mjs"));
   assert.equal(command("--version").trim(), version, "the installed CLI shim works");
+  assert.equal(run(npm, [...npmArgs, "exec", "--no", "--", "slimdeer", "--version"]).trim(), version, "the short slimdeer CLI alias works");
 
   writeFileSync(join(app, ".oxlintrc.json"), JSON.stringify({
     jsPlugins: [name],

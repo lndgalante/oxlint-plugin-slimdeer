@@ -23,6 +23,8 @@ Run it from your project's folder to compare originals and previews before chang
 
 ![The command's review page in a browser: public/hero.png, an arcade stick, split by a divider into before (509 kB) and after (151 kB), with "Quality 87/100: looks the same side by side" and Fit, 100% and 200% buttons. The bar at the bottom says "5 of 5 images ticked: could save 723 kB (1.0 MB → 317 kB, 70% smaller)" above the command that shrinks them and a Copy button](https://raw.githubusercontent.com/lndgalante/oxlint-plugin-slimdeer/main/docs/images/review.png)
 
+[**Try the interactive before/after review page live in your browser →**](https://lndgalante.github.io/oxlint-plugin-slimdeer/) (drag the divider, zoom to 200%, or hold `Space` to flicker on this repository's example images).
+
 `npx oxlint-plugin-slimdeer --check` prints the same list in the terminal ([more](#check-without-a-linter)). On this repository's example app (shortened):
 
 ```
@@ -115,7 +117,11 @@ If your project already lints with ESLint 9 or 10, ESLint runs the same rule and
 
 ```bash
 npm install --save-dev oxlint-plugin-slimdeer
+# Or install the ESLint-named wrapper package:
+npm install --save-dev eslint-plugin-slimdeer
 ```
+
+Once installed, the short `npx slimdeer` command works alongside `npx oxlint-plugin-slimdeer`.
 
 Add the recommended config. It turns the rule on for the files the rest of your config lints:
 
@@ -250,6 +256,8 @@ An agent adds images too, and the rule warns on them in the agent's own lint run
 
 ```bash
 npx skills add lndgalante/oxlint-plugin-slimdeer
+# Or on Node 20+ with zero external installer, copy the bundled skill into .agents/skills/ (and .claude/skills/ when .claude/ exists):
+npx oxlint-plugin-slimdeer --init --skill
 ```
 
 The installer, [skills](https://github.com/vercel-labs/skills), needs Node 22.20 or later; the plugin itself runs on Node 20.19+ or 22.12+. From 0.6.5, the skill also ships inside the package, as `skills/oxlint-plugin-slimdeer/SKILL.md`, so an installer that reads `node_modules` finds it there too: in a project with the plugin installed, skills 1.9's preview command `npx skills experimental_sync` (its name may change) links it in.
@@ -340,7 +348,7 @@ With ESLint's recommended config, set the rule again in a config object after it
 - **Is it lossless?** No. SSIMULACRA2 scores how close an image looks to its original, from 0 to 100, and each warning shows it. By default, slimdeer keeps the smallest file that scores about as high as TinyPNG's file would. In slimdeer's own benchmark of 180 PNGs (published under its former name, pngdeer), the median file is 8–12% smaller than TinyPNG's at the same quality ([leaderboard](https://github.com/heydeer/slimdeer/blob/a8e88267ba02cbaf66e746db93ed04242dca8450/README.md#leaderboard)). For photos and screenshots with small text, try `"target": 90` and compare.
 - **Does it resize images?** No. Each image keeps its width and height; only the file gets smaller.
 - **How is it different from TinyPNG or Squoosh?** Both compress the images you hand them. TinyPNG uploads each one, and its API needs a key, with 500 free compressions a month. Squoosh runs in your browser, one image at a time, at the settings you pick. This plugin runs slimdeer on your machine, picks the quality per image, and finds the images that need it in your code.
-- **Does it help behind `next/image`, Astro's `<Image>`, `@nuxt/image`, or an image CDN?** Less: they re-encode images for visitors anyway, so shrinking those mostly saves repository and build size, and adds a second lossy pass. Behind `next/image`, `astro:assets`, and `@nuxt/image`, the warning says so. Leave those folders out with `exclude`. Images served as they are still count: plain `<img>`, CSS backgrounds, and `public/` in Vite and Astro. [When not to use it](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/rules/compressible-image.md#when-not-to-use-it)
+- **Does it help behind `next/image`, Astro's `<Image>`, `@nuxt/image`, or an image CDN?** Less: they re-encode images for visitors anyway, so shrinking those mostly saves repository and build size, and adds a second lossy pass. Behind `next/image`, `astro:assets`, `@nuxt/image`, `vite-imagetools`, and `@sveltejs/enhanced-img`, the warning says so. Leave those folders out with `exclude`. Images served as they are still count: plain `<img>`, CSS backgrounds, and `public/` in Vite and Astro. [Framework recipes](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/frameworks.md) · [When not to use it](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/rules/compressible-image.md#when-not-to-use-it)
 - **Does the rule suggest WebP or AVIF?** No: its fix keeps each image's name and format, so no code changes. The command writes WebP and AVIF copies when you ask ([WebP and AVIF](#webp-and-avif)). Images that are already WebP, AVIF, GIF or SVG aren't measured.
 - **How slow is the first run?** The first lint measures every PNG and JPEG in the project, one engine per core (8 at most, configurable via `--jobs` or `SLIMDEER_JOBS`); later lints read the cache. On a 16-core M3 Max with version 0.6.5, the first lint of an app with 39 images (12 MB) took 17.0 s and peaked at 2.7 GB of memory. Later lints took 202 ms, against 86 ms without the plugin ([the benchmark](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/bench/README.md)). Since 0.6.0, an image whose automatic result scores below 70 is compressed a second time, at 70: on tanstack.com's 148 images, a cold run took 718 s of CPU time, against 661 s with 0.5.0, in the same wall time ([the quality floor](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/releases/0.6.0.md#the-quality-floor)).
 - **Does it need oxlint?** No. `--check`, `--review` and the shrink command run alone, and ESLint 9 and 10 run the same rule.
@@ -352,6 +360,7 @@ With ESLint's recommended config, set the rule again in a config object after it
 - [CLI reference](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/cli.md) — `--check`, `--review`, `--config`, `--staged`/`--since`/`--stdin`, `--jobs`, `--init`, undo, and JSON schema.
 - [WebP and AVIF](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/webp-avif.md) — format copies, caveats, and JSON schema.
 - [CI and Pull Requests](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/ci.md) — PR-only checks, PR comment workflow, annotations, job summaries, and caching.
+- [Framework & Docs Recipes](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/frameworks.md) — Astro/Starlight, Vite, SvelteKit, Next.js, Nuxt/Vue, and non-JS documentation sites.
 - [Roadmap to 1.0.0](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/roadmap.md) — stability guarantees, upstream dependencies, and explicit non-goals.
 - Also: [CHANGELOG.md](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/CHANGELOG.md), [FINDINGS.md](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/FINDINGS.md) (design notes) and [CONTRIBUTING.md](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/CONTRIBUTING.md).
 

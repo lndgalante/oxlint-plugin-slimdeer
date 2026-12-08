@@ -86,7 +86,9 @@ The JSON:
 
 ## 5. Keep catching new images: the lint rule
 
-When the user wants heavy images caught in the editor and in pull requests. oxlint (1.60+; its JS plugins are alpha, so pin it):
+When the user wants heavy images caught in the editor and in pull requests, run `npx oxlint-plugin-slimdeer --init --write` to create or merge `.oxlintrc.json`, create `eslint.config.mjs`/`.cjs`, or add `"check:images"` for Biome automatically (or `--init` to preview instructions tailored to the project's package manager; `--init --skill` installs this skill into `.agents/skills/`).
+
+For manual oxlint setup (1.60+; its JS plugins are alpha, so pin it):
 
 ```bash
 npm install --save-dev --save-exact oxlint
@@ -133,7 +135,7 @@ A copy is a new file next to the original (`public/hero.png` → `public/hero.we
 
 ## CI and other obstacles
 
-- Pull requests: a `pull_request` workflow with `permissions: contents: read` runs `npm ci`, then `npx oxlint --format github` (annotates the lines that name heavy images; the rule at `"error"` fails the job; ESLint: `npx eslint .`) or `npx oxlint-plugin-slimdeer --check` (exit 1 fails it). Both write a table to the job summary. Don't add a step that shrinks or commits images unless the user asks. When the check fails, the fixes are shrinking (with the user's OK) or `exclude`: ask which.
+- Pull requests: use the zero-install GitHub Action (`uses: lndgalante/oxlint-plugin-slimdeer@v0`, with `fetch-depth: 0` on checkout and optional `comment: "true"`) in any repository without `npm ci`, or run `npm ci` then `npx oxlint --format github` (ESLint: `npx eslint .`) or `npx oxlint-plugin-slimdeer --check --since "origin/$GITHUB_BASE_REF" --github`. Both write a table to the job summary and emit PR diff annotations. Don't add a step that shrinks or commits images unless the user asks. When the check fails, the fixes are shrinking (with the user's OK) or `exclude`: ask which.
 - Without a cache, CI measures every image on every run. Add `"settings": { "slimdeer": { "cacheDir": ".slimdeer" } }` next to `rules` (ESLint: in a config object), fill it with `npx oxlint-plugin-slimdeer --check --cache-dir .slimdeer`, and the folder is meant to be committed. Or restore and save `node_modules/.cache/slimdeer` with `actions/cache`, after `npm ci`.
 - Images in Git LFS: check out with `lfs: true`.
 - Monorepo: one `--check` at the root covers every package, each with its own cache.

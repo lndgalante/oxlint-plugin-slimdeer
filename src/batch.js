@@ -7,6 +7,7 @@ import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { threadId } from "node:worker_threads";
 import { belowFloor, convertKey, entryKind, floored, key, legacyKey, read, readFirst, reportable, valid, write } from "./cache.js";
+import { wasmModule } from "./engine.js";
 import { dimensions, kind, unsupported } from "./images.js";
 import { marked } from "./marker.js";
 import { THRESHOLDS } from "./options.js";
@@ -350,7 +351,7 @@ export async function pool(jobs, { done, skip = () => false, spare = 0, workers 
       if (skip(job)) continue;
       self.busy = true;
       self.held = Math.max(self.held, job.peak);
-      self.worker ??= startWorker(new URL("./worker.js", import.meta.url));
+      self.worker ??= startWorker(new URL("./worker.js", import.meta.url), { workerData: { wasmModule: wasmModule() } });
       try {
         const reply = await ask(self.worker, job.message);
         done(job, reply);

@@ -294,3 +294,50 @@ test("startReviewServer (--review --serve) enforces loopback token/host/origin c
   assert.equal(closeRes.status, 200);
   await srv.wait;
 });
+
+test("done cards in --review --serve stay out of unticked exclude helpers and report completion cleanly", () => {
+  const cards = [
+    card("public/a.png", { excludes: "public/a.png", score: 75 }),
+    card("public/b.png", { excludes: "public/b.png", score: 88 }),
+  ];
+  const html = page({ cwd: "/repo", date: "2026-12-01 12:00", target: undefined, cards, serve: { token: "tok" } }, "linux");
+  const data = JSON.parse(/<script type="application\/json" id="data">([\s\S]*?)<\/script>/.exec(html)[1]);
+  const script = /<script>([\s\S]*?)<\/script>/.exec(html)[1];
+  const ctx = vm.createContext({});
+  vm.runInContext(script, ctx);
+
+  // Mark card 0 as shrunk (done = true, on[0] = false); card 1 stays ticked.
+  data.images[0].done = true;
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.unticked(data, [false, true]))), { count: 0, review: "", exclude: "", flags: "" });
+  assert.equal(ctx.commands(data, [false, true]).lines.length, 1);
+  assert.match(ctx.commands(data, [false, true]).lines[0], /public\/b\.png/);
+  assert.doesNotMatch(ctx.commands(data, [true, true]).lines[0], /public\/a\.png/);
+
+  // Mark card 1 as shrunk too: tally and instruction announce completion with zero unticked warnings.
+  data.images[1].done = true;
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.unticked(data, [false, false]))), { count: 0, review: "", exclude: "", flags: "" });
+  assert.equal(ctx.tally(data, [false, false]), "All 2 images shrunk in place.");
+  assert.equal(ctx.instruction(data, 0, 0, ""), "Selected images have been shrunk in place.");
+});
+
+test("buildDemo produces a self-contained static review site with valid CSP hashes and all local image assets", async () => {
+  const { buildDemo } = await import("../scripts/build-demo.js");
+  const out = join(project({ images: [] }), "demo-site");
+  const built = await buildDemo(out);
+  assert.ok(built.cards >= 4);
+  assert.equal(existsSync(join(out, ".nojekyll")), true);
+
+  const html = readFileSync(join(out, "index.html"), "utf8");
+  const style = /<style>([\s\S]*?)<\/style>/.exec(html)[1];
+  const script = /<script>([\s\S]*?)<\/script>/.exec(html)[1];
+  const sha = (text) => `sha256-${createHash("sha256").update(text).digest("base64")}`;
+  assert.ok(html.includes(`style-src '${sha(style)}'`));
+  assert.ok(html.includes(`script-src '${sha(script)}'`));
+  assert.ok(html.includes("<code>example</code>"));
+
+  const srcs = [...html.matchAll(/<img class="(?:before|after)" src="([^"]+)"/g)].map(([, s]) => decodeURIComponent(s));
+  assert.equal(srcs.length, built.cards * 2);
+  for (const rel of srcs) {
+    assert.equal(existsSync(join(out, rel)), true, `missing demo image asset: ${rel}`);
+  }
+});

@@ -1,0 +1,59 @@
+{
+  "name": "eslint-plugin-slimdeer",
+  "version": "0.6.9",
+  "description": "ESLint flat-config plugin that flags PNG and JPEG images that could be at least 10% and 4 KiB smaller locally in WebAssembly (no upload), powered by oxlint-plugin-slimdeer.",
+  "keywords": [
+    "eslint",
+    "eslintplugin",
+    "eslint-plugin",
+    "flat-config",
+    "lint",
+    "image-optimization",
+    "image-compression",
+    "png",
+    "jpeg",
+    "webp",
+    "avif",
+    "tinypng-alternative",
+    "web-performance",
+    "ssimulacra2",
+    "webassembly",
+    "slimdeer"
+  ],
+  "homepage": "https://github.com/lndgalante/oxlint-plugin-slimdeer#quick-start-with-eslint",
+  "bugs": "https://github.com/lndgalante/oxlint-plugin-slimdeer/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lndgalante/oxlint-plugin-slimdeer.git",
+    "directory": "packages/eslint-plugin-slimdeer"
+  },
+  "author": "Leonardo Galante",
+  "license": "MIT",
+  "type": "module",
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    }
+  },
+  "bin": {
+    "eslint-plugin-slimdeer": "bin.js",
+    "slimdeer": "bin.js"
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "bin.js"
+  ],
+  "dependencies": {
+    "oxlint-plugin-slimdeer": "0.6.9"
+  },
+  "peerDependencies": {
+    "eslint": ">=9.0.0 <11"
+  },
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  }
+}

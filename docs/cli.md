@@ -136,6 +136,8 @@ Before overwriting an image in place, the command asks git whether `HEAD` and th
 ```bash
 npx oxlint-plugin-slimdeer --init
 npx oxlint-plugin-slimdeer --init --write
+npx oxlint-plugin-slimdeer --init --skill
+npx oxlint-plugin-slimdeer --init --write --skill
 ```
 
-Prints instructions to enable editor warnings or image checks with the project's Vite+, ESLint, Biome, or oxlint setup. With `--write`, creates or merges `.oxlintrc.json`, creates `eslint.config.mjs` / `eslint.config.cjs`, or adds `"check:images"` to `package.json` for Biome without clobbering existing comments or custom JS expressions. To check only the images changed in a pull request, use the [CI workflow](ci.md#1-fast-pr-only-check-no-committed-cache-needed).
+Prints instructions to enable editor warnings or image checks with the project's Vite+, ESLint, Biome, or oxlint setup (detecting `npm`, `pnpm`, `bun`, or `yarn`, plus monorepo workspace roots). With `--write`, creates or merges `.oxlintrc.json`, creates `eslint.config.mjs` / `eslint.config.cjs` (automatically adding JSX parsing when JSX or React/Preact/Solid/Qwik is detected), or adds `"check:images"` to `package.json` for Biome without clobbering existing comments or custom JS expressions. With `--skill`, copies the bundled `SKILL.md` directly into `.agents/skills/oxlint-plugin-slimdeer/SKILL.md` on Node 20+ without needing an external installer. To check only the images changed in a pull request, use the [CI workflow](ci.md#1-fast-pr-only-check-no-committed-cache-needed).

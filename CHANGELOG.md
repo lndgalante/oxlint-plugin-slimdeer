@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.9 (2026-12-08)
+
+- Added warm-lint AST fast-path on files without image references, shared precompiled `WebAssembly.Module` across worker threads, dirty-guarded `eslint --concurrency` thread sharing, and bounded `mtime`-fresh file caching in `mentions.js`.
+- Offloaded `--review --serve` target switching and shrinking to the worker pool with local cache/preview reuse, and fixed `done`-card handling, live `low` filter/jump-table updates, `--format` comparison text, and failed target radio revert in the review UI.
+- Added `--init --skill` (copies bundled `SKILL.md` into `.agents/skills/` and `.claude/skills/` on Node 20+), `pnpm`/`bun`/`yarn` and workspace detection in `--init`, automatic JSX `parserOptions` in fresh ESLint configs, the short `slimdeer` CLI binary alias, the `eslint-plugin-slimdeer` wrapper package, and [framework recipes](docs/frameworks.md).
+- Added `vite-imagetools`, `@sveltejs/enhanced-img`, Vue 3.4 `:src` shorthand, and `package.json#imports` (`#...`) support; fixed `.pre-commit-hooks.yaml` `$PATH` execution in external repos, `--staged` parent paths under symlinked `cwd`, `action.yml` space/glob handling and exit-2 PR summaries, and floating `v0` Action tag updates.
+
+[Release notes](docs/releases/0.6.9.md)
+
 ## 0.6.8 (2026-12-01)
 
 - Added a zero-install composite GitHub Action (`action.yml`), `--check --github` PR diff annotations, and `.pre-commit-hooks.yaml` (`slimdeer-check`).

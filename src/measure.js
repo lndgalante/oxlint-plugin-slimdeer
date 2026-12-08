@@ -2,7 +2,7 @@
 // there, with the lint's engine and cache on one pool, without changing an image; with a format, each
 // one's WebP or AVIF copy too. check.js says what this finds.
 import { readFileSync, realpathSync, statSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fillAll, fillConversions } from "./batch.js";
 import { cacheDir, convertKey, floored, key, read, readFirst, reportable, valid, write } from "./cache.js";
 import { oldCacheLines } from "./compat.js";
@@ -169,10 +169,12 @@ function copies({ format, target, minSavedBytes, minSavedPercent, previewDir, ag
 async function measureImages(inputs, { cwd, target, minSavedBytes, minSavedPercent, exclude, cacheDir: customCacheDir, onError, again, previewDir, expected, jobs, index, review, saving }, sort) {
   const errors = [];
   const failed = new Set();
+  const realCwd = physical(cwd);
+  const shownFromCwd = (file) => (within(cwd, file) ? pathFrom(cwd, file) : pathFrom(realCwd, within(realCwd, file) ? file : physical(file)));
   const error = (file, reason) => {
     if (failed.has(file)) return;
     failed.add(file);
-    const item = { file, path: pathFrom(cwd, file) || ".", message: plain(reason) };
+    const item = { file, path: shownFromCwd(file) || ".", message: plain(reason) };
     errors.push(item);
     // before the measuring count starts, or after it's cleared: never on its line
     onError?.(item);
@@ -190,7 +192,7 @@ async function measureImages(inputs, { cwd, target, minSavedBytes, minSavedPerce
     const reason = inCache(file, !index);
     if (reason) {
       counts.skipped++;
-      stored.push({ file, path: pathFrom(cwd, file), reason });
+      stored.push({ file, path: shownFromCwd(file), reason });
       continue;
     }
     try {
@@ -206,7 +208,7 @@ async function measureImages(inputs, { cwd, target, minSavedBytes, minSavedPerce
       if (shrunk || (bytes.length < minSavedBytes && kind(bytes))) {
         counts.skipped++;
         // an image too small goes unlisted anyway
-        if (shrunk && bytes.length >= minSavedBytes) marked.push({ file, path: pathFrom(cwd, file) });
+        if (shrunk && bytes.length >= minSavedBytes) marked.push({ file, path: shownFromCwd(file) });
         continue;
       }
       const why = unsupported(bytes);
@@ -273,18 +275,18 @@ async function measureImages(inputs, { cwd, target, minSavedBytes, minSavedPerce
           // the same on every machine, unlike other failures (out of memory), so a committed folder
           // gets it too, for the lint to name (rule.js), marked, as an entry 0.6.4 wrote isn't
           share({ ...entry, known: bug });
-          known.push({ file, path: pathFrom(cwd, file), bug, target });
+          known.push({ file, path: shownFromCwd(file), bug, target });
           continue;
         }
         if (!valid(entry, original)) {
-          error(file, `invalid measurement in ${pathFrom(cwd, dir)}; remove that cache entry and run ${again} again`);
+          error(file, `invalid measurement in ${shownFromCwd(dir)}; remove that cache entry and run ${again} again`);
           continue;
         }
         share(entry);
         // slimdeer's own output, which the lint takes as done: it has no shrink to match, and
         // converting it would be a second lossy pass
         if (entry.outcome === "output") continue;
-        sort({ file, input, path: pathFrom(cwd, file), root, local, original, entry, k }, bytes);
+        sort({ file, input, path: shownFromCwd(file), root, local, original, entry, k }, bytes);
       } catch (cause) {
         error(file, cause);
       }
@@ -449,12 +451,14 @@ function collect(inputs, cwd, exclude, error, filesOnly, index) {
       error(file, cause);
     }
   };
+  const realCwd = physical(cwd);
   for (const input of inputs) {
-    const path = resolve(cwd, input);
+    const escapes = !isAbsolute(input) && (input === ".." || input.startsWith("../") || input.startsWith("..\\"));
+    const path = resolve(escapes ? realCwd : cwd, input);
     if (index) {
       // A staged regular file can be missing, renamed, or a directory in the working tree.
-      const root = projectRoot(dirname(path), cwd);
-      if (![root, cwd].some((anchor) => excluded(anchor, path, exclude))) files.set(path, { file: path, root });
+      const root = projectRoot(dirname(path), escapes ? realCwd : cwd);
+      if (![root, escapes ? realCwd : cwd].some((anchor) => excluded(anchor, path, exclude))) files.set(path, { file: path, root });
       continue;
     }
     try {

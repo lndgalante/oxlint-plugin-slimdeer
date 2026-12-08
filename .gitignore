@@ -1,3 +1,4 @@
 node_modules/
 bench/.images/
+dist-demo/
 .DS_Store

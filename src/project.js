@@ -2,7 +2,7 @@
 // package.json depends on, and the project's own files, read again when they change, as an editor's
 // language server runs for hours.
 import { readFileSync, statSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 
 const roots = new Map(); // `${dir}\0${fallback}` -> its project's folder
 const reads = new Map(); // project file -> { mtimeMs, value }
@@ -81,4 +81,35 @@ export function mtimeOf(path) {
 /** `value` if it is a plain object (not null, not an array), else null. */
 export function object(value) {
   return value && typeof value === "object" && !Array.isArray(value) ? value : null;
+}
+
+/**
+ * Node.js `package.json#imports` subpath aliases (`#assets/*` -> `src/assets/`, `#logo.png` -> `public/logo.png`)
+ * relative to `root`, or null if none are defined.
+ */
+export function packageImports(root) {
+  const imports = object(manifest(root)?.imports);
+  if (!imports) return null;
+  const collectTargets = (entry) => {
+    if (typeof entry === "string") return [entry];
+    if (Array.isArray(entry)) return entry.flatMap(collectTargets);
+    if (object(entry)) return Object.values(entry).flatMap(collectTargets);
+    return [];
+  };
+  const aliases = {};
+  for (const [pattern, raw] of Object.entries(imports)) {
+    if (!pattern.startsWith("#")) continue;
+    const wildcard = pattern.endsWith("*");
+    if (!wildcard && pattern.includes("*")) continue;
+    const prefix = wildcard ? pattern.slice(0, -1) : pattern;
+    const targets = [...new Set(collectTargets(raw))]
+      .filter((target) => typeof target === "string" && target.startsWith("./") && (wildcard ? target.endsWith("*") && !target.slice(0, -1).includes("*") : !target.includes("*")))
+      .map((target) => {
+        const stripped = wildcard ? target.slice(0, -1) : target;
+        const rel = relative(root, resolve(root, stripped)).split(sep).join("/");
+        return wildcard ? (rel ? `${rel}/` : "") : rel;
+      });
+    if (targets.length) aliases[prefix] = targets.length === 1 ? targets[0] : targets;
+  }
+  return Object.keys(aliases).length ? aliases : null;
 }

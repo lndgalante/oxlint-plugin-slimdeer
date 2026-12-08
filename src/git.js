@@ -17,7 +17,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { closeSync, existsSync, lstatSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, extname, join, resolve } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
 import { EXTENSIONS, pointer } from "./images.js";
 import { CASELESS, inside, physical, within } from "./paths.js";
 import { pathFrom } from "./text.js";
@@ -274,8 +274,8 @@ function scopeMatcher(cwd, inputs) {
   const here = physical(cwd);
   const fold = (p) => (CASELESS ? p.toLowerCase() : p);
   const targets = (inputs.length ? inputs : ["."]).map((input) => {
-    const spelled = resolve(cwd, input);
-    const real = existsSync(spelled) ? physical(spelled) : resolve(here, pathFrom(cwd, spelled));
+    const spelled = isAbsolute(input) ? resolve(input) : resolve(here, input);
+    const real = existsSync(spelled) ? physical(spelled) : spelled;
     return fold(real);
   });
   return (candidate) => {
@@ -290,12 +290,16 @@ function stagedImages(raw, root, cwd, inScope) {
   const fields = raw.split("\0");
   const here = physical(cwd);
   const blobs = new Map();
+  const byFull = new Map();
   for (let i = 0; i + 1 < fields.length; i += 2) {
     const [, mode, , oid] = fields[i].split(" ");
     const name = fields[i + 1];
     if (!mode.startsWith("100") || !EXTENSIONS.includes(extname(name).toLowerCase())) continue;
     const full = resolve(root, name);
-    if (inScope(full)) blobs.set(pathFrom(here, full), oid);
+    if (inScope(full)) {
+      blobs.set(pathFrom(here, full), oid);
+      byFull.set(CASELESS ? full.toLowerCase() : full, oid);
+    }
   }
   let folder;
   let next = 0;
@@ -305,9 +309,13 @@ function stagedImages(raw, root, cwd, inScope) {
     if (result.error) throw new Error(`couldn't read the Git index: ${result.error}`);
     return result.stdout;
   }
+  const lookupOid = (file) =>
+    blobs.get(pathFrom(cwd, file)) ??
+    blobs.get(pathFrom(here, file)) ??
+    byFull.get(CASELESS ? physical(file).toLowerCase() : physical(file));
   const index = {
     read(file, review) {
-      const oid = blobs.get(pathFrom(cwd, file));
+      const oid = lookupOid(file);
       let disk;
       try {
         if (lstatSync(file).isFile()) disk = readFileSync(file);
@@ -333,7 +341,8 @@ function stagedImages(raw, root, cwd, inScope) {
       return { input, bytes };
     },
     has(file) {
-      const name = pathFrom(root, resolve(here, pathFrom(cwd, file)));
+      const target = within(cwd, file) ? resolve(here, pathFrom(cwd, file)) : physical(file);
+      const name = pathFrom(root, target);
       // The empty tree also works before the first commit. This diff lists a real empty file
       // but omits a path reserved by git add -N, which ls-files reports for both.
       emptyTree ??= readGit(["hash-object", "-t", "tree", "--stdin"]).trim();

@@ -7,15 +7,17 @@
 // `error` the engine made has `known` too when that is a known bug of the engine (known.js).
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { parentPort } from "node:worker_threads";
+import { parentPort, workerData } from "node:worker_threads";
 import { convertKey, key, reportable } from "./cache.js";
 import { convertImage } from "./convert.js";
-import { compress, convert, trapped } from "./engine.js";
+import { compress, convert, setWasmModule, trapped } from "./engine.js";
 import { kind } from "./images.js";
 import { keepOrientation, mark } from "./marker.js";
 import { previewName } from "./previews.js";
 import { save, shrink } from "./shrink.js";
 import { plain } from "./text.js";
+
+if (workerData?.wasmModule) setWasmModule(workerData.wasmModule);
 
 parentPort.on("message", (message) => {
   const reply = answer(message);

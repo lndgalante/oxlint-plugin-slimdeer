@@ -12,7 +12,7 @@ import { changedImages } from "../src/git.js";
 import { kind } from "../src/images.js";
 import { must, THRESHOLDS, valid } from "../src/options.js";
 import { physical } from "../src/paths.js";
-import { initGuide, quickStart, writeInit } from "../src/setup.js";
+import { initGuide, quickStart, writeInit, writeSkill } from "../src/setup.js";
 import { shrinkImages } from "../src/shrinks.js";
 import { pathFrom, plain, printable, quote, runner, underVitePlus } from "../src/text.js";
 import { VERSION } from "../src/version.js";
@@ -23,7 +23,7 @@ const HELP = `usage: oxlint-plugin-slimdeer IMAGE... [--target auto|T] [--format
        oxlint-plugin-slimdeer --check [PATH...] [--format webp|avif] [--json|--github] [options]
        oxlint-plugin-slimdeer --review [PATH...] [--format webp|avif] [--open] [--serve] [options]
        oxlint-plugin-slimdeer --review --flagged [--format webp|avif] [--open] [--serve] [--target auto|T] [--cache-dir PATH]
-       oxlint-plugin-slimdeer --init [--write]
+       oxlint-plugin-slimdeer --init [--write] [--skill]
 
 Makes PNGs and JPEGs smaller with slimdeer, in place, at about the same visual quality, or writes
 a WebP or AVIF copy of each next to it. slimdeer is lossy: the picture looks about the same, the
@@ -42,7 +42,7 @@ where they stay until node_modules is deleted (npm ci deletes it).
   --open        with --review, open the page in a browser (--serve adds 1-click local shrinking)
   --target T    SSIMULACRA2 score 0-100 (90 looks identical at 1:1); auto (default) never < 70
   --jobs N      max parallel workers (default: up to 8 cores; or set SLIMDEER_JOBS)
-  --init        print setup for oxlint, Vite+, ESLint or Biome (add --write to create/merge config)
+  --init        setup for oxlint, Vite+, ESLint or Biome (--write edits config; --skill adds skill)
 
 Options for --check and --review:
   --min-saved-bytes N    smallest saving in bytes (default: ${THRESHOLDS.minSavedBytes}); with --format, beyond shrink
@@ -73,7 +73,7 @@ PNGs and JPEGs it writes are marked, so the lint rule doesn't flag them again. W
 files aren't marked: the rule doesn't measure those formats.`;
 
 // The options that take no value, and what each turns on
-const SWITCHES = { "--check": "check", "--flagged": "flagged", "--json": "json", "--github": "github", "--review": "review", "--open": "open", "--serve": "serve", "--init": "init", "--write": "write", "--staged": "staged", "--stdin": "stdin" };
+const SWITCHES = { "--check": "check", "--flagged": "flagged", "--json": "json", "--github": "github", "--review": "review", "--open": "open", "--serve": "serve", "--init": "init", "--write": "write", "--skill": "skill", "--staged": "staged", "--stdin": "stdin" };
 const FLAGS = new Set([...Object.keys(SWITCHES), "--help", "--version"]);
 // What each option that takes a value does with it, `value` as given (never empty) for option `arg`:
 // sets it on the options `o`, or says what's wrong with it
@@ -108,7 +108,7 @@ const VALUES = {
 const LONG = [...FLAGS, ...Object.keys(VALUES)].filter((option) => option.startsWith("--"));
 const ALIASES = { "--dry-run": "--check" };
 // options people type without their dashes (slimdeer check): a mistake where no file here has that name
-const BARE = new Set(["check", "review", "flagged", "help", "version", "open", "serve", "json", "github", "format", "target", "init", "write", "staged", "since", "stdin", "config", "jobs"]);
+const BARE = new Set(["check", "review", "flagged", "help", "version", "open", "serve", "json", "github", "format", "target", "init", "write", "skill", "staged", "since", "stdin", "config", "jobs"]);
 // The format an -o file's extension names: the image's own (a preview of its shrink), or a copy's
 const NAMED = { ".png": "png", ".apng": "png", ".jpg": "jpeg", ".jpeg": "jpeg", ".webp": "webp", ".avif": "avif" };
 // What --flagged finds where no lint left a list: none ran here (or one ran in a folder above), eslint
@@ -124,6 +124,7 @@ const writing = (o) => !o.check && !o.review;
 // options themselves, before any work.
 const MISTAKES = [
   [(o) => !o.init && o.write, () => "--write requires --init"],
+  [(o) => !o.init && o.skill, () => "--skill requires --init"],
   [(o) => sources(o).length > 1, () => "--staged, --since and --stdin cannot be combined"],
   [(o) => sources(o).length && writing(o), (o) => `${sources(o)[0]} requires --check or --review`],
   [(o) => sources(o).length && o.flagged, (o) => `${sources(o)[0]} cannot be combined with --flagged`],
@@ -183,10 +184,14 @@ async function main(args) {
   const word = o.inputs.slice(0, o.ended).find((input) => BARE.has(input) && !existsSync(input) && !given(input));
   if (word) return fail(`${word} is not a file here; did you mean --${word}?`);
   if (o.init) {
-    const allowed = o.write ? 2 : 1;
-    if (o.given.size > allowed || o.inputs.length) return fail("--init cannot be combined with other options or paths (except --write)");
+    const allowed = 1 + (o.write ? 1 : 0) + (o.skill ? 1 : 0);
+    if (o.given.size > allowed || o.inputs.length) return fail("--init cannot be combined with other options or paths (except --write and --skill)");
     try {
-      console.log(o.write ? writeInit() : initGuide());
+      const parts = [];
+      if (o.write) parts.push(writeInit());
+      else if (!o.skill) parts.push(initGuide());
+      if (o.skill) parts.push(writeSkill());
+      console.log(parts.join("\n\n"));
       return 0;
     } catch (error) {
       return fail(plain(error));

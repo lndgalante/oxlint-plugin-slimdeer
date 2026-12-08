@@ -20,10 +20,12 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: lndgalante/oxlint-plugin-slimdeer@v0.6.8
+      - uses: lndgalante/oxlint-plugin-slimdeer@v0
         with:
           comment: "true"
 ```
+
+*(Pin `@v0` to track stable `0.x` releases automatically, or pin an exact release tag or commit SHA.)*
 
 ## 1. Fast PR-only check (no committed cache needed)
 
@@ -81,10 +83,11 @@ jobs:
       - name: Check changed images
         id: slimdeer
         run: |
+          rm -f "$RUNNER_TEMP/slimdeer.md"
           code=0
           npx oxlint-plugin-slimdeer --check --since "origin/$GITHUB_BASE_REF" || code=$?
           echo "code=$code" >> "$GITHUB_OUTPUT"
-          if [ "$code" -eq 1 ] && [ -s "$GITHUB_STEP_SUMMARY" ]; then
+          if [ "$code" -ne 0 ] && [ -s "$GITHUB_STEP_SUMMARY" ]; then
             cp "$GITHUB_STEP_SUMMARY" "$RUNNER_TEMP/slimdeer.md"
           fi
           exit "$code"
@@ -112,14 +115,13 @@ jobs:
             const run = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${context.runId}`;
             const details = `[Full image check](${run})`;
             let report = "The image check could not finish.";
+            const file = path.join(process.env.RUNNER_TEMP, "slimdeer.md");
+            const summary = fs.existsSync(file) ? fs.readFileSync(file, "utf8").trim() : "";
             if (process.env.CHECK_CODE === "1") {
-              report = "Heavy images were found.";
-              const file = path.join(process.env.RUNNER_TEMP, "slimdeer.md");
-              if (fs.existsSync(file)) {
-                const summary = fs.readFileSync(file, "utf8").trim();
-                // Longer reports fit in the Actions summary.
-                if (summary && summary.length < 60000) report = summary;
-              }
+              // Longer reports fit in the Actions summary.
+              report = summary && summary.length < 60000 ? summary : "Heavy images were found.";
+            } else if (summary && summary.length < 60000) {
+              report = `${report}\n\n${summary}`;
             }
             const body = [marker, report, details].join("\n\n");
             if (existing) {
@@ -160,7 +162,7 @@ Or with `pre-commit` (`.pre-commit-config.yaml`, works in non-JS repositories to
 ```yaml
 repos:
   - repo: https://github.com/lndgalante/oxlint-plugin-slimdeer
-    rev: v0.6.8
+    rev: v0.6.9
     hooks:
       - id: slimdeer-check
 ```

@@ -29,7 +29,8 @@ Each image warns once per file at its first mention, underlining only its own pa
 
 - **Next.js (`next/image`):** When every mention of an image in a file is a `src` of `next/image`, `next/legacy/image`, or `next/future/image` (without `unoptimized`, `loader`, spread props, animated PNGs, or `unoptimized`/`loaderFile` in `next.config.*`), the warning notes that `next/image` re-encodes it for visitors.
 - **Astro (`astro:assets`):** When every mention of an imported image in a file (including `.astro` templates and `getImage({ src })` calls) goes through `Image`, `Picture`, or `getImage` from `astro:assets` (without spread props or `passthroughImageService` in `astro.config.*`), the warning notes that `astro:assets` re-encodes it for visitors. String paths from `public/` (`<Image src="/hero.png" />`) are not marked as re-encoded because Astro serves `public/` files as committed.
-- **Nuxt (`@nuxt/image`):** When every mention in a file (including `.vue` `<template>` tags in oxlint and ESLint `vue-eslint-parser`) is a `src` of `<NuxtImg>` or `<NuxtPicture>` (from `@nuxt/image` / `#components`, or auto-imported when `package.json` depends on `@nuxt/image`, without `provider="none"`, spread bindings, or `provider: "none"` in `nuxt.config.*`), the warning notes that `@nuxt/image` re-encodes it for visitors.
+- **Nuxt (`@nuxt/image`):** When every mention in a file (including `.vue` `<template>` tags and Vue 3.4+ `:src` shorthand in oxlint and ESLint `vue-eslint-parser`) is a `src` of `<NuxtImg>` or `<NuxtPicture>` (from `@nuxt/image` / `#components`, or auto-imported when `package.json` depends on `@nuxt/image`, without `provider="none"`, spread bindings, or `provider: "none"` in `nuxt.config.*`), the warning notes that `@nuxt/image` re-encodes it for visitors.
+- **SvelteKit (`@sveltejs/enhanced-img`) and `vite-imagetools`:** When `package.json` depends on `@sveltejs/enhanced-img` (`?enhanced` imports or `<enhanced:img src={...} />` in `.svelte` templates) or `vite-imagetools` (transform query imports such as `?w=800&format=webp` or `?webp`), the warning notes that the framework/plugin re-encodes the image for visitors.
 - **React Native and Expo:** A reference to `logo.png` also checks Metro scale/platform variants (`logo@2x.png`, `logo.ios.png`, `logo@2x.android.png`, etc.) in the same folder.
 - **Gatsby:** Root paths look in `static/`; Gatsby's `public/` build output is excluded unless `settings.slimdeer.publicDirs` explicitly includes `"public"`.
 - **Workspaces (Nx, monorepos):** Root paths check `public/` and `static/` from the file's directory upward to the project root, nearest first.
@@ -103,7 +104,7 @@ Shared across files under `settings.slimdeer` (in `.oxlintrc.json`, an ESLint co
 | Setting | Default | What it does |
 |---|---|---|
 | `publicDirs` | `["public", "static"]` (`["static"]` in Gatsby) | Folders checked for `/image.png` paths, nearest to the file first up to the project root. |
-| `aliases` | `tsconfig.json` / `jsconfig.json` `paths` (through `extends` & `references`), else `{ "@/": "src/", "~/": "src/" }` | Prefix-to-folder map relative to the project root (e.g., `"$lib/": "src/lib/"`). Setting it overrides automatic tsconfig reading. |
+| `aliases` | `tsconfig.json` / `jsconfig.json` `paths` (through `extends` & `references`) + `package.json` `"imports"` (`#...`), else `{ "@/": "src/", "~/": "src/" }` | Prefix-to-folder map relative to the project root (e.g., `"$lib/": "src/lib/"`, `"#assets/": "src/assets/"`). Setting it overrides automatic tsconfig/package.json reading. |
 | `cacheDir` | `node_modules/.cache/slimdeer` | Root-relative cache folder. Commit a custom folder like `.slimdeer` (Prettier-formatted JSON) to keep CI and fresh clones warm. |
 
 ## The cache

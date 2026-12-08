@@ -47,11 +47,18 @@ const OPTIMIZERS = [
  * "@nuxt/image"): those whose every mention in the file goes through that framework's component or
  * helper, where its nearest config doesn't turn re-encoding off.
  */
+// vite-imagetools transform directives in import/URL queries (e.g. ./hero.png?w=800&format=webp or ?webp)
+const IMAGETOOLS_QUERY = /\?(?:[^#]*&)?(?:w|h|width|height|format|as|quality|webp|avif|jpeg|jpg|png|picture|srcset)(?:[=&#]|$)/i;
+// @sveltejs/enhanced-img query directive (e.g. ./hero.png?enhanced)
+const ENHANCED_QUERY = /\?(?:[^#]*&)?enhanced(?:[=&#]|$)/;
+
 export function optimizers(context, depends, folders, from = "") {
   const bound = new Map(OPTIMIZERS.map((optimizer) => [optimizer, new Map()])); // local tag -> import identifier
   const calls = new Map(OPTIMIZERS.map((optimizer) => [optimizer, new Map()])); // local fn -> import identifier
   const globals = new Set(OPTIMIZERS.filter(({ global }) => global && depends.has(global)));
-  const ext = from.endsWith(".astro") ? ".astro" : from.endsWith(".vue") ? ".vue" : "";
+  const hasImagetools = depends.has("vite-imagetools");
+  const hasEnhancedImg = depends.has("@sveltejs/enhanced-img");
+  const ext = from.endsWith(".astro") ? ".astro" : from.endsWith(".vue") ? ".vue" : from.endsWith(".svelte") ? ".svelte" : "";
 
   // the nearest variable that holds a value named as `name` at `at`, or null
   const binding = (at, name = at.name) => {
@@ -113,14 +120,23 @@ export function optimizers(context, depends, folders, from = "") {
     }
     return null;
   };
+  const queryOptimizer = (node) => {
+    const raw = typeof node.value === "string" ? node.value : node.value?.cooked ?? node.value?.raw ?? "";
+    if (!raw.includes("?")) return null;
+    if (hasEnhancedImg && ENHANCED_QUERY.test(raw)) return "@sveltejs/enhanced-img";
+    if (hasImagetools && IMAGETOOLS_QUERY.test(raw)) return "vite-imagetools";
+    return null;
+  };
   // which optimizer renders every use of `node`, a string or the import it is the source of, or null
   const rendered = (node) => {
+    const byQuery = queryOptimizer(node);
+    if (byQuery) return byQuery;
     if (node.parent?.type !== "ImportDeclaration") return element(node, false);
     const variables = context.sourceCode.getDeclaredVariables(node.parent);
     const uses = variables.flatMap((variable) => variable.references);
     if (uses.length === 0) {
       if (!ext || variables.length !== 1) return null;
-      return sfcTemplateUse(from, ext, variables[0].name, bound, globals);
+      return sfcTemplateUse(from, ext, variables[0].name, bound, globals, hasEnhancedImg);
     }
     const kindOf = (id) => element(id, true) ?? helperCall(id);
     const first = kindOf(uses[0].identifier);
@@ -143,7 +159,7 @@ export function optimizers(context, depends, folders, from = "") {
     },
     reencoded(found) {
       const anyBound = [...bound.values(), ...calls.values()].some((map) => map.size > 0);
-      if (globals.size === 0 && !anyBound) return new Map();
+      if (globals.size === 0 && !anyBound && !hasImagetools && !hasEnhancedImg) return new Map();
       const every = new Map(); // image path -> the optimizer every mention so far goes through, or null
       for (const { node, file, frames } of found) {
         const path = physical(file);
@@ -180,16 +196,18 @@ function isString(value, expected) {
   return literal?.type === "Literal" && literal.value === expected;
 }
 
-const TAG = /<([A-Za-z][\w$-]*)\b((?:"[^"]*"|'[^']*'|`[^`]*`|\{[^{}]*\}|[^>])*)>/g;
+const TAG = /<([A-Za-z][\w$:-]*)\b((?:"[^"]*"|'[^']*'|`[^`]*`|\{[^{}]*\}|[^>])*)>/g;
 
 /**
- * When oxlint lints only the script/frontmatter block of an `.astro` or `.vue` file, checks the
- * file's template body to see if every mention of `ident` is passed as `src` to an optimizer tag.
+ * When oxlint lints only the script/frontmatter block of an `.astro`, `.vue` or `.svelte` file, checks
+ * the file's template body to see if every mention of `ident` is passed as `src` to an optimizer tag.
  */
-function sfcTemplateUse(file, ext, ident, bound, globals) {
+function sfcTemplateUse(file, ext, ident, bound, globals, hasEnhancedImg = false) {
+  if (ext === ".svelte" && !hasEnhancedImg) return null;
   const body = readProject(file, (text) => {
     if (text === null) return null;
     if (ext === ".astro") return text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "").replace(/<!--[\s\S]*?-->/g, "");
+    if (ext === ".svelte") return text.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "").replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, "").replace(/<!--[\s\S]*?-->/g, "");
     return [...text.matchAll(/<template\b[^>]*>([\s\S]*?)<\/template>/gi)].map((m) => m[1]).join("\n").replace(/<!--[\s\S]*?-->/g, "");
   });
   if (!body) return null;
@@ -200,24 +218,31 @@ function sfcTemplateUse(file, ext, ident, bound, globals) {
   let matched = 0;
   let foundName = null;
   for (const [, tagName, attrs] of body.matchAll(TAG)) {
-    const optimizer = OPTIMIZERS.find((each) => {
-      if (ext === ".astro") return each.name === "astro:assets" && bound.get(each).has(tagName);
-      if (each.name !== "@nuxt/image") return false;
-      return bound.get(each).has(tagName) || (globals.has(each) && each.vueTags?.has(tagName));
-    });
-    if (!optimizer) continue;
-    if (ext === ".astro") {
+    let optimizerName = null;
+    if (ext === ".svelte") {
+      if (tagName === "enhanced:img") optimizerName = "@sveltejs/enhanced-img";
+    } else {
+      const optimizer = OPTIMIZERS.find((each) => {
+        if (ext === ".astro") return each.name === "astro:assets" && bound.get(each).has(tagName);
+        if (each.name !== "@nuxt/image") return false;
+        return bound.get(each).has(tagName) || (globals.has(each) && each.vueTags?.has(tagName));
+      });
+      optimizerName = optimizer?.name ?? null;
+    }
+    if (!optimizerName) continue;
+    if (ext === ".astro" || ext === ".svelte") {
       if (/\{\s*\.\.\./.test(attrs)) continue;
       const hits = [...attrs.matchAll(new RegExp(`\\bsrc\\s*=\\s*\\{\\s*${escaped}\\s*\\}`, "g"))].length + (ident === "src" ? [...attrs.matchAll(/\{\s*src\s*\}/g)].length : 0);
       if (!hits) continue;
       matched += hits;
     } else {
       if (/\bv-bind\s*=\s*["']/.test(attrs) || /\bprovider\s*=\s*["']none["']/.test(attrs)) continue;
-      const hits = [...attrs.matchAll(new RegExp(`(?:^|\\s)(?::|v-bind:)src\\s*=\\s*(?:"\\s*${escaped}\\s*"|'\\s*${escaped}\\s*')`, "g"))].length;
+      const shorthand = ident === "src" ? [...attrs.matchAll(/(?:^|\s)(?::|v-bind:)src(?=\s|\/|>|$)/g)].length : 0;
+      const hits = [...attrs.matchAll(new RegExp(`(?:^|\\s)(?::|v-bind:)src\\s*=\\s*(?:"\\s*${escaped}\\s*"|'\\s*${escaped}\\s*')`, "g"))].length + shorthand;
       if (!hits) continue;
       matched += hits;
     }
-    foundName = foundName === null || foundName === optimizer.name ? optimizer.name : false;
+    foundName = foundName === null || foundName === optimizerName ? optimizerName : false;
   }
   return foundName && matched === total ? foundName : null;
 }

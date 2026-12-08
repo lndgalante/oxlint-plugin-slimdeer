@@ -199,6 +199,57 @@ test("--init --write creates or updates oxlint, ESLint and Biome configs safely 
   const biomeDir = project({ images: [], files: { "package.json": JSON.stringify({ devDependencies: { "@biomejs/biome": "^2.0.0" } }, null, 2) } });
   assert.match(writeInit(biomeDir, {}), /Added "check:images" script to package\.json/);
   assert.equal(JSON.parse(readFileSync(join(biomeDir, "package.json"), "utf8")).scripts["check:images"], "oxlint-plugin-slimdeer --check");
+
+  // 5. React / JSX ESLint project gets JSX parserOptions automatically and lints .jsx files
+  const reactEsDir = project({
+    images: [],
+    files: {
+      "package.json": JSON.stringify({ dependencies: { react: "^19.0.0" }, devDependencies: { eslint: "^10.0.0" } }),
+      "public/hero.png": board(1),
+      "src/App.jsx": 'export const App = () => <img src="/hero.png" alt="" />;\n',
+    },
+  });
+  unlinkSync(join(reactEsDir, "eslint.config.js"));
+  mkdirSync(join(reactEsDir, "node_modules"));
+  symlinkSync(plugin, join(reactEsDir, "node_modules", "oxlint-plugin-slimdeer"), "junction");
+  assert.match(writeInit(reactEsDir, {}), /Created eslint\.config\.mjs/);
+  assert.match(readFileSync(join(reactEsDir, "eslint.config.mjs"), "utf8"), /ecmaFeatures: \{ jsx: true \}/);
+  assert.deepEqual(names(eslint(reactEsDir, "src")), ["hero.png"]);
+
+  // 6. --init --skill copies the bundled SKILL.md into .agents/skills/oxlint-plugin-slimdeer/SKILL.md
+  const skillOut = slimdeer(oxDir, "--init", "--skill");
+  assert.equal(skillOut.status, 0, skillOut.stderr);
+  assert.match(skillOut.stdout, /Installed agent skill to \.agents\/skills\/oxlint-plugin-slimdeer\/SKILL\.md/);
+  const installedSkill = readFileSync(join(oxDir, ".agents/skills/oxlint-plugin-slimdeer/SKILL.md"), "utf8");
+  assert.equal(installedSkill, readFileSync(join(plugin, "skills/oxlint-plugin-slimdeer/SKILL.md"), "utf8"));
+  const secondSkill = slimdeer(oxDir, "--init", "--skill");
+  assert.equal(secondSkill.status, 0);
+  assert.match(secondSkill.stdout, /already up to date/);
+  mkdirSync(join(oxDir, ".claude"), { recursive: true });
+  const claudeSkill = slimdeer(oxDir, "--init", "--skill");
+  assert.equal(claudeSkill.status, 0, claudeSkill.stderr);
+  assert.match(claudeSkill.stdout, /\.claude\/skills\/oxlint-plugin-slimdeer\/SKILL\.md/);
+  assert.equal(readFileSync(join(oxDir, ".claude/skills/oxlint-plugin-slimdeer/SKILL.md"), "utf8"), installedSkill);
+  assert.equal(slimdeer(oxDir, "--skill").status, 2);
+
+  // 7. Package manager (pnpm, bun, yarn) and workspace root tool inheritance
+  const pnpmWorkspace = project({
+    images: [],
+    files: {
+      "package.json": JSON.stringify({ workspaces: ["packages/*"], devDependencies: { eslint: "^10.0.0" } }),
+      "pnpm-lock.yaml": "lockfileVersion: '9.0'\n",
+      "packages/app/package.json": "{}",
+    },
+  });
+  const wsGuide = initGuide(join(pnpmWorkspace, "packages/app"), {});
+  assert.match(wsGuide, /oxlint-plugin-slimdeer setup \(ESLint\)/);
+  assert.match(wsGuide, /pnpm add -D oxlint-plugin-slimdeer/);
+  assert.match(wsGuide, /pnpm exec eslint \./);
+
+  const bunDir = project({ images: [], files: { "package.json": "{}", "bun.lock": "{}" } });
+  const bunGuide = initGuide(bunDir, {});
+  assert.match(bunGuide, /bun add -d --exact oxlint/);
+  assert.match(bunGuide, /bunx oxlint/);
 });
 
 test("ESLint loads the config printed by --init and warns on a referenced image", () => {

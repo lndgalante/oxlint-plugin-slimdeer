@@ -149,3 +149,55 @@ const raw = "/hero.png";
   assert.equal(reported.length, 1);
   assert.match(reported[0].data.note, /Here @nuxt\/image re-encodes it for visitors/);
 });
+
+test("vite-imagetools queries, @sveltejs/enhanced-img, Vue 3.4 :src shorthand, and package.json#imports work", () => {
+  const vueShorthand = `<script setup>
+import src from "#assets/hero.png";
+</script>
+<template>
+  <NuxtImg :src alt="" />
+</template>
+`;
+  const svelteFile = `<script>
+  import hero from "./assets/hero.png";
+  import byQuery from "./assets/hero.png?enhanced";
+  export const q = byQuery;
+</script>
+<enhanced:img src={hero} alt="Hero" />
+`;
+  const imagetoolsFile = `
+import transformed from "#assets/hero.png?w=800&format=webp";
+import exactLogo from "#logo.png";
+export { transformed, exactLogo };
+`;
+  const img2 = board(2);
+  const dir = cachedProject({
+    files: {
+      "package.json": JSON.stringify({
+        dependencies: { "@nuxt/image": "^1.0.0", "vite-imagetools": "^7.0.0", "@sveltejs/enhanced-img": "^0.4.0" },
+        imports: { "#assets/*": "./src/assets/*", "#logo.png": "./public/logo.png" },
+      }),
+      "public/logo.png": img2,
+      "src/Shorthand.vue": vueShorthand,
+      "src/Page.svelte": svelteFile,
+      "src/imagetools.js": imagetoolsFile,
+    },
+  });
+  write(cacheDir(dir), key(img2), { original: img2.length, compressed: 1000, outcome: "hit", score: 88 });
+
+  // Vue 3.4 :src shorthand + #assets/* package.json subpath import
+  const vueWarns = oxlint(dir, "src/Shorthand.vue").found;
+  assert.equal(vueWarns.length, 1);
+  assert.match(vueWarns[0].message, /Here @nuxt\/image re-encodes it for visitors/);
+
+  // Svelte <enhanced:img src={hero} /> and ?enhanced query import
+  const svelteWarns = oxlint(dir, "src/Page.svelte").found;
+  assert.equal(svelteWarns.length, 1);
+  assert.match(svelteWarns[0].message, /Here @sveltejs\/enhanced-img re-encodes it for visitors/);
+
+  // vite-imagetools ?w=800&format=webp notes re-encoding, while plain #logo exact subpath import does not
+  const itWarns = oxlint(dir, "src/imagetools.js").found;
+  assert.equal(itWarns.length, 2);
+  assert.match(itWarns.find((w) => w.message.startsWith("hero.png")).message, /Here vite-imagetools re-encodes it for visitors/);
+  assert.doesNotMatch(itWarns.find((w) => w.message.startsWith("logo.png")).message, /re-encodes it for visitors/);
+});

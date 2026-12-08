@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
 import { CASELESS, within } from "./paths.js";
-import { projectRoot } from "./project.js";
+import { mtimeOf, projectRoot } from "./project.js";
 import { projectFiles } from "./scan.js";
 import { pathFrom } from "./text.js";
 
@@ -113,28 +113,41 @@ function scopeOf(root, cwd) {
   return within(here, root) ? here : root;
 }
 
-const pages = new Map(); // `${folder}\0${nested}` -> [{ path, text, folded }], read once
+const MAX_SCOPES = 4;
+const MAX_CACHED_FILES = 500;
+const pages = new Map(); // `${folder}\0${nested}` -> { at, list }
+const fileCache = new Map(); // path -> { mtimeMs, text, folded }
 
 /**
  * The files under `folder` that may name images, with `nested` the packages inside it too: in ORDER,
  * then by path, as the walk's order is the file system's, which differs; each with its text, and that
- * text `folded` where letter case doesn't count in file names.
+ * text `folded` where letter case doesn't count in file names. Bounded and refreshed on file edits.
  */
 function pagesIn(folder, nested) {
   const key = `${folder}\0${nested}`;
-  if (!pages.has(key)) {
-    const rank = (path) => ORDER.indexOf(extname(path).toLowerCase());
-    const files = projectFiles(folder, ORDER, 0, PAGE_BYTES, [], { nested }).sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0));
-    pages.set(key, files.flatMap((path) => {
-      try {
-        const text = readFileSync(path, "utf8");
-        return [{ path, text, folded: CASELESS ? text.toLowerCase() : text }];
-      } catch {
-        return [];
-      }
-    }));
-  }
-  return pages.get(key);
+  const now = Date.now();
+  const cached = pages.get(key);
+  if (cached && now - cached.at < 250) return cached.list;
+  if (!pages.has(key) && pages.size >= MAX_SCOPES) pages.delete(pages.keys().next().value);
+  const rank = (path) => ORDER.indexOf(extname(path).toLowerCase());
+  const files = projectFiles(folder, ORDER, 0, PAGE_BYTES, [], { nested }).sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0));
+  const list = files.flatMap((path) => {
+    const mtimeMs = mtimeOf(path);
+    if (mtimeMs < 0) return [];
+    const prev = fileCache.get(path);
+    if (prev && prev.mtimeMs === mtimeMs) return [prev];
+    try {
+      const text = readFileSync(path, "utf8");
+      const entry = { path, mtimeMs, text, folded: CASELESS ? text.toLowerCase() : text };
+      if (!fileCache.has(path) && fileCache.size >= MAX_CACHED_FILES) fileCache.delete(fileCache.keys().next().value);
+      fileCache.set(path, entry);
+      return [entry];
+    } catch {
+      return [];
+    }
+  });
+  pages.set(key, { at: Date.now(), list });
+  return list;
 }
 
 /** `text` at most WIDTH characters long, its last one "…" when it was longer. */

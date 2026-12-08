@@ -1,5 +1,5 @@
 name: "Slimdeer Image Check"
-description: "Check PNG and JPEG images locally in WebAssembly (zero uploads, zero npm install), annotate PR diffs, and optionally post a sticky PR comment."
+description: "Check PNG and JPEG images locally in WebAssembly (no upload, no npm install), annotate PR diffs, and post PR summaries."
 author: "Leonardo Galante"
 branding:
   icon: "image"
@@ -82,6 +82,8 @@ runs:
           fi
           if git rev-parse --verify "origin/${GITHUB_BASE_REF}^{commit}" >/dev/null 2>&1; then
             since="origin/$GITHUB_BASE_REF"
+          else
+            echo "::warning title=slimdeer::Could not resolve origin/$GITHUB_BASE_REF (check out with fetch-depth: 0); checking all repository images instead."
           fi
         fi
         if [ -n "$since" ] && [ "$since" != "all" ]; then
@@ -99,13 +101,23 @@ runs:
         fi
         if [ -n "$INPUT_PATHS" ]; then
           args+=(--)
-          while IFS= read -r line; do
-            for token in $line; do
+          if [[ "$INPUT_PATHS" == *$'\n'* ]]; then
+            while IFS= read -r line; do
+              line="${line%$'\r'}"
+              [ -n "$line" ] && args+=("$line")
+            done <<< "$INPUT_PATHS"
+          elif [ -e "$INPUT_PATHS" ]; then
+            args+=("$INPUT_PATHS")
+          else
+            set -f
+            for token in $INPUT_PATHS; do
               [ -n "$token" ] && args+=("$token")
             done
-          done <<< "$INPUT_PATHS"
+            set +f
+          fi
         fi
 
+        rm -f "$RUNNER_TEMP/slimdeer.md"
         before_size=0
         if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -f "$GITHUB_STEP_SUMMARY" ]; then
           before_size=$(wc -c < "$GITHUB_STEP_SUMMARY" | tr -d ' ')
@@ -115,7 +127,7 @@ runs:
         node "$GITHUB_ACTION_PATH/bin/slimdeer.js" "${args[@]}" || code=$?
         echo "code=$code" >> "$GITHUB_OUTPUT"
 
-        if [ "$code" -eq 1 ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -s "$GITHUB_STEP_SUMMARY" ]; then
+        if [ "$code" -ne 0 ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -s "$GITHUB_STEP_SUMMARY" ]; then
           tail -c "+$((before_size + 1))" "$GITHUB_STEP_SUMMARY" > "$RUNNER_TEMP/slimdeer.md"
         fi
 
@@ -151,13 +163,12 @@ runs:
           const run = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${context.runId}`;
           const details = `[Full image check](${run})`;
           let report = "The image check could not finish.";
+          const file = path.join(process.env.RUNNER_TEMP, "slimdeer.md");
+          const summary = fs.existsSync(file) ? fs.readFileSync(file, "utf8").trim() : "";
           if (process.env.CHECK_CODE === "1") {
-            report = "Heavy images were found.";
-            const file = path.join(process.env.RUNNER_TEMP, "slimdeer.md");
-            if (fs.existsSync(file)) {
-              const summary = fs.readFileSync(file, "utf8").trim();
-              if (summary && summary.length < 60000) report = summary;
-            }
+            report = summary && summary.length < 60000 ? summary : "Heavy images were found.";
+          } else if (summary && summary.length < 60000) {
+            report = `${report}\n\n${summary}`;
           }
           const body = [marker, report, details].join("\n\n");
           if (existing) {

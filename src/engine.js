@@ -6,6 +6,7 @@ import { kind } from "./images.js";
 import { knownBug } from "./known.js";
 
 let started = false;
+let compiled = null;
 // A panic skips the engine's cleanup, so what it held for that image stays allocated for good
 let panicked = false;
 
@@ -65,9 +66,20 @@ export function trapped() {
   return panicked;
 }
 
+/** Compiles the WebAssembly.Module once per coordinator thread so workers can share it via workerData. */
+export function wasmModule() {
+  compiled ??= new WebAssembly.Module(readFileSync(new URL("../engine/slimdeer_wasm_bg.wasm", import.meta.url)));
+  return compiled;
+}
+
+/** Adopts a precompiled WebAssembly.Module passed via workerData so worker startup skips disk read and compilation. */
+export function setWasmModule(mod) {
+  if (mod instanceof WebAssembly.Module) compiled = mod;
+}
+
 function start() {
   if (started) return;
-  initSync({ module: readFileSync(new URL("../engine/slimdeer_wasm_bg.wasm", import.meta.url)) });
+  initSync({ module: wasmModule() });
   started = true;
 }
 

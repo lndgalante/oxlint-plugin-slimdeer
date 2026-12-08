@@ -98,6 +98,8 @@ const FIELDS = {
   kept: { empty: () => false, join: either("kept") },
 };
 const run = Object.fromEntries(Object.entries(FIELDS).map(([name, { empty }]) => [name, empty()]));
+let dirty = false;
+let sharedNotices = 0;
 
 /**
  * Notes an image a warning in linted file `from` was reported for: one warning per file, however often
@@ -110,36 +112,56 @@ export function flag(file, from, entry) {
   // A shared image must keep the strictest quality requested by its reported references.
   const strictest = previous && stricter(previous, entry) ? previous : entry;
   run.flagged.set(path, { ...strictest, file: previous?.file ?? entry.file ?? file, files: files.add(from) });
+  dirty = true;
 }
 
 /** Notes an image linted code names. */
 export function name(file) {
-  run.named.add(file);
+  if (!run.named.has(file)) {
+    run.named.add(file);
+    dirty = true;
+  }
 }
 
 /** A target constrains bulk compression even when its reference produces no warning. */
 export function requireTarget(file, target) {
   const path = physical(file);
   const required = run.targets.get(path) ?? new Set();
-  required.add(target ?? "auto");
-  run.targets.set(path, required);
+  const value = target ?? "auto";
+  if (!required.has(value)) {
+    required.add(value);
+    run.targets.set(path, required);
+    dirty = true;
+  }
 }
 
 /** Notes a project the lint ran in, the options it ran with, and the file it lints, to find images nothing names. */
 export function watch(root, options, from) {
-  run.roots.set(JSON.stringify([root, options]), { root, options });
-  if (from) run.kinds.add(extname(from).toLowerCase());
+  const key = JSON.stringify([root, options]);
+  if (!run.roots.has(key)) {
+    run.roots.set(key, { root, options });
+    dirty = true;
+  }
+  if (from) {
+    const ext = extname(from).toLowerCase();
+    if (!run.kinds.has(ext)) {
+      run.kinds.add(ext);
+      dirty = true;
+    }
+  }
 }
 
 /** Leaves the "incomplete" problem's data for a later file to report. */
 export function owe(data) {
   run.owed = data;
+  dirty = true;
 }
 
 /** Notes that a linted file reported the "incomplete" problem, so none is owed. */
 export function settle() {
   run.owed = null;
   run.settled = true;
+  dirty = true;
 }
 
 /** The "incomplete" problem's data no file has reported yet, or null. */
@@ -157,20 +179,30 @@ export function measured({ computed = 0, declined = 0, stopped = false, files = 
   run.measuring.stopped ||= stopped;
   // by path, as the line counts images: one measured at two targets is still one
   for (const file of files) run.measuring.files.add(physical(file));
+  dirty = true;
 }
 
 /** Notes what the cache holds for an image linted code names (`entry`, or null), at the rule's `target` and thresholds. */
 export function seen(file, entry, target, thresholds) {
   // after a warning, or one a comment keeps, the run won't end with noneFlagged()'s line
   if (run.flagged.size || run.kept || entryKind(entry) !== "measured") return;
-  run.checked.add(physical(file));
-  run.asks.add(JSON.stringify([thresholds.minSavedBytes, thresholds.minSavedPercent, target ?? null]));
-  run.turnedDown ||= floored(entry, target, thresholds);
+  const path = physical(file);
+  const ask = JSON.stringify([thresholds.minSavedBytes, thresholds.minSavedPercent, target ?? null]);
+  const turned = floored(entry, target, thresholds);
+  if (!run.checked.has(path) || !run.asks.has(ask) || (!run.turnedDown && turned)) {
+    run.checked.add(path);
+    run.asks.add(ask);
+    run.turnedDown ||= turned;
+    dirty = true;
+  }
 }
 
 /** Notes that a comment keeps a reportable image from its warning, and from --flagged. */
 export function keep() {
-  run.kept = true;
+  if (!run.kept) {
+    run.kept = true;
+    dirty = true;
+  }
 }
 
 /**
@@ -179,7 +211,7 @@ export function keep() {
  * and only the main thread prints. oxlint runs every rule on its main thread.
  */
 export function share(cwd = process.cwd()) {
-  if (isMainThread || run.roots.size === 0) return;
+  if (isMainThread || run.roots.size === 0 || (!dirty && pending.length === sharedNotices)) return;
   try {
     const dir = join(cacheDir(cwd), "threads");
     makeDir(dir);
@@ -190,6 +222,8 @@ export function share(cwd = process.cwd()) {
     const state = { ...run, measuring: { ...run.measuring, files: done ? [] : run.measuring.files } };
     const json = JSON.stringify({ started: STARTED, notices: pending, run: state }, (key, value) => (value instanceof Set || value instanceof Map ? [...value] : value));
     writeFileSync(join(dir, `${process.pid}-${threadId}.json`), json);
+    dirty = false;
+    sharedNotices = pending.length;
   } catch {
     // that thread's images go untold
   }

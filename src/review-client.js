@@ -11,7 +11,7 @@ import { count, looks, size, smaller } from "./text.js";
  * PowerShell, so they paste in one go).
  */
 export function commands(data, on) {
-  const chosen = data.images.filter((_, i) => on[i]);
+  const chosen = data.images.filter((image, i) => on[i] && !image.done);
   if (chosen.length === 0) return { lines: [], shell: "" };
   const powershell = chosen.some((image) => image.powershell);
   const runner = powershell ? data.powershell : data.plain;
@@ -35,7 +35,7 @@ export function commands(data, on) {
  * a root-relative JSON "exclude" snippet, and CLI --exclude flags.
  */
 export function unticked(data, on) {
-  const skipped = data.images.filter((_, i) => !on[i]);
+  const skipped = data.images.filter((image, i) => !on[i] && !image.done);
   if (skipped.length === 0) return { count: 0, review: "", exclude: "", flags: "" };
   const total = skipped.reduce((sum, image) => sum + image.count, 0);
   const paths = [...new Set(skipped.flatMap((image) => image.excludes ?? image.paths))];
@@ -68,10 +68,19 @@ export function unticked(data, on) {
  * ("WebP", "AVIF"); with one card, its tick is all there is to count.
  */
 export function tally(data, on) {
-  const chosen = data.images.filter((_, i) => on[i]);
-  const all = data.images.reduce((sum, image) => sum + image.count, 0);
+  const remaining = data.images.filter((image) => !image.done);
+  const chosen = data.images.filter((image, i) => on[i] && !image.done);
+  const all = remaining.reduce((sum, image) => sum + image.count, 0);
+  if (remaining.length === 0) {
+    const totalDone = data.images.reduce((sum, image) => sum + image.count, 0);
+    if (data.name) return `Wrote ${count(totalDone, `${data.name} file`)}.`;
+    return totalDone === 1 ? "Shrunk in place." : `All ${count(totalDone, "image")} shrunk in place.`;
+  }
   const one = data.images.length === 1;
-  if (chosen.length === 0) return one ? "Not ticked." : `None of the ${count(all, "image")} ticked.`;
+  if (chosen.length === 0) {
+    if (one) return "Not ticked.";
+    return remaining.length < data.images.length ? `None of the remaining ${count(all, "image")} ticked.` : `None of the ${count(all, "image")} ticked.`;
+  }
   const ticked = chosen.reduce((sum, image) => sum + image.count, 0);
   const original = chosen.reduce((sum, image) => sum + image.original, 0);
   const compressed = chosen.reduce((sum, image) => sum + image.compressed, 0);
@@ -86,6 +95,9 @@ export function tally(data, on) {
  * the images as they are; on a page of one image, whose tally reads "Not ticked.", they speak of it.
  */
 export function instruction(data, ticked, lines, shell) {
+  if (data.images.length > 0 && data.images.every((image) => image.done)) {
+    return data.name ? "Selected copies have been written." : "Selected images have been shrunk in place.";
+  }
   const [verb, does] = data.name ? ["write", "writes"] : ["shrink", "shrinks"];
   if (ticked === 0 && data.images.length === 1) return `Tick the image to ${verb} it, and the command that ${does} it appears here.`;
   if (ticked === 0) return `Tick the images to ${verb}, and the command that ${does} them appears here.`;
@@ -110,18 +122,26 @@ export function start() {
   const command = document.getElementById("command");
   const status = document.getElementById("status");
   const bar = document.querySelector(".bar");
-  const lows = data.images.flatMap((image, i) => (image.low ? [i] : []));
+  const lowIndices = () => data.images.flatMap((image, i) => (image.low && !image.done ? [i] : []));
   let lines = [];
   const update = () => {
     // what Copy said ("The command is selected") was about the commands before this change
     status.textContent = "";
     status.classList.toggle("hidden", true);
-    const ticked = data.images.reduce((sum, image, i) => sum + (on[i] ? image.count : 0), 0);
-    const picked = on.filter(Boolean).length;
+    const active = data.images.flatMap((image, i) => (image.done ? [] : [i]));
+    const ticked = active.reduce((sum, i) => sum + (on[i] ? data.images[i].count : 0), 0);
+    const picked = active.filter((i) => on[i]).length;
+    const lows = lowIndices();
     if (all) {
-      all.checked = picked === on.length;
-      all.indeterminate = picked > 0 && picked < on.length;
+      all.disabled = active.length === 0;
+      all.checked = active.length > 0 && picked === active.length;
+      all.indeterminate = picked > 0 && picked < active.length;
       low.disabled = !lows.some((i) => on[i]);
+    }
+    const lowFilterSpan = document.querySelector('input[name=show][value="low"] + span');
+    if (lowFilterSpan) {
+      const totalLow = data.images.filter((image) => image.low).length;
+      lowFilterSpan.textContent = `Quality below 80 (${totalLow})`;
     }
     const result = commands(data, on);
     lines = result.lines;
@@ -131,9 +151,9 @@ export function start() {
     bar.classList.toggle("empty", picked === 0);
     document.getElementById("copy").disabled = picked === 0;
     const apply = document.getElementById("apply");
-    if (apply) apply.disabled = picked === 0;
+    if (apply) apply.disabled = picked === 0 || Boolean(bar.dataset.busy);
     cards.forEach((card, i) => {
-      card.classList.toggle("off", !on[i]);
+      card.classList.toggle("off", !on[i] && !data.images[i].done);
       ticks[i].checked = on[i];
     });
     const skipped = unticked(data, on);
@@ -150,15 +170,18 @@ export function start() {
     }
   };
   ticks.forEach((tick, i) => tick.addEventListener("change", () => {
+    if (data.images[i].done) return;
     on[i] = tick.checked;
     update();
   }));
   all?.addEventListener("change", () => {
-    on.fill(all.checked);
+    data.images.forEach((image, i) => {
+      if (!image.done) on[i] = all.checked;
+    });
     update();
   });
   low?.addEventListener("click", () => {
-    for (const i of lows) on[i] = false;
+    for (const i of lowIndices()) on[i] = false;
     update();
   });
   document.getElementById("copy").addEventListener("click", () => copy(lines, command));
@@ -480,6 +503,19 @@ export function copy(lines, shown) {
 export function serveControls({ data, on, cards, ticks, update, status }) {
   const token = data.serve.token;
   const apply = document.getElementById("apply");
+  const bar = document.querySelector(".bar");
+  let inflight = 0;
+  const setBusy = (delta) => {
+    inflight += delta;
+    if (bar) {
+      if (inflight > 0) bar.dataset.busy = "1";
+      else delete bar.dataset.busy;
+    }
+    if (apply) {
+      const anyPicked = data.images.some((image, i) => on[i] && !image.done);
+      apply.disabled = inflight > 0 || !anyPicked;
+    }
+  };
   const sayStatus = (message) => {
     status.textContent = message;
     status.classList.toggle("hidden", !message);
@@ -494,16 +530,31 @@ export function serveControls({ data, on, cards, ticks, update, status }) {
     if (!res.ok) throw new Error(body.error || `Request failed (${res.status})`);
     return body;
   };
+  const makeDot = () => {
+    const dot = document.createElement("span");
+    dot.className = "dot";
+    dot.setAttribute("aria-hidden", "true");
+    dot.textContent = "·";
+    return dot;
+  };
 
   cards.forEach((card, index) => {
-    for (const radio of card.querySelectorAll(".target-pick input")) {
+    const radios = [...card.querySelectorAll(".target-pick input")];
+    let seq = 0;
+    for (const radio of radios) {
       radio.addEventListener("change", async () => {
+        if (data.images[index].done) return;
+        const previousTarget = String(data.images[index].target);
         const wanted = radio.value === "auto" ? "auto" : Number(radio.value);
+        const mySeq = ++seq;
+        setBusy(1);
         sayStatus(`Re-measuring ${data.images[index].paths[0]} at ${wanted === "auto" ? "auto" : `quality ${wanted}`}...`);
         try {
           const next = await post("/api/target", { index, target: wanted });
+          if (mySeq !== seq || data.images[index].done) return;
           const image = data.images[index];
           image.target = wanted;
+          image.original = next.original * image.count;
           image.compressed = next.compressed * image.count;
           image.canRaise = (wanted === "auto" ? 0 : wanted) < 90;
           image.suffix = `${wanted === "auto" ? "" : ` --target ${wanted}`}${data.format ? ` --format ${data.format}` : ""}`;
@@ -519,37 +570,56 @@ export function serveControls({ data, on, cards, ticks, update, status }) {
             const quality = next.outcome === "hit" ? `Quality ${Math.round(next.score)}/100: looks ${looks(next.score)}` : "Lossless: looks identical";
             stats.textContent = "";
             stats.append(unbroken(`${smaller(next.original, next.compressed)}% smaller, ${size(next.original)} → ${size(next.compressed)}${each} `));
-            const dot = document.createElement("span");
-            dot.className = "dot";
-            dot.setAttribute("aria-hidden", "true");
-            dot.textContent = "·";
             const qual = document.createElement("span");
             qual.className = `quality${image.low ? " low" : ""}`;
             qual.textContent = quality;
-            stats.append(dot, " ", qual);
+            stats.append(makeDot(), " ", qual);
+            if (next.sameText) stats.append(" ", makeDot(), ` ${unbroken(next.sameText)}`);
+          }
+          const jumpRow = document.querySelector(`.index a[href="#image-${index}"]`)?.closest("tr");
+          if (jumpRow) {
+            jumpRow.classList.toggle("low-row", image.low);
+            const cells = jumpRow.querySelectorAll("td");
+            const each = image.count > 1 ? " each" : "";
+            if (cells[1]) cells[1].textContent = `${size(next.original - next.compressed)}${each}`;
+            if (cells[2]) cells[2].textContent = `${size(next.original)} → ${size(next.compressed)}${each}`;
+            if (cells[3]) {
+              const qSpan = cells[3].querySelector(".quality");
+              if (qSpan) {
+                qSpan.className = `quality${image.low ? " low" : ""}`;
+                qSpan.textContent = next.outcome === "hit" ? String(Math.round(next.score)) : "lossless";
+              }
+            }
           }
           update();
           sayStatus("");
         } catch (err) {
+          if (mySeq !== seq) return;
+          for (const item of radios) item.checked = item.value === previousTarget;
           sayStatus(err.message);
+        } finally {
+          setBusy(-1);
         }
       });
     }
   });
 
   apply?.addEventListener("click", async () => {
+    if (inflight > 0) return;
     const picks = data.images
-      .map((image, index) => (on[index] ? { index, target: image.target === "auto" ? undefined : image.target } : null))
+      .map((image, index) => (on[index] && !image.done ? { index, target: image.target === "auto" ? undefined : image.target } : null))
       .filter(Boolean);
     if (picks.length === 0) return;
-    apply.disabled = true;
+    setBusy(1);
     const label = apply.textContent;
     apply.textContent = data.format ? "Writing..." : "Shrinking...";
     try {
       const result = await post("/api/apply", { picks });
       for (const item of result.applied) {
+        data.images[item.index].done = true;
         on[item.index] = false;
         ticks[item.index].disabled = true;
+        for (const radio of cards[item.index].querySelectorAll(".target-pick input")) radio.disabled = true;
         cards[item.index].classList.add("done");
         let badge = cards[item.index].querySelector(".done-note");
         if (!badge) {
@@ -565,7 +635,7 @@ export function serveControls({ data, on, cards, ticks, update, status }) {
       sayStatus(err.message);
     } finally {
       apply.textContent = label;
-      apply.disabled = !on.some(Boolean);
+      setBusy(-1);
     }
   });
 }

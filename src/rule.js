@@ -13,7 +13,7 @@ import { knownFailure, knownLine } from "./known.js";
 import { EDITOR, MAY_WRAP, NO_INLINE_CONFIG, WRAP } from "./linter.js";
 import { DEFAULTS, RULE, SCHEMA } from "./options.js";
 import { distinct, physical } from "./paths.js";
-import { dependencies, projectRoot } from "./project.js";
+import { dependencies, packageImports, projectRoot } from "./project.js";
 import { between, finder, imagesIn, urlsIn } from "./references.js";
 import { excluded, projectImages } from "./scan.js";
 import { flag, keep, measured, name, owe, owing, requireTarget, seen, settle, share, summarize, watch } from "./summary.js";
@@ -24,6 +24,8 @@ import { checkCommand, columns, count, looks, pathFrom, printable, reviewCommand
 const START = { line: 1, column: 0 };
 // when neither the settings nor the project's tsconfig/jsconfig define aliases
 const ALIASES = { "@/": "src/", "~/": "src/" };
+// a file without these extensions or string escapes cannot name a PNG or JPEG
+const MAY_NAME_IMAGE = /\.(?:png|apng|jpe?g)|\\(?:x[0-9a-f]{2}|u[0-9a-f]{4}|u\{[0-9a-f]+\}|\r?\n)/i;
 // a warning's {{note}}, between its quality and its command, so it starts with the space between them
 const reencodedNote = (framework) => ` Here ${framework} re-encodes it for visitors, so shrinking it saves repository and build size.`;
 
@@ -107,6 +109,20 @@ const rule = {
     const project = projectFor(root, settings, options.exclude);
     const { publicDirs, exclude, off } = project;
     const { dir, local, lookup } = resultsFor(root, settings.cacheDir, context.cwd);
+    run.watch(root, { minSavedBytes, minSavedPercent, target, dir, scan, unreferenced, exclude, publicDirs }, from);
+    const group = JSON.stringify([root, dir, target, minSavedBytes, scan, exclude]);
+    const needsScan = scan === "project" && measure !== "never" && !scanned.has(group);
+    const sourceText = context.sourceCode?.text;
+    if (
+      typeof sourceText === "string" &&
+      !needsScan &&
+      !run.owing() &&
+      !(id !== OLD_RULE && sourceText.includes(OLD_RULE)) &&
+      !MAY_NAME_IMAGE.test(sourceText)
+    ) {
+      run.share();
+      return {};
+    }
     const find = finder(from, root, project);
     const frameworks = optimizers(context, project.depends, [...between(dirname(from), root), root], from);
     // a path as the person running the linter would type it
@@ -126,7 +142,6 @@ const rule = {
     const disabled = (at) => (offAt ??= disabledAt(context.sourceCode, id))(at);
     let keptAt; // whether a comment there says to keep the image, read on first use
     const kept = (at) => (keptAt ??= keeps())(at);
-    run.watch(root, { minSavedBytes, minSavedPercent, target, dir, scan, unreferenced, exclude, publicDirs }, from);
 
     // The linter hides a warning a comment turns off by itself, but the image mustn't count as
     // flagged either, or --flagged would rewrite an image someone chose to keep. ESLint's
@@ -270,7 +285,6 @@ const rule = {
         // the problem of a run that ran out of time, which the file that measured turned off (measureNow)
         const owed = run.owing();
         if (owed && !disabled(START)) incomplete(owed);
-        const group = JSON.stringify([root, dir, target, minSavedBytes, scan, exclude]);
         const first = scan === "project" && measure !== "never" && !scanned.has(group);
         if (found.length === 0 && !first) {
           run.share();
@@ -404,11 +418,13 @@ function projectFor(root, settings, excludeOption) {
   const { publicDirs = gatsby ? ["static"] : ["public", "static"] } = settings;
   const exclude = gatsby && !publicDirs.includes("public") ? [...excludeOption, "public"] : excludeOption;
   let real; // the root as the filesystem spells it, read on first use
+  const baseAliases = configAliases(root) ?? ALIASES;
+  const subpaths = packageImports(root);
   return {
     depends,
     publicDirs,
     exclude,
-    aliases: settings.aliases ?? configAliases(root) ?? ALIASES,
+    aliases: settings.aliases ?? (subpaths ? { ...subpaths, ...baseAliases } : baseAliases),
     // Metro serves logo@2x.png, logo@3x.png and logo.ios.png for require("./logo.png")
     metro: depends.has("react-native") || depends.has("expo"),
     // An exclusion holds whichever way code reaches the file: as code spells it, or as it is on
