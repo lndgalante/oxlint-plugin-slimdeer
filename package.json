@@ -60,7 +60,8 @@
     "build:demo": "node scripts/build-demo.js",
     "oss:pr": "node scripts/prepare-oss-pr.js",
     "bench": "node bench/run.js",
-    "check:published": "node scripts/check-package.js --published"
+    "check:published": "node scripts/check-package.js --published",
+    "version": "node scripts/sync-version.js"
   },
   "peerDependencies": {
     "eslint": ">=9.0.0 <11",

@@ -48,7 +48,9 @@ jobs:
         with:
           node-version: 24
       - name: Tag matches package.json
-        run: test "v$(node -p 'require("./package.json").version')" = "$RELEASE_TAG"
+        run: |
+          test "v$(node -p 'require("./package.json").version')" = "$RELEASE_TAG"
+          test "v$(node -p 'require("./packages/eslint-plugin-slimdeer/package.json").version')" = "$RELEASE_TAG"
       - name: Release notes exist, and CHANGELOG.md dates the version
         run: |
           version="${RELEASE_TAG#v}"
@@ -93,6 +95,18 @@ jobs:
           tag=latest
           case "$RELEASE_TAG" in *-*) tag=next ;; esac
           npm publish --provenance --access public --tag "$tag"
+      - name: Publish eslint-plugin-slimdeer companion wrapper
+        run: |
+          spec="$(node -p 'const p = require("./packages/eslint-plugin-slimdeer/package.json"); `${p.name}@${p.version}`')"
+          if npm view "$spec" version >/dev/null 2>&1; then
+            echo "$spec already on npm"
+            exit 0
+          fi
+          tag=latest
+          case "$RELEASE_TAG" in *-*) tag=next ;; esac
+          if ! (cd packages/eslint-plugin-slimdeer && npm publish --provenance --access public --tag "$tag"); then
+            echo "::warning::Could not auto-publish $spec via OIDC. Publish packages/eslint-plugin-slimdeer manually once and add release.yml (environment: npm) as its Trusted Publisher on npmjs.com."
+          fi
 
   # Checks the package npm serves with the repo's oxlint and ESLint, after publish, or without it in a
   # manual run.
