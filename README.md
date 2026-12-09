@@ -23,7 +23,7 @@ Run it from your project's folder to compare originals and previews before chang
 
 ![The command's review page in a browser: public/hero.png, an arcade stick, split by a divider into before (509 kB) and after (151 kB), with "Quality 87/100: looks the same side by side" and Fit, 100% and 200% buttons. The bar at the bottom says "5 of 5 images ticked: could save 723 kB (1.0 MB → 317 kB, 70% smaller)" above the command that shrinks them and a Copy button](https://raw.githubusercontent.com/lndgalante/oxlint-plugin-slimdeer/main/docs/images/review.png)
 
-[**Try the interactive before/after review page live in your browser →**](https://lndgalante.github.io/oxlint-plugin-slimdeer/) (drag the divider, zoom to 200%, or hold `Space` to flicker on this repository's example images).
+[**imagelint.dev →**](https://imagelint.dev) · [**Try the full 5-image interactive review page →**](https://imagelint.dev/demo/) (drag the divider, zoom to 200%, or hold `Space` to flicker on this repository's example images).
 
 `npx oxlint-plugin-slimdeer --check` prints the same list in the terminal ([more](#check-without-a-linter)). On this repository's example app (shortened):
 

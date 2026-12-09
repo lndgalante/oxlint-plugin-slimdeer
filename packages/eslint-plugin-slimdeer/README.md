@@ -4,7 +4,7 @@ An ESLint 9 and 10 flat-config plugin that flags PNG and JPEG images that could 
 
 This package is the thin ESLint-named entry point for [`oxlint-plugin-slimdeer`](https://github.com/lndgalante/oxlint-plugin-slimdeer): same rule (`slimdeer/compressible-image`), same `configs.recommended`, same cache, and the same `slimdeer` CLI (`--review`, `--check`, `--flagged`, `--format webp|avif`).
 
-[**Try the interactive before/after review page live in your browser →**](https://lndgalante.github.io/oxlint-plugin-slimdeer/)
+[**imagelint.dev →**](https://imagelint.dev) · [**Try the interactive before/after review page →**](https://imagelint.dev/demo/)
 
 ## Install
 
