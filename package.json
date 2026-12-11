@@ -1,6 +1,6 @@
 {
   "name": "oxlint-plugin-slimdeer",
-  "version": "0.6.9",
+  "version": "0.6.10",
   "description": "Image linter: an oxlint plugin and ESLint plugin that flags PNG and JPEG images that could be at least 10% and 4 KiB smaller (lossy, local, no upload). Its CLI shows before and after, shrinks the ones you pick, or writes WebP and AVIF copies.",
   "keywords": [
     "oxlint",

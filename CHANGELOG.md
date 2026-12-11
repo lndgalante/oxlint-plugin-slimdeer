@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.10 (2026-12-11)
+
+- `--review` deletes only the page and previews reviews wrote, and refuses a review folder reached through a link: a repository that linked `node_modules/.cache/slimdeer` elsewhere could make a review delete files outside the project. `--review --serve` can't be framed by another site, serves its images only to its own page, never writes through a link out of the project, reports each card on its own, runs one preview at a time, and stops after 30 idle minutes.
+- A shrink keeps a PNG's `sRGB`, `gAMA`, `cHRM` and `pHYs` chunks and a JPEG's pixel density. New `oxlint-plugin-slimdeer/api` ([API](docs/api.md)) compresses bytes in memory on one shared engine; `IMAGE -o OUT --json` prints one JSON document; `-o` copies an OUT git can't restore before writing over it; `--format` reuses the cached shrink.
+- Any error that stops a run exits `2` (it was `1`, which means "images found"); with `--json`, stdout gets `{"schema":1,"error":"…"}`. An image the engine stops on is tried once more on a fresh engine, and the failure is no longer cached for good.
+- The GitHub Action checks a pull request's merge commit against its first parent, so the default checkout is enough, and handles `push` and `merge_group`. `--since REF` counts untracked images and skips pure renames.
+- With ESLint and vue-eslint-parser, images named in a Vue `<template>` get their warning. Printed commands name the command the project has installed, never a bare `npx slimdeer`. `dist/`, `build/` and `vendor/` are skipped only at a project's top level and in `public/`.
+- `--init --write` merges into the workspace config above a package, leaves `.eslintrc` files alone and keeps package.json's line ends; `--init --skill` won't replace an edited SKILL.md without `--force`.
+- eslint-plugin-slimdeer is released with each version, with provenance, and its README config works on ESLint 10.
+
+[Release notes](docs/releases/0.6.10.md)
+
 ## 0.6.9 (2026-12-08)
 
 - Added warm-lint AST fast-path on files without image references, shared precompiled `WebAssembly.Module` across worker threads, dirty-guarded `eslint --concurrency` thread sharing, and bounded `mtime`-fresh file caching in `mentions.js`.

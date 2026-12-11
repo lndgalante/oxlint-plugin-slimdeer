@@ -162,7 +162,7 @@ Or with `pre-commit` (`.pre-commit-config.yaml`, works in non-JS repositories to
 ```yaml
 repos:
   - repo: https://github.com/lndgalante/oxlint-plugin-slimdeer
-    rev: v0.6.9
+    rev: v0.6.10
     hooks:
       - id: slimdeer-check
 ```
