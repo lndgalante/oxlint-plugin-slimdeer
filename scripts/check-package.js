@@ -11,12 +11,18 @@ const npm = process.env.npm_execpath;
 // pnpm and bun set npm_execpath to their own binary, which this script can't run with node.
 assert.ok(npm && /npm-cli\.[cm]?js$/.test(npm), "Run this check with npm: npm run check:package");
 const published = process.argv.includes("--published");
+// the ESLint-named wrapper, released with each version and pinned to it exactly
+const wrapperDir = join(root, "packages", "eslint-plugin-slimdeer");
+const wrapper = JSON.parse(readFileSync(join(wrapperDir, "package.json"), "utf8"));
+assert.equal(wrapper.version, version, "packages/eslint-plugin-slimdeer has the same version (npm version runs scripts/sync-version.js)");
+assert.equal(wrapper.dependencies?.[name], version, `eslint-plugin-slimdeer depends on exactly ${name}@${version}`);
 
 const work = mkdtempSync(join(tmpdir(), "slimdeer-package-"));
 const app = join(work, "consumer");
 const npmArgs = ["--cache", join(work, "npm-cache"), ...(published ? [] : ["--offline"]), "--ignore-scripts", "--no-audit", "--no-fund"];
 try {
   let source = `${name}@${version}`;
+  let wrapperSource = `${wrapper.name}@${version}`;
   if (!published) {
     const [packed] = JSON.parse(run(npm, [...npmArgs, "pack", "--json", "--pack-destination", work], root));
     source = join(work, packed.filename);
@@ -26,11 +32,15 @@ try {
     assert.deepEqual(stray, [], "the tarball holds no legacy, packages, test, docs, example or bench files");
     // skills installers find the agent skill in node_modules as well as in the repository
     assert.ok(packed.files.some((file) => file.path === "skills/oxlint-plugin-slimdeer/SKILL.md"), "the tarball holds the agent skill, skills/oxlint-plugin-slimdeer/SKILL.md");
+    const [packedWrapper] = JSON.parse(run(npm, [...npmArgs, "pack", "--json", "--pack-destination", work], wrapperDir));
+    wrapperSource = join(work, packedWrapper.filename);
+    assert.deepEqual(packedWrapper.files.map((file) => file.path).sort(), ["LICENSE", "README.md", "bin.js", "index.d.ts", "index.js", "package.json"], "the wrapper's tarball holds exactly its six files");
   }
   mkdirSync(join(app, "src"), { recursive: true });
   writeFileSync(join(app, "package.json"), JSON.stringify({ private: true, type: "module" }));
   // Keep the consumer independent of the checkout, without fetching optional linter peers.
-  run(npm, [...npmArgs, "install", "--legacy-peer-deps", "--package-lock=false", source]);
+  // both at once, so the wrapper's exact pin is met by this package rather than fetched
+  run(npm, [...npmArgs, "install", "--legacy-peer-deps", "--package-lock=false", source, wrapperSource]);
   const installed = join(app, "node_modules", name);
   assert.ok(statSync(join(installed, "src/index.d.ts")).isFile(), "the package includes its types");
   assert.deepEqual(readdirSync(join(installed, "engine")).sort(), ["README.md", "THIRD_PARTY_LICENSES.txt", "provenance.json", "slimdeer_wasm.js", "slimdeer_wasm_bg.wasm"], "the engine folder holds exactly its five files");
@@ -47,6 +57,7 @@ assert.equal(typeof plugin.rules["compressible-image"].create, "function");
   run(join(app, "check.mjs"));
   assert.equal(command("--version").trim(), version, "the installed CLI shim works");
   assert.equal(run(npm, [...npmArgs, "exec", "--no", "--", "slimdeer", "--version"]).trim(), version, "the short slimdeer CLI alias works");
+  assert.equal(run(npm, [...npmArgs, "exec", "--no", "--", wrapper.name, "--version"]).trim(), version, "the wrapper's CLI works");
 
   writeFileSync(join(app, ".oxlintrc.json"), JSON.stringify({
     jsPlugins: [name],
@@ -54,6 +65,9 @@ assert.equal(typeof plugin.rules["compressible-image"].create, "function");
   }));
   writeFileSync(join(app, "eslint.config.js"), `import slimdeer from ${JSON.stringify(name)};
 export default [{ plugins: { slimdeer }, rules: { "slimdeer/compressible-image": ["warn", { measure: "never" }] } }];
+`);
+  writeFileSync(join(app, "eslint.wrapper.config.js"), `import slimdeer from ${JSON.stringify(wrapper.name)};
+export default [slimdeer.configs.recommended, { rules: { "slimdeer/compressible-image": ["warn", { measure: "never" }] } }];
 `);
   writeFileSync(join(app, "src", "app.js"), 'export const image = "./image.png";\n');
   const image = join(app, "src", "image.png");
@@ -66,6 +80,7 @@ export default [{ plugins: { slimdeer }, rules: { "slimdeer/compressible-image":
   assert.ok(!readdirSync(cache).includes("flagged.json"), "--check does not create a lint manifest");
   assert.equal(oxlintWarnings(), 1, "oxlint reads measurements from --check without running the engine");
   assert.equal(eslintWarnings(), 1, "ESLint reads measurements from --check without running the engine");
+  assert.equal(eslintWarnings("eslint.wrapper.config.js"), 1, "ESLint warns through the wrapper's recommended config");
   // A shrunk image is left out of copies, so the copy is made before the shrink.
   const copy = join(app, "src", "image.webp");
   command("--format", "webp", "src/image.png");
@@ -83,7 +98,7 @@ export default [{ plugins: { slimdeer }, rules: { "slimdeer/compressible-image":
   checkImages(0);
   assert.equal(oxlintWarnings(), 0, "oxlint recognizes the compressed image");
   assert.equal(eslintWarnings(), 0, "ESLint recognizes the compressed image");
-  console.log(`${published ? "Published package" : "Package"} check passed: ${name}@${version}, import, CLI, WASM, agent skill, WebP copy, oxlint and ESLint.`);
+  console.log(`${published ? "Published package" : "Package"} check passed: ${name}@${version} and ${wrapper.name}@${version}, import, CLI, WASM, agent skill, WebP copy, oxlint, ESLint and the wrapper.`);
 } finally {
   rmSync(work, { recursive: true, force: true });
 }
@@ -101,8 +116,8 @@ function oxlintWarnings() {
   return result.diagnostics.filter((item) => item.code.includes("compressible-image")).length;
 }
 
-function eslintWarnings() {
-  const result = JSON.parse(run(join(root, "node_modules", "eslint", "bin", "eslint.js"), ["--format", "json", "src"]));
+function eslintWarnings(config) {
+  const result = JSON.parse(run(join(root, "node_modules", "eslint", "bin", "eslint.js"), [...(config ? ["--config", config] : []), "--format", "json", "src"]));
   return result.flatMap((file) => file.messages).filter((item) => item.ruleId === "slimdeer/compressible-image").length;
 }
 

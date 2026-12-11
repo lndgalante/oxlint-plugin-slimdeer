@@ -8,7 +8,8 @@ name: Release
 # run finishes an already published tag (the checks and the GitHub Release) without publishing.
 on:
   push:
-    tags: ["v[0-9]*"]
+    # Versions only: v1.2.3 or v1.2.3-rc.1, never the floating Action tag v0 this workflow moves.
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
   workflow_dispatch:
     inputs:
       tag:
@@ -95,6 +96,10 @@ jobs:
           tag=latest
           case "$RELEASE_TAG" in *-*) tag=next ;; esac
           npm publish --provenance --access public --tag "$tag"
+      # The wrapper pins the main package's exact version, so a wrapper left unpublished keeps its users
+      # on the old engine: fail loudly. After fixing the cause (usually the wrapper's trusted publisher
+      # on npmjs.com, which names this workflow and the npm environment), "Re-run failed jobs" skips the
+      # main package, which is on npm by then, and publishes the wrapper.
       - name: Publish eslint-plugin-slimdeer companion wrapper
         run: |
           spec="$(node -p 'const p = require("./packages/eslint-plugin-slimdeer/package.json"); `${p.name}@${p.version}`')"
@@ -105,7 +110,8 @@ jobs:
           tag=latest
           case "$RELEASE_TAG" in *-*) tag=next ;; esac
           if ! (cd packages/eslint-plugin-slimdeer && npm publish --provenance --access public --tag "$tag"); then
-            echo "::warning::Could not auto-publish $spec via OIDC. Publish packages/eslint-plugin-slimdeer manually once and add release.yml (environment: npm) as its Trusted Publisher on npmjs.com."
+            echo "::error::Could not publish $spec. Check that eslint-plugin-slimdeer on npmjs.com names release.yml and the npm environment as its trusted publisher, then re-run the failed jobs."
+            exit 1
           fi
 
   # Checks the package npm serves with the repo's oxlint and ESLint, after publish, or without it in a
@@ -162,23 +168,27 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view "$RELEASE_TAG" >/dev/null 2>&1 && exit 0
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "the GitHub Release $RELEASE_TAG exists"
+            exit 0
+          fi
           case "$RELEASE_TAG" in *-*) pre=--prerelease ;; *) pre= ;; esac
           # The release's title, "<package name> <version>" as the annotated tags of 0.6.0 to 0.6.2
           # give it. Without --title, gh leaves it empty.
           title="$(jq -r .name package.json) ${RELEASE_TAG#v}"
           # Each release opens a discussion in the Announcements category, which must keep that name.
           gh release create "$RELEASE_TAG" --verify-tag --title "$title" --notes-file "docs/releases/${RELEASE_TAG#v}.md" --discussion-category Announcements $pre
-          # Keep the floating major Action tag (e.g. v0) pointing at the latest stable release in that major.
-          case "$RELEASE_TAG" in
-            *-*) ;;
-            v[0-9]*.*)
-              major="${RELEASE_TAG%%.*}"
-              sha="${{ needs.verify.outputs.sha }}"
-              if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$major" >/dev/null 2>&1; then
-                gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$major" -f sha="$sha" -F force=true >/dev/null
-              else
-                gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$major" -f sha="$sha" >/dev/null
-              fi
-              ;;
-          esac
+      # Its own step, so a re-run after the release exists still moves the tag.
+      - name: Point the floating Action tag (e.g. v0) at this stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.verify.outputs.sha }}
+        run: |
+          case "$RELEASE_TAG" in *-*) echo "a prerelease leaves the floating tag alone"; exit 0 ;; esac
+          major="${RELEASE_TAG%%.*}"
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$major" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$major" -f sha="$SHA" -F force=true >/dev/null
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$major" -f sha="$SHA" >/dev/null
+          fi
+          echo "$major now points at $SHA"
