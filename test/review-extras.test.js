@@ -2,9 +2,10 @@
 // sticky footer overflow bounds, and interactive `--review --serve` loopback server.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
-import { join } from "node:path";
+import { homedir } from "node:os";
+import { basename, join, sep } from "node:path";
 import { Readable } from "node:stream";
 import { test } from "node:test";
 import vm from "node:vm";
@@ -272,7 +273,7 @@ test("startReviewServer (--review --serve) enforces loopback token/host/origin c
   assert.equal(targetRes.status, 200);
   const targetBody = await targetRes.json();
   assert.ok(targetBody.compressed < origBytes.length);
-  assert.match(targetBody.after, /^\/after\/[0-9a-f]{64}\.png$/);
+  assert.match(targetBody.after, /^\/[0-9a-f]{32}\/after\/[0-9a-f]{64}\.png$/);
 
   // 4. One-click shrink (/api/apply) shrinks the image on disk and backs up uncommitted original.
   const applyRes = await request("api/apply", {
@@ -282,7 +283,7 @@ test("startReviewServer (--review --serve) enforces loopback token/host/origin c
   });
   assert.equal(applyRes.status, 200);
   const applyBody = await applyRes.json();
-  assert.equal(applyBody.applied.length, 1);
+  assert.deepEqual(applyBody.results.map(({ index, status }) => [index, status]), [[0, "written"]]);
   assert.equal(marked(readFileSync(file)), true);
   assert.equal(readFileSync(file).length, targetBody.compressed);
 
@@ -321,11 +322,16 @@ test("done cards in --review --serve stay out of unticked exclude helpers and re
 });
 
 test("buildDemo produces a self-contained static review site with valid CSP hashes and all local image assets", async () => {
-  const { buildDemo } = await import("../scripts/build-demo.js");
+  const { buildDemo, MARKER } = await import("../scripts/build-demo.js");
   const out = join(project({ images: [] }), "demo-site");
+  // an earlier build of its own, marked, which it empties to build again
+  mkdirSync(out);
+  writeFileSync(join(out, MARKER), "");
+  writeFileSync(join(out, "stale.txt"), "from an older build");
   const built = await buildDemo(out);
   assert.ok(built.cards >= 4);
   assert.equal(existsSync(join(out, ".nojekyll")), true);
+  assert.equal(existsSync(join(out, "stale.txt")), false);
 
   const html = readFileSync(join(out, "index.html"), "utf8");
   const style = /<style>([\s\S]*?)<\/style>/.exec(html)[1];
@@ -340,4 +346,125 @@ test("buildDemo produces a self-contained static review site with valid CSP hash
   for (const rel of srcs) {
     assert.equal(existsSync(join(out, rel)), true, `missing demo image asset: ${rel}`);
   }
+});
+
+test("buildDemo writes only into a new or empty folder, or one it built, and leaves any other as it is", async (t) => {
+  const { buildDemo, MARKER } = await import("../scripts/build-demo.js");
+  const mine = project({ images: [] });
+  const before = readdirSync(mine).sort();
+  // as `--output .` in a project would give it
+  await assert.rejects(buildDemo(mine), /holds files this script didn't build: give --output a new or empty folder/);
+  assert.deepEqual(readdirSync(mine).sort(), before);
+  assert.equal(existsSync(join(mine, MARKER)), false);
+  const file = join(mine, "package.json");
+  await assert.rejects(buildDemo(file), /isn't a folder of its own/);
+  assert.equal(readFileSync(file, "utf8"), "{}");
+  try {
+    symlinkSync(mine, join(mine, "..", `${basename(mine)}-link`), "junction");
+  } catch (error) {
+    if (process.platform !== "win32") throw error;
+    return t.skip("no junction here");
+  }
+  t.after(() => rmSync(join(mine, "..", `${basename(mine)}-link`)));
+  await assert.rejects(buildDemo(join(mine, "..", `${basename(mine)}-link`)), /isn't a folder of its own/);
+  assert.deepEqual(readdirSync(mine).sort(), before);
+});
+
+/** The served page's controls on a stand-in for a browser, its requests answered by `answer(url, body, signal)`. */
+function served(cards, answer) {
+  const html = page({ cwd: "/repo", date: "2026-12-11 12:00", target: undefined, cards, serve: { token: "tok" } }, "linux");
+  const data = JSON.parse(/<script type="application\/json" id="data">([\s\S]*?)<\/script>/.exec(html)[1]);
+  const ctx = vm.createContext({ AbortController });
+  vm.runInContext(/<script>([\s\S]*?)<\/script>/.exec(html)[1], ctx);
+  const element = (more = {}) => {
+    const on = {};
+    const classes = new Set();
+    return { on, classes, dataset: {}, disabled: false, textContent: "", classList: { add: (name) => classes.add(name), toggle: (name, yes) => (yes ? classes.add(name) : classes.delete(name)) }, addEventListener: (type, handler) => (on[type] = handler), ...more };
+  };
+  const nodes = cards.map(() => {
+    const radios = ["auto", "80", "90"].map((value) => element({ value, checked: value === "auto" }));
+    const node = element({ note: null, radios });
+    node.querySelectorAll = (selector) => (selector === ".target-pick input" ? radios : []);
+    node.querySelector = (selector) => (selector === ".head" ? { after: (badge) => (node.note = badge) } : selector === ".done-note, .fail-note" ? node.note : null);
+    return node;
+  });
+  const elements = { apply: element({ remove() { elements.apply.removed = true; } }), stop: element(), server: element(), bar: element() };
+  ctx.document = { getElementById: (id) => elements[id] ?? null, querySelector: (selector) => (selector === ".bar" ? elements.bar : null), createElement: () => element() };
+  const requests = [];
+  ctx.fetch = (url, { body, signal }) => {
+    requests.push({ url, body: JSON.parse(body), signal });
+    return answer(url, JSON.parse(body), signal).then((payload) => ({ ok: !payload.error, status: payload.error ? 400 : 200, json: async () => payload }));
+  };
+  const on = data.images.map(() => true);
+  const ticks = nodes.map(() => element());
+  const status = element();
+  let updates = 0;
+  ctx.serveControls({ data, on, cards: nodes, ticks, update: () => updates++, status });
+  return { data, on, nodes, ticks, status, elements, requests, updates: () => updates };
+}
+
+test("Shrink ticked now locks every card while it writes, then marks each card done or says why it failed", async () => {
+  let reply;
+  const pending = new Promise((resolve) => (reply = resolve));
+  const view = served([card("public/a.png"), card("public/b.png")], () => pending);
+  view.elements.apply.on.click();
+  // while it writes, no target or tick can change: what was asked for is what gets written
+  assert.deepEqual(view.requests.map(({ url, body }) => [url, body]), [["/api/apply", { picks: [{ index: 0 }, { index: 1 }] }]]);
+  for (const node of view.nodes) for (const radio of node.radios) assert.equal(radio.disabled, true);
+  assert.deepEqual(view.ticks.map((tick) => tick.disabled), [true, true]);
+  reply({ results: [{ index: 0, status: "written", text: "Shrunk: 10 kB → 1 kB" }, { index: 1, status: "failed", text: "public/b.png: changed while shrinking; left as is" }], summary: "Shrank 1 image. 1 image wasn't shrunk: see its card." });
+  await new Promise(setImmediate);
+  assert.equal(view.data.images[0].done, true);
+  assert.equal(view.on[0], false);
+  assert.equal(view.nodes[0].classes.has("done"), true);
+  assert.deepEqual([view.nodes[0].note.className, view.nodes[0].note.textContent], ["done-note", "Shrunk: 10 kB → 1 kB"]);
+  // the failed card stays as it was, ticked, with its reason, to try again
+  assert.equal(view.data.images[1].done, undefined);
+  assert.equal(view.on[1], true);
+  assert.deepEqual([view.nodes[1].note.className, view.nodes[1].note.textContent], ["fail-note", "public/b.png: changed while shrinking; left as is"]);
+  assert.deepEqual(view.ticks.map((tick) => tick.disabled), [true, false]);
+  assert.deepEqual(view.nodes.map((node) => node.radios.every((radio) => radio.disabled)), [true, false]);
+  assert.equal(view.status.textContent, "Shrank 1 image. 1 image wasn't shrunk: see its card.");
+});
+
+test("a target chosen while the card's last one is still previewing gives that request up, and Stop stops the server from the page", async () => {
+  const view = served([card("public/a.png")], (url, body, signal) => new Promise((resolve, reject) => {
+    if (url === "/api/close") return resolve({ ok: true });
+    signal.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })));
+    if (body.target === 90) resolve({ after: "/x/after/b.png", original: 100000, compressed: 90000, outcome: "hit", score: 92 });
+  }));
+  const [, q80, q90] = view.nodes[0].radios;
+  q80.on.change();
+  q90.on.change();
+  await new Promise(setImmediate);
+  assert.deepEqual(view.requests.map(({ body }) => body.target), [80, 90]);
+  assert.deepEqual(view.requests.map(({ signal }) => signal.aborted), [true, false]);
+  assert.equal(view.data.images[0].target, 90);
+  assert.equal(view.status.textContent, "");
+
+  view.elements.stop.on.click();
+  await new Promise(setImmediate);
+  assert.equal(view.requests.at(-1).url, "/api/close");
+  assert.equal(view.elements.apply.removed, true);
+  assert.equal(view.nodes[0].radios.every((radio) => radio.disabled), true);
+  // the ticks still choose what the commands shrink
+  assert.equal(view.ticks[0].disabled, false);
+  assert.match(view.elements.server.textContent, /^Stopped\./);
+});
+
+test("the page shows the folder from the home folder, or by its name, never the full path; and names each link on its card", () => {
+  const at = (cwd, more = {}) => page({ cwd, date: "2026-12-11 12:00", target: undefined, cards: [{ ...card("public/a.png"), ...more }] }, "linux");
+  const home = at(join(homedir(), "Developer", "app"));
+  assert.ok(home.includes(`<dd><code>~${sep}Developer${sep}app</code></dd>`));
+  assert.ok(home.includes(`<span class="where"> in <code>~${sep}Developer${sep}app</code></span>`));
+  assert.ok(!home.includes(homedir()));
+  const elsewhere = at(join(sep, "srv", "work", "app"));
+  assert.ok(elsewhere.includes("<dd><code>app</code></dd>"));
+  assert.ok(!elsewhere.includes("srv"));
+
+  const links = at("/repo", { links: [{ path: "public/a.png", outside: true }] });
+  assert.ok(links.includes(`<p class="linked"><code>public/a.png</code> is a link to a file outside the project: the command shrinks that file.</p>`));
+  const inside = at("/repo", { links: [{ path: "public/a.png", outside: false }] });
+  assert.ok(inside.includes(`<p class="linked"><code>public/a.png</code> is a link: the command shrinks the file it leads to.</p>`));
+  assert.ok(!at("/repo").includes(`class="linked"`));
 });

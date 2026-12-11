@@ -1,7 +1,7 @@
 // Builds a self-contained static demo of `slimdeer --review` on `example/` (with originals and
 // previews inside one folder) so it can be deployed directly to GitHub Pages with strict CSP hashes.
 import assert from "node:assert/strict";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,14 +15,16 @@ import { shrink } from "../src/shrink.js";
 import { reviewCommand } from "../src/text.js";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
+// In a folder this script built, which it may empty to build it again: any other folder given as
+// --output is someone's, and is written only when it's new or empty.
+export const MARKER = ".slimdeer-demo";
 
 export async function buildDemo(outDir) {
   const dest = resolve(outDir);
+  clean(dest);
   const work = mkdtempSync(join(tmpdir(), "slimdeer-demo-"));
   const app = join(work, "example");
   cpSync(join(root, "example"), app, { recursive: true, filter: (p) => !p.includes("node_modules") });
-  rmSync(dest, { recursive: true, force: true });
-  mkdirSync(dest, { recursive: true });
 
   try {
     const result = await measureAll(["."], { cwd: app, previewDir: dest, review: true });
@@ -91,6 +93,26 @@ export async function buildDemo(outDir) {
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
+}
+
+/**
+ * Makes `dest` an empty folder marked as this script's: one that isn't there, is empty, or holds the
+ * marker of an earlier build. Anything else (a link, a file, `--output .`) is refused, untouched.
+ */
+function clean(dest) {
+  let entries;
+  try {
+    const stat = lstatSync(dest);
+    if (stat.isSymbolicLink() || !stat.isDirectory()) throw new Error(`${dest} isn't a folder of its own: give --output a new or empty folder`);
+    entries = readdirSync(dest);
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+    entries = [];
+  }
+  if (entries.length && !entries.includes(MARKER)) throw new Error(`${dest} holds files this script didn't build: give --output a new or empty folder`);
+  for (const entry of entries) rmSync(join(dest, entry), { recursive: true, force: true });
+  mkdirSync(dest, { recursive: true });
+  writeFileSync(join(dest, MARKER), "Built by scripts/build-demo.js, which empties this folder to build it again.\n");
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

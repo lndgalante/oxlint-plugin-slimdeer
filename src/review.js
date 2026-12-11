@@ -3,7 +3,7 @@
 // original, so the result can be seen before any image changes. Nothing leaves the machine: the page
 // is a file, and opens only with --open.
 import { spawn } from "node:child_process";
-import { existsSync, lstatSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep, win32 } from "node:path";
 import { pathToFileURL } from "node:url";
 import { peakOf, pool } from "./batch.js";
@@ -13,7 +13,8 @@ import { measureAll, shortened } from "./measure.js";
 import { cautions, FORMATS } from "./convert.js";
 import { dimensions, kind, transparent } from "./images.js";
 import { marked } from "./marker.js";
-import { previewName, reviewFolder } from "./previews.js";
+import { physical, within } from "./paths.js";
+import { firstLink, linked, ours, previewName, reviewFolder } from "./previews.js";
 import { counter, firstLine } from "./progress.js";
 import { projectRoot } from "./project.js";
 import { commandCount, page } from "./review-page.js";
@@ -21,6 +22,8 @@ import { offerRule } from "./setup.js";
 import { count, pathFrom, plain, printable, reviewCommand } from "./text.js";
 
 const ISSUES = "https://github.com/lndgalante/oxlint-plugin-slimdeer/issues";
+// the review folder's own .gitignore
+const GITIGNORE = "# slimdeer --review's previews, rewritten on each run\n*\n";
 // How long --open waits for the opener to give up before it takes the page as opening.
 const SETTLE = 2000;
 
@@ -38,17 +41,20 @@ export async function review(inputs, { cwd = process.cwd(), target, minSavedByte
   cwd = resolve(cwd);
   // what an error that may clear on its own says to run again: this review, not --check
   const again = `--review${flagged ? " --flagged" : stagedIndex ? " --staged" : since ? ` --since ${since}` : ""}${format ? ` --format ${format}` : ""}`;
-  // the local cache, never a --cache-dir that may be committed
-  const folder = reviewFolder(projectRoot(cwd, cwd));
+  // the local cache, never a --cache-dir that may be committed: whatever --cache-dir says, a review
+  // writes and deletes files only in the project's own node_modules/.cache/slimdeer/review
+  const root = projectRoot(cwd, cwd);
+  const folder = reviewFolder(root);
   // Measuring saves previews here. If node_modules is read-only, a same-format review can still
   // run the check and report why the cache failed.
   let previewDir = folder;
-  if (format) prepare(folder, cwd, again);
+  if (format) prepare(folder, root, cwd, again);
   else {
-    refuseLink(folder, cwd, again);
+    refuseLink(folder, root, cwd, again);
     try {
-      prepare(folder, cwd, again);
-    } catch {
+      prepare(folder, root, cwd, again);
+    } catch (cause) {
+      if (cause.link) throw cause;
       previewDir = undefined;
     }
   }
@@ -75,7 +81,7 @@ export async function review(inputs, { cwd = process.cwd(), target, minSavedByte
   if (result.rows.length === 0) {
     try {
       // a page left from an earlier run would show savings that are gone
-      rmSync(folder, { recursive: true, force: true });
+      empty(folder, root, cwd, again);
     } catch (cause) {
       console.error(printable(`slimdeer: couldn't remove the old review page in ${pathFrom(cwd, folder)}: ${denied(cause)}`));
     }
@@ -95,7 +101,7 @@ export async function review(inputs, { cwd = process.cwd(), target, minSavedByte
   }
 
   const errors = [...result.errors];
-  const cards = await previews(result.rows, folder, cwd, again, format, (file, path, message) => {
+  const cards = await previews(result.rows, folder, root, cwd, again, format, (file, path, message) => {
     errors.push({ file, path, message });
     console.error(printable(`${path}: ${message}`));
   }, jobs);
@@ -130,11 +136,11 @@ export async function review(inputs, { cwd = process.cwd(), target, minSavedByte
   for (const line of caution()) console.error(printable(line));
   if (serve) {
     const { startReviewServer } = await import("./review-server.js");
-    const srv = await startReviewServer({ folder, cards, format, pageModel });
+    const srv = await startReviewServer({ folder, root, cards, format, pageModel });
     console.log(`slimdeer: interactive review server (loopback only): ${srv.url}`);
     const failure = open ? await launch(srv.url) : null;
     if (failure) console.error(printable(`slimdeer: couldn't open a browser: ${failure}`));
-    console.log("slimdeer: shrink ticked images or switch quality targets in your browser (press Ctrl+C to stop).");
+    console.log(`slimdeer: shrink ticked images or switch quality targets in your browser (press Ctrl+C or Stop on the page to stop; it stops by itself after ${srv.idleMinutes} minutes without a request).`);
     const onSignal = () => srv.close();
     process.once("SIGINT", onSignal);
     process.once("SIGTERM", onSignal);
@@ -144,6 +150,7 @@ export async function review(inputs, { cwd = process.cwd(), target, minSavedByte
       process.off("SIGINT", onSignal);
       process.off("SIGTERM", onSignal);
     }
+    if (srv.idled()) console.log(`slimdeer: stopped the review server after ${srv.idleMinutes} minutes without a request.`);
     offerRule({ cwd });
     return errors.length ? 2 : 0;
   }
@@ -228,32 +235,73 @@ function none(format) {
 }
 
 /**
- * Makes the review folder, which a review empties of what it doesn't write: through a link (to
- * public/, a home folder), that would be someone's own files, the originals among them, so a link is
- * refused. lstat calls a Windows junction a link too.
+ * Refuses the review folder of the project at `root` when a link leads to it: a review writes there
+ * and deletes what it wrote before, and through a link (to public/, a home folder, or one a repository
+ * commits as node_modules/.cache/slimdeer) that would be someone else's folder. Every part from the
+ * project's folder down has to be a folder of its own, and the folder in the project as the disk sees
+ * it. lstat calls a Windows junction a link too.
  */
-function refuseLink(folder, cwd, again) {
-  let stat;
-  try {
-    stat = lstatSync(folder);
-  } catch {
-    return;
-  }
-  if (stat.isSymbolicLink()) throw new Error(`the review folder ${pathFrom(cwd, folder)} is a link to another folder, which a review would empty: remove the link and run ${again} again`);
+function refuseLink(folder, root, cwd, again) {
+  const link = firstLink(root, folder);
+  const refuse = (what) => Object.assign(new Error(`the review folder ${pathFrom(cwd, folder)} ${what}, where a review would write and delete files: remove the link and run ${again} again`), { link: true });
+  if (link === folder) throw refuse("is a link to another folder");
+  if (link !== undefined) throw refuse(`is reached through a link, ${pathFrom(cwd, link)}`);
+  if (existsSync(folder) && !within(physical(root), physical(folder))) throw refuse("leads out of the project");
 }
 
-function prepare(folder, cwd, again) {
-  refuseLink(folder, cwd, again);
+/** Makes the review folder of the project at `root`, unless a link leads to it (refuseLink()). */
+function prepare(folder, root, cwd, again) {
+  refuseLink(folder, root, cwd, again);
   try {
     makeDir(folder);
   } catch (cause) {
     throw new Error(`can't make the review folder ${pathFrom(cwd, folder)}: ${["EEXIST", "ENOTDIR"].includes(cause.code) ? "a file is in the way" : plain(cause)}`);
   }
+  // again with the parts mkdir made, which weren't there to look at before
+  refuseLink(folder, root, cwd, again);
   // kept out of a repository that doesn't ignore node_modules, before any preview goes in (measuring
   // writes previews there, and a review stopped then leaves them): previews weigh as much as the images
   writable(cwd, folder, () => {
-    if (!existsSync(join(folder, ".gitignore"))) writeFileSync(join(folder, ".gitignore"), "# slimdeer --review's previews, rewritten on each run\n*\n");
+    if (!existsSync(join(folder, ".gitignore"))) writeFileSync(join(folder, ".gitignore"), GITIGNORE);
   });
+}
+
+/**
+ * Deletes from the review folder the files earlier reviews wrote there (ours() in previews.js) that
+ * `keep(name)` doesn't want: never a folder, nor a file of another name, which would be someone's.
+ */
+function clear(folder, keep = () => false) {
+  for (const entry of readdirSync(folder, { withFileTypes: true })) {
+    if (entry.isDirectory() || !ours(entry.name) || keep(entry.name)) continue;
+    rmSync(join(folder, entry.name), { force: true });
+  }
+}
+
+/**
+ * Empties the review folder of what reviews wrote, when there is nothing to review, then removes its
+ * .gitignore, if it is the one a review writes, and the folder itself, if nothing else is left in it.
+ * A folder a link leads to is refused (refuseLink()).
+ */
+function empty(folder, root, cwd, again) {
+  try {
+    if (!lstatSync(folder).isDirectory()) return;
+  } catch {
+    return;
+  }
+  refuseLink(folder, root, cwd, again);
+  clear(folder);
+  const ignore = join(folder, ".gitignore");
+  try {
+    if (readFileSync(ignore, "utf8") === GITIGNORE) rmSync(ignore);
+  } catch {
+    // none, or not a file
+  }
+  try {
+    rmdirSync(folder);
+  } catch (cause) {
+    // something of someone else's is in it, so it stays
+    if (cause.code !== "ENOTEMPTY" && cause.code !== "EEXIST") throw cause;
+  }
 }
 
 /**
@@ -267,8 +315,8 @@ function prepare(folder, cwd, again) {
  * rows, its URLs from the folder and its pixel size; reports the images it couldn't preview to
  * `error(file, path, message)`, naming `again` where running it again may help.
  */
-async function previews(rows, folder, cwd, again, format, error, maxWorkers) {
-  if (!format) prepare(folder, cwd, again);
+async function previews(rows, folder, root, cwd, again, format, error, maxWorkers) {
+  if (!format) prepare(folder, root, cwd, again);
   const cards = new Map(); // preview name -> its card
   const jobs = new Map(); // preview name -> what writes it, for its card
   // biggest saving first; copies, which save alike, by path, so the first named is the same each time
@@ -290,7 +338,7 @@ async function previews(rows, folder, cwd, again, format, error, maxWorkers) {
         // a copy listed reached its target
         const { original, compressed, outcome = "hit", score, sameFormat, base } = row;
         const ownKey = format ? key(bytes, target) : k;
-        const card = { paths: [], excludes: [], files: [], rows: [], k, ownKey, before: href(folder, row.file), after: name, width, height, alpha: transparent(bytes, type), original, compressed, outcome, score, equal: row.equal, target, type, sameFormat, base, total: { original: 0, compressed: 0 } };
+        const card = { paths: [], excludes: [], files: [], links: [], rows: [], k, ownKey, before: href(folder, row.file), after: name, width, height, alpha: transparent(bytes, type), original, compressed, outcome, score, equal: row.equal, target, type, sameFormat, base, total: { original: 0, compressed: 0 } };
         cards.set(name, card);
         const message = format
           ? { file: row.file, target: row.equal, format, out: row.preview }
@@ -301,6 +349,9 @@ async function previews(rows, folder, cwd, again, format, error, maxWorkers) {
       card.paths.push(row.path);
       card.excludes.push(pathFrom(row.root ?? cwd, row.file));
       card.files.push(row.file);
+      // a link is named on its card: the command writes the file it leads to, which may be elsewhere
+      const link = linked(row.file, root);
+      if (link) card.links.push({ path: row.path, outside: link.outside });
       card.rows.push(row);
       card.total.original += row.original;
       card.total.compressed += row.compressed;
@@ -311,11 +362,11 @@ async function previews(rows, folder, cwd, again, format, error, maxWorkers) {
   writable(cwd, folder, () => {
     // the old page first, so it never links a preview that's gone
     rmSync(join(folder, "index.html"), { force: true });
-    for (const entry of readdirSync(folder)) {
-      if (entry === ".gitignore") continue;
-      if (jobs.has(entry) && preview(join(folder, entry), cards.get(entry), format)) jobs.delete(entry);
-      else rmSync(join(folder, entry), { recursive: true, force: true });
-    }
+    clear(folder, (entry) => {
+      if (!jobs.has(entry) || !preview(join(folder, entry), cards.get(entry), format)) return false;
+      jobs.delete(entry);
+      return true;
+    });
   });
 
   const failed = new Set();

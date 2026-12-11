@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join, win32 } from "node:path";
+import { basename, dirname, join, win32 } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import vm from "node:vm";
@@ -141,7 +141,7 @@ test("cold review writes previews only for images that clear both savings thresh
   assert.deepEqual(warm.rows.map(({ path }) => path), images);
 });
 
-test("a second review reuses the previews still wanted, writes the ones that went wrong, and removes the rest", () => {
+test("a second review reuses the previews still wanted, writes the ones that went wrong, and removes the rest of what reviews wrote", () => {
   const { cards } = parse(readFileSync(join(folder, "index.html"), "utf8"));
   const ball = join(folder, cards.find(({ path }) => path === ODD).after);
   const photo = join(folder, cards.find(({ path }) => path === PHOTO).after);
@@ -149,8 +149,15 @@ test("a second review reuses the previews still wanted, writes the ones that wen
   // one cut short, one of the right size that isn't slimdeer's
   writeFileSync(photo, good.photo.subarray(0, 100));
   writeFileSync(ball, Buffer.alloc(good.ball.length));
-  writeFileSync(join(folder, "stale.png"), "old");
-  writeFileSync(join(folder, ".x.png.123.tmp"), "left by a killed run");
+  // an earlier review's: a preview no card wants, what a killed run left, the before the served page kept
+  const stale = ["0".repeat(64), "1".repeat(64)].map((k) => `${k}.png`);
+  writeFileSync(join(folder, stale[0]), "old");
+  writeFileSync(join(folder, `.${stale[1]}.123.k3j4.tmp`), "left by a killed run");
+  writeFileSync(join(folder, "index.html.123.tmp"), "left by a killed run");
+  writeFileSync(join(folder, `before-${stale[1]}`), "kept by --serve");
+  // anything else is someone's, even here
+  writeFileSync(join(folder, "notes.png"), "mine");
+  mkdirSync(join(folder, "f".repeat(64) + ".png"));
 
   const again = slimdeer(dir, "--review");
   assert.equal(again.status, 0, again.stderr);
@@ -158,7 +165,9 @@ test("a second review reuses the previews still wanted, writes the ones that wen
   assert.doesNotMatch(again.stderr, /measuring/);
   assert.deepEqual(readFileSync(photo), good.photo);
   assert.deepEqual(readFileSync(ball), good.ball);
-  assert.deepEqual(readdirSync(folder).sort(), [".gitignore", basename(ball), basename(photo), "index.html"].sort());
+  assert.deepEqual(readdirSync(folder).sort(), [".gitignore", basename(ball), basename(photo), "index.html", "notes.png", `${"f".repeat(64)}.png`].sort());
+  rmSync(join(folder, "notes.png"));
+  rmSync(join(folder, `${"f".repeat(64)}.png`), { recursive: true });
 
   // left out now: its preview goes, the other is kept as it is, and nothing is compressed
   const kept = statSync(ball).mtimeMs;
@@ -596,7 +605,7 @@ test("a review folder that is a link is left as it is, and so is every file wher
   }
   const review = slimdeer(linked, "--review");
   assert.equal(review.status, 2, review.stdout);
-  assert.match(review.stderr, /^oxlint-plugin-slimdeer: the review folder node_modules\/\.cache\/slimdeer\/review is a link to another folder, which a review would empty: remove the link and run --review again$/m);
+  assert.match(review.stderr, /^oxlint-plugin-slimdeer: the review folder node_modules\/\.cache\/slimdeer\/review is a link to another folder, where a review would write and delete files: remove the link and run --review again$/m);
   assert.equal(review.stdout, "");
   // a review of the last lint's list says to run that again
   writeFileSync(flaggedList(linked), JSON.stringify({ cwd: realpathSync.native(linked), images: [{ file: BALL }] }));
@@ -604,4 +613,69 @@ test("a review folder that is a link is left as it is, and so is every file wher
   assert.ok(lstatSync(link).isSymbolicLink());
   assert.deepEqual(readdirSync(elsewhere, { recursive: true }).sort(), ["index.html", "photo.jpg", "posts", join("posts", "first.md")].sort());
   assert.equal(sha(join(elsewhere, "photo.jpg")), sha(join(dir, PHOTO)));
+});
+
+/** Someone's folder with a review/ folder of their own in it, as a link that a repository commits could lead to. */
+function victim(t) {
+  const folder = mkdtempSync(join(tmpdir(), "slimdeer-victim-"));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  mkdirSync(join(folder, "review/drafts"), { recursive: true });
+  writeFileSync(join(folder, "review/index.html"), "<h1>my review</h1>");
+  writeFileSync(join(folder, "review/notes.txt"), "notes");
+  writeFileSync(join(folder, `review/${"a".repeat(64)}.png`), "named like a preview");
+  writeFileSync(join(folder, "review/drafts/one.md"), "# one");
+  writeFileSync(join(folder, "keep.txt"), "keep");
+  return folder;
+}
+
+const everything = (folder) => readdirSync(folder, { recursive: true }).sort();
+
+// a link committed as node_modules/.cache/slimdeer (or node_modules) leads the review folder out of the
+// project: refused before anything is measured, written or deleted, with or without images to show
+for (const [name, at] of [["the cache folder", "node_modules/.cache/slimdeer"], ["node_modules", "node_modules"]]) {
+  for (const images of [[], [BALL]]) {
+    test(`a review folder reached through a link (${name}) is refused, and the folder it leads to is left as it is, ${images.length ? "with images to show" : "with nothing to review"}`, (t) => {
+      const linkedProject = project({ images: images.length ? images : ["src/assets/heart.png"] });
+      const elsewhere = victim(t);
+      const before = everything(elsewhere);
+      const link = join(linkedProject, at);
+      mkdirSync(dirname(link), { recursive: true });
+      // what the link leads to holds review/ where the review folder would be
+      const target = at === "node_modules" ? mkdtempSync(join(tmpdir(), "slimdeer-modules-")) : elsewhere;
+      if (target !== elsewhere) {
+        t.after(() => rmSync(target, { recursive: true, force: true }));
+        mkdirSync(join(target, ".cache"));
+        symlinkSync(elsewhere, join(target, ".cache/slimdeer"), "junction");
+      }
+      try {
+        symlinkSync(target, link, "junction");
+      } catch (error) {
+        if (process.platform !== "win32") throw error;
+        return t.skip("no junction here");
+      }
+      for (const args of [["--review"], ["--review", "--format", "webp"]]) {
+        const review = slimdeer(linkedProject, ...args);
+        assert.equal(review.status, 2, review.stdout);
+        assert.equal(review.stdout, "");
+        const via = at === "node_modules" ? "node_modules" : "node_modules\\/\\.cache\\/slimdeer";
+        assert.match(review.stderr, new RegExp(`^oxlint-plugin-slimdeer: the review folder node_modules/\\.cache/slimdeer/review is reached through a link, ${via}, where a review would write and delete files: remove the link and run ${args.join(" ")} again$`, "m"));
+        assert.deepEqual(everything(elsewhere), before);
+        assert.equal(readFileSync(join(elsewhere, "review/notes.txt"), "utf8"), "notes");
+      }
+    });
+  }
+}
+
+test("with nothing to review, the review folder keeps what a review didn't write there", () => {
+  const small = project({ images: ["src/assets/heart.png"] });
+  const old = join(cacheDir(small), "review");
+  mkdirSync(join(old, "mine"), { recursive: true });
+  writeFileSync(join(old, "index.html"), "a page from an earlier run");
+  writeFileSync(join(old, `${"b".repeat(64)}.png`), "an earlier run's preview");
+  writeFileSync(join(old, ".gitignore"), "# slimdeer --review's previews, rewritten on each run\n*\n");
+  writeFileSync(join(old, "notes.txt"), "mine");
+  writeFileSync(join(old, "mine/one.md"), "# one");
+  const review = slimdeer(small, "--review");
+  assert.equal(review.status, 0, review.stderr);
+  assert.deepEqual(everything(old), ["mine", join("mine", "one.md"), "notes.txt"]);
 });

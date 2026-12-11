@@ -77,6 +77,8 @@ button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(
 .pick { display: inline-flex; align-items: center; gap: 8px; min-height: 24px; font-size: 14px; cursor: pointer; white-space: nowrap; }
 .image.done { border-color: var(--accent); }
 .done-note { margin: 4px 0 0; font-size: 13px; color: var(--accent); font-weight: 600; }
+.fail-note, .linked { margin: 4px 0 0; font-size: 13px; color: var(--warn); overflow-wrap: anywhere; }
+.fail-note { font-weight: 600; }
 .also { margin: 2px 0 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 .facts { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; margin: 2px 0 12px; }

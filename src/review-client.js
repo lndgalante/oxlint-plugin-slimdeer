@@ -114,7 +114,8 @@ export function unbroken(text) {
 /** The page's controls: the ticks, the bar, the views, and each image's comparison. */
 export function start() {
   const data = JSON.parse(document.getElementById("data").textContent);
-  const on = data.images.map(() => true);
+  // a card written from the served page already is done, and never ticked again
+  const on = data.images.map((image) => !image.done);
   const cards = [...document.querySelectorAll(".image")];
   const ticks = cards.map((card) => card.querySelector(".pick input"));
   const all = document.getElementById("all");
@@ -503,8 +504,20 @@ export function copy(lines, shown) {
 export function serveControls({ data, on, cards, ticks, update, status }) {
   const token = data.serve.token;
   const apply = document.getElementById("apply");
+  const stop = document.getElementById("stop");
   const bar = document.querySelector(".bar");
   let inflight = 0;
+  let stopped = false;
+  // while the ticked images are written, nothing on a card can change: a target or a tick chosen then
+  // would never be the one written. Once the server is gone, no target can be previewed either, but
+  // the ticks still choose what the commands shrink.
+  const lock = (writing) => {
+    cards.forEach((card, i) => {
+      const done = Boolean(data.images[i].done);
+      ticks[i].disabled = writing || done;
+      for (const radio of card.querySelectorAll(".target-pick input")) radio.disabled = writing || stopped || done;
+    });
+  };
   const setBusy = (delta) => {
     inflight += delta;
     if (bar) {
@@ -513,22 +526,40 @@ export function serveControls({ data, on, cards, ticks, update, status }) {
     }
     if (apply) {
       const anyPicked = data.images.some((image, i) => on[i] && !image.done);
-      apply.disabled = inflight > 0 || !anyPicked;
+      apply.disabled = stopped || inflight > 0 || !anyPicked;
     }
   };
   const sayStatus = (message) => {
     status.textContent = message;
     status.classList.toggle("hidden", !message);
   };
-  const post = async (url, payload) => {
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Slimdeer-Token": token },
-      body: JSON.stringify(payload),
-    });
+  const post = async (url, payload, signal) => {
+    let res;
+    try {
+      res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Slimdeer-Token": token },
+        body: JSON.stringify(payload),
+        signal,
+      });
+    } catch (err) {
+      if (err.name === "AbortError") throw err;
+      // stopped from the terminal, the page or after its idle time
+      throw new Error("The review server isn't running: run the review with --serve again to write from this page.");
+    }
     const body = await res.json();
     if (!res.ok) throw new Error(body.error || `Request failed (${res.status})`);
     return body;
+  };
+  // what a card says of its last write from here: done, or why not
+  const note = (card, text, failed) => {
+    let badge = card.querySelector(".done-note, .fail-note");
+    if (!badge) {
+      badge = document.createElement("p");
+      card.querySelector(".head").after(badge);
+    }
+    badge.className = failed ? "fail-note" : "done-note";
+    badge.textContent = text;
   };
   const makeDot = () => {
     const dot = document.createElement("span");
@@ -541,16 +572,22 @@ export function serveControls({ data, on, cards, ticks, update, status }) {
   cards.forEach((card, index) => {
     const radios = [...card.querySelectorAll(".target-pick input")];
     let seq = 0;
+    // the card's request still running, given up when another target is chosen: the server then
+    // skips it, if its turn hasn't come
+    let asking = null;
     for (const radio of radios) {
       radio.addEventListener("change", async () => {
-        if (data.images[index].done) return;
+        if (data.images[index].done || stopped) return;
         const previousTarget = String(data.images[index].target);
         const wanted = radio.value === "auto" ? "auto" : Number(radio.value);
         const mySeq = ++seq;
+        asking?.abort();
+        const controller = new AbortController();
+        asking = controller;
         setBusy(1);
         sayStatus(`Re-measuring ${data.images[index].paths[0]} at ${wanted === "auto" ? "auto" : `quality ${wanted}`}...`);
         try {
-          const next = await post("/api/target", { index, target: wanted });
+          const next = await post("/api/target", { index, target: wanted }, controller.signal);
           if (mySeq !== seq || data.images[index].done) return;
           const image = data.images[index];
           image.target = wanted;
@@ -598,6 +635,7 @@ export function serveControls({ data, on, cards, ticks, update, status }) {
           for (const item of radios) item.checked = item.value === previousTarget;
           sayStatus(err.message);
         } finally {
+          if (asking === controller) asking = null;
           setBusy(-1);
         }
       });
@@ -605,29 +643,28 @@ export function serveControls({ data, on, cards, ticks, update, status }) {
   });
 
   apply?.addEventListener("click", async () => {
-    if (inflight > 0) return;
+    if (inflight > 0 || stopped) return;
     const picks = data.images
       .map((image, index) => (on[index] && !image.done ? { index, target: image.target === "auto" ? undefined : image.target } : null))
       .filter(Boolean);
     if (picks.length === 0) return;
     setBusy(1);
+    lock(true);
     const label = apply.textContent;
     apply.textContent = data.format ? "Writing..." : "Shrinking...";
     try {
+      // each card says what happened to it: some may be written while others failed
       const result = await post("/api/apply", { picks });
-      for (const item of result.applied) {
+      for (const item of result.results) {
+        const card = cards[item.index];
+        if (item.status === "failed") {
+          note(card, item.text, true);
+          continue;
+        }
         data.images[item.index].done = true;
         on[item.index] = false;
-        ticks[item.index].disabled = true;
-        for (const radio of cards[item.index].querySelectorAll(".target-pick input")) radio.disabled = true;
-        cards[item.index].classList.add("done");
-        let badge = cards[item.index].querySelector(".done-note");
-        if (!badge) {
-          badge = document.createElement("p");
-          badge.className = "done-note";
-          cards[item.index].querySelector(".head").after(badge);
-        }
-        badge.textContent = item.text;
+        card.classList.add("done");
+        note(card, item.text, false);
       }
       update();
       sayStatus(result.summary);
@@ -635,7 +672,23 @@ export function serveControls({ data, on, cards, ticks, update, status }) {
       sayStatus(err.message);
     } finally {
       apply.textContent = label;
+      lock(false);
       setBusy(-1);
     }
+  });
+
+  stop?.addEventListener("click", async () => {
+    stop.disabled = true;
+    try {
+      await post("/api/close", {});
+    } catch (err) {
+      stop.disabled = false;
+      sayStatus(err.message);
+      return;
+    }
+    stopped = true;
+    lock(false);
+    apply?.remove();
+    document.getElementById("server").textContent = "Stopped. The commands below still work; this page writes nothing now.";
   });
 }

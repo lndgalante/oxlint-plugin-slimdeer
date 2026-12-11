@@ -3,6 +3,8 @@
 // percent-encoded in a URL, and in the script's data with "<" escaped, so a name can't end the block.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, isAbsolute, relative, sep } from "node:path";
 import { FLOOR } from "./cache.js";
 // the target --check suggests for the images the automatic target turned down, and how many of the
 // biggest its command names; with a format, what it says of copies that wouldn't save enough
@@ -53,8 +55,10 @@ export function page({ cwd, date, target, cards, declined = [], missed = [], kno
   const as = format ? FORMATS[format] : null;
   const data = scriptData(cards, targetOf, format, settings, serve, platform);
   const { images } = data;
-  const on = images.map(() => true);
+  // a card written from the served page is done, and never ticked again (review-server.js)
+  const on = images.map((image) => !image.done);
   const files = images.reduce((sum, image) => sum + image.count, 0);
+  const ticked = images.reduce((sum, image, i) => sum + (on[i] ? image.count : 0), 0);
   const original = images.reduce((sum, image) => sum + image.original, 0);
   const compressed = images.reduce((sum, image) => sum + image.compressed, 0);
   const headline = `${as ? `as ${as.name}, ` : ""}${count(files, "image")} could be ${size(original - compressed)} smaller`;
@@ -71,6 +75,9 @@ export function page({ cwd, date, target, cards, declined = [], missed = [], kno
   const backgrounds = cards.some(({ alpha }) => alpha) ? choice("bg", "Background", [["checks", "Checks"], ["white", "White"], ["black", "Black"]], " behind transparent images") : "";
   const connectSrc = serve ? "; connect-src 'self'" : "";
   const applyButton = serve ? `<button type="button" id="apply" class="primary">${as ? `Write ${as.name} files` : "Shrink ticked now"}</button>` : "";
+  // the folder as a page passed around or caught in a screenshot may show it: never the person's name
+  // in /Users/<name>, nor where else the disk keeps it
+  const folder = escape(shown(cwd));
 
   return `<!doctype html>
 <html lang="en">
@@ -91,10 +98,10 @@ export function page({ cwd, date, target, cards, declined = [], missed = [], kno
 <h1>${escape(unbroken(capital(headline)))}</h1>
 <p class="sum">${escape(unbroken(as ? `${sum}; shrunk in place at the same quality, ${files === 1 ? "it" : "they"} would be ${size(cards.reduce((total, card) => total + card.base * card.paths.length, 0))}` : sum))}</p>
 <dl class="meta">
-<div><dt>Folder</dt><dd><code>${escape(cwd)}</code></dd></div>
+<div><dt>Folder</dt><dd><code>${folder}</code></dd></div>
 ${as ? `<div><dt>Format</dt><dd>${as.name}, written next to ${files === 1 ? "the original" : "each original"}, which stays</dd></div>\n` : ""}${mixed ? `<div><dt>Targets</dt><dd>${eachTarget(cards, targetOf, as)}</dd></div>` : `<div><dt>Target</dt><dd>${targets[0] === undefined ? automatic(as, files) : `quality ${escape(targets[0])} (<code>--target ${escape(targets[0])}</code>)`}</dd></div>`}
 <div><dt>Date</dt><dd>${escape(date)}</dd></div>
-</dl>
+${serve ? `<div><dt>Server</dt><dd><span id="server">On this computer only</span> <button type="button" id="stop">Stop</button></dd></div>\n` : ""}</dl>
 ${as ? cautioned(cautions) : ""}</div>
 <div class="notes">
 <details class="about" id="about" open><summary>What the numbers mean</summary>
@@ -116,7 +123,7 @@ ${cards.map((image, i) => card(image, i, targetOf(image), mixed, as, Boolean(ser
 <section class="bar" aria-label="${as ? `Write the ticked images as ${as.name}` : "Shrink the ticked images"}">
 <div class="bar-in">
 <p id="tally" aria-live="polite">${escape(tally(data, on))}</p>
-<p class="say"><span id="say">${escape(instruction(data, files, lines.length, shell))}</span><span class="where"> in <code>${escape(cwd)}</code></span><span class="colon">:</span></p>
+<p class="say"><span id="say">${escape(instruction(data, ticked, lines.length, shell))}</span><span class="where"> in <code>${folder}</code></span><span class="colon">:</span></p>
 <div class="cmd"><pre id="command" tabindex="0" role="region" aria-label="Command">${escape(lines.join("\n"))}</pre><button type="button" id="copy">Copy</button>${applyButton}</div>
 ${as ? `<p class="writes">${escape(writes(as, files, lines.length))}</p>\n` : ""}<p id="status" class="hidden" aria-live="polite"></p>
 <details id="skipped" class="skipped hidden"><summary id="skipped-summary"></summary><div class="skipped-body"><div id="retry-wrap"><p>Try higher quality (90/100):</p><pre id="retry"></pre></div><p>Or keep as is in <code>exclude</code>:</p><pre id="exclude"></pre><p>CLI flags:</p><pre id="exclude-flags"></pre></div></details>
@@ -170,6 +177,7 @@ function scriptData(cards, targetOf, format, settings = {}, serve = null, platfo
       count: card.paths.length,
       ...card.total,
       low: low(card),
+      ...(card.done && { done: true }),
     };
   });
   return {
@@ -244,16 +252,19 @@ function card(image, i, target, mixed, as, served = false) {
   const currentTarget = target === undefined ? "auto" : String(target);
   const targetChoices = ["auto", "80", "85", "90"];
   if (!targetChoices.includes(currentTarget)) targetChoices.push(currentTarget);
+  // written from the served page already: shown as done, with nothing left to tick or choose
+  const { done } = image;
+  const off = done ? " disabled" : "";
   const targetControl = served
-    ? `<fieldset class="choice target-pick"><legend class="hidden">Quality target for ${escape(path)}</legend>${targetChoices.map((val) => `<label><input ${UNSAVED} type="radio" name="target-${i}" value="${escape(val)}"${val === currentTarget ? " checked" : ""}><span>${val === "auto" ? "Auto" : `Q${escape(val)}`}</span></label>`).join("")}</fieldset>`
+    ? `<fieldset class="choice target-pick"><legend class="hidden">Quality target for ${escape(path)}</legend>${targetChoices.map((val) => `<label><input ${UNSAVED} type="radio" name="target-${i}" value="${escape(val)}"${val === currentTarget ? " checked" : ""}${off}><span>${val === "auto" ? "Auto" : `Q${escape(val)}`}</span></label>`).join("")}</fieldset>`
     : "";
   const img = (which, src, alt) => `<img class="${which}" src="${escape(src)}" width="${width}" height="${height}" alt="${escape(alt)}" loading="lazy" decoding="async" draggable="false">`;
-  return `<article class="image${low(image) ? " low-card" : ""}" id="image-${i}" aria-labelledby="path-${i}">
+  return `<article class="image${low(image) ? " low-card" : ""}${done ? " done" : ""}" id="image-${i}" aria-labelledby="path-${i}">
 <div class="head">
 <h2 class="path" id="path-${i}">${escape(path)}</h2>
-<label class="pick"><input ${UNSAVED} type="checkbox" checked aria-describedby="path-${i}"> ${pick}</label>
+<label class="pick"><input ${UNSAVED} type="checkbox"${done ? " disabled" : " checked"} aria-describedby="path-${i}"> ${pick}</label>
 </div>
-${copies.length ? `<p class="also">Also at ${copies.map((copy) => `<code>${escape(copy)}</code>`).join(", ")}</p>\n` : ""}<div class="facts">
+${done ? `<p class="done-note">${escape(done.text)}</p>\n` : ""}${copies.length ? `<p class="also">Also at ${copies.map((copy) => `<code>${escape(copy)}</code>`).join(", ")}</p>\n` : ""}${links(image.links, as, served)}<div class="facts">
 <p>${escape(unbroken(`${smaller(original, compressed)}% smaller, ${size(original)} → ${size(compressed)}${each}`))}${dot}<span class="quality${low(image) ? " low" : ""}">${escape(quality)}</span>${at}${shrink}</p>
 <div class="controls">
 ${targetControl}<button type="button" class="peek" aria-pressed="false" aria-describedby="path-${i}">Hold for before</button>
@@ -274,6 +285,34 @@ ${img("after", after, `${path}, after: the ${as ? `${as.name} ` : ""}file the co
 </div>
 </figure>
 </article>`;
+}
+
+/**
+ * What a card says of its paths that are links (`links`: [{ path, outside }], review.js): the command
+ * writes through a link, to the file it leads to, which may be outside the project, where the served
+ * page writes nothing; a copy (`as`) is written next to the link.
+ */
+function links(list = [], as, served) {
+  if (list.length === 0) return "";
+  const sentences = list.map(({ path, outside }) => {
+    const what = `<code>${escape(path)}</code> is a link${outside ? " to a file outside the project" : ""}`;
+    if (as) return `${what}; its ${as.name} file goes next to the link.`;
+    if (!outside) return `${what}: the command shrinks the file it leads to.`;
+    return `${what}: the command shrinks that file${served ? ", and “Shrink ticked now” leaves it as it is" : ""}.`;
+  });
+  return `<p class="linked">${sentences.join(" ")}</p>\n`;
+}
+
+/**
+ * The folder `cwd` as the page shows it: in the home folder, from there (~/…); elsewhere, by its name
+ * alone. A relative one (the demo's) is shown as it is.
+ */
+function shown(cwd) {
+  if (!isAbsolute(cwd)) return cwd;
+  const home = homedir();
+  const rest = relative(home, cwd);
+  if (home && rest !== ".." && !rest.startsWith(`..${sep}`) && !isAbsolute(rest)) return rest ? `~${sep}${rest}` : "~";
+  return basename(cwd) || cwd;
 }
 
 /** A list of every card to jump to, biggest saving first, as a table. */

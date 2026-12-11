@@ -263,7 +263,7 @@ test("an image with a file where its copy would go isn't on the page, which says
   for (const copy of ["public/ball-copy.webp", "src/assets/crystal-ball.webp"]) assert.equal(sha(join(dir, copy)), sha(join(reviewFolder(dir), cards[1].after)), copy);
 });
 
-test("a preview gone, cut short or replaced by a link is written again, and counted; nothing else stays in the folder", (t) => {
+test("a preview gone, cut short or replaced by a link is written again, and counted; nothing else a review wrote stays in the folder", (t) => {
   const dir = exampleCopy();
   const folder = reviewFolder(dir);
   const { cards } = parse(html(dir));
@@ -286,8 +286,8 @@ test("a preview gone, cut short or replaced by a link is written again, and coun
   const whole = readFileSync(diagram);
   writeFileSync(diagram, whole.subarray(0, 100));
   // a same-format review's preview, a page and a temporary file left by a killed run
-  writeFileSync(join(folder, "0123.png"), "old");
-  writeFileSync(join(folder, ".x.webp.123.tmp"), "left");
+  writeFileSync(join(folder, `${"0".repeat(64)}.png`), "old");
+  writeFileSync(join(folder, `.${"1".repeat(64)}.webp.123.k3j4.tmp`), "left");
   const again = review(dir, "--format", "webp");
   assert.equal(again.status, 0, again.stderr);
   assert.deepEqual(said(again.stderr), ["slimdeer: writing 2 previews..."]);
@@ -524,7 +524,7 @@ test("a review folder that is a link is refused before anything is measured as W
   }
   const refused = review(dir, "--format", "webp");
   assert.equal(refused.status, 2);
-  assert.equal(refused.stderr, "oxlint-plugin-slimdeer: the review folder node_modules/.cache/slimdeer/review is a link to another folder, which a review would empty: remove the link and run --review --format webp again\n");
+  assert.equal(refused.stderr, "oxlint-plugin-slimdeer: the review folder node_modules/.cache/slimdeer/review is a link to another folder, where a review would write and delete files: remove the link and run --review --format webp again\n");
   assert.equal(refused.stdout, "");
   assert.deepEqual(readdirSync(elsewhere), ["index.html"]);
   assert.deepEqual(readdirSync(cacheDir(dir)), ["review"]);

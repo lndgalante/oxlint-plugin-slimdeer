@@ -95,7 +95,7 @@ npx oxlint-plugin-slimdeer --review --config .oxlintrc.json --open
 npx oxlint-plugin-slimdeer --review --staged --open
 ```
 
-`--review` writes previews and one offline HTML page (`node_modules/.cache/slimdeer/review/index.html`, CSP-locked, no server, no network) comparing every listed image before and after. Adding `--serve` starts a loopback-only (`127.0.0.1`) session with one-click shrinking/conversion and live per-card quality target switching (`Auto`, `Q80`, `Q85`, `Q90`) directly in the browser.
+`--review` writes previews and one offline HTML page (`node_modules/.cache/slimdeer/review/index.html`, CSP-locked, no server, no network) comparing every listed image before and after. Adding `--serve` starts a loopback-only (`127.0.0.1`) session with one-click shrinking/conversion and live per-card quality target switching (`Auto`, `Q80`, `Q85`, `Q90`) directly in the browser. Each card says whether it was written or why not; an image that is a link to a file outside the project is left as it is. The server stops with Ctrl+C, with Stop on the page, or after 30 minutes without a request.
 
 With `--review --staged`, the original on disk must match the staged image so the preview and its shrink command refer to the same bytes. A missing or different working copy is reported as an error (exit `2`). Use `--check --staged` to measure what Git will commit while you keep working on the file. For Git LFS, both commands need a checked-out image whose SHA-256 matches the staged pointer.
 
