@@ -6,7 +6,7 @@ import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
 import { cacheDir, key, read, write } from "../src/cache.js";
 import { floorLine } from "../src/rule.js";
-import { board, eslintSummary, fade, flatJpeg, names, oxlint, oxlintSummary, plugin, slimdeer, project, tight } from "./helpers.js";
+import { board, broken, eslintSummary, fade, flatJpeg, names, oxlint, oxlintSummary, plugin, slimdeer, project, tight } from "./helpers.js";
 
 // ESLint 9.34 added --concurrency, its worker threads
 const [eslintMajor, eslintMinor] = JSON.parse(readFileSync(join(plugin, "node_modules", "eslint", "package.json"), "utf8")).version.split(".").map(Number);
@@ -54,6 +54,10 @@ const FLAT = "slimdeer couldn't compress this image: no such JPEG quality or tab
 
 const PANIC = "slimdeer couldn't compress this image: unreachable (a bug in HeyDeer's slimdeer engine: please report it at https://github.com/heydeer/slimdeer/issues)";
 
+// a panic's words now, as a known bug keeps them, and the engine's on an image whose data is broken
+const STOPPED = "slimdeer couldn't compress this image: the engine stopped on this image (out of memory or a bug)";
+const BROKEN = "slimdeer couldn't compress this image: Corrupt deflate stream. BadZlibHeader";
+
 const KNOWN = [
   `slimdeer: public/flat.jpg: slimdeer 0.3.1 can't measure a flat-color JPEG (a known bug, reported with a fix: https://github.com/heydeer/slimdeer/pull/10). To stop seeing this, add "public/flat.jpg" to the rule's "exclude" option`,
   `slimdeer: src/assets/fade.png: slimdeer 0.3.1 fails on this PNG's fade to transparent at target 85 (a known bug, reported with a fix: https://github.com/heydeer/slimdeer/pull/9); at the automatic target it is measured. To stop seeing this, add "src/assets/fade.png" to the rule's "exclude" option`,
@@ -66,18 +70,17 @@ test("a known bug of the engine is named once a run, with its report and the rul
   // slimdeer's engine fails on both at target 85 (known.js); if it ever stops, known.test.js says so
   const files = { "src/A.jsx": NAMING, "src/B.jsx": NAMING, "public/flat.jpg": flatJpeg(), "src/assets/fade.png": fade() };
   const dir = project({ files, options: { target: 85 }, images: [] });
-  // the third image panicked another way, as a cached failure says
+  // the engine fails on the third image another way, which no known bug explains, every run
   const other = join(dir, "src/assets/board.png");
-  writeFileSync(other, board());
-  write(cacheDir(dir), key(board(), 85), { skipped: PANIC, failed: true });
+  writeFileSync(other, broken());
   const once = (stderr, line) => stderr.split("\n").filter((each) => each === line).length;
   for (const run of ["measured", "read from the cache"]) {
     const { found, stderr } = oxlint(dir, "src");
     assert.deepEqual(found, [], run);
     for (const line of KNOWN) assert.equal(once(stderr, line), 1, `${run}\n${stderr}`);
-    // the engine's own words only for the panic no known bug explains, which asks for a report
-    assert.equal(once(stderr, `slimdeer: src/assets/board.png: ${PANIC}`), 1, `${run}\n${stderr}`);
-    assert.deepEqual([stderr.includes(FLAT), stderr.split(PANIC).length], [false, 2], `${run}\n${stderr}`);
+    // the engine's own words only for the failure no known bug explains
+    assert.equal(once(stderr, `slimdeer: src/assets/board.png: ${BROKEN}`), 1, `${run}\n${stderr}`);
+    assert.deepEqual([stderr.includes(FLAT), stderr.includes(STOPPED), stderr.split(BROKEN).length], [false, false, 2], `${run}\n${stderr}`);
   }
   // the way out it gives works
   writeFileSync(join(dir, ".oxlintrc.json"), JSON.stringify({ jsPlugins: [join(plugin, "src", "index.js")], rules: { "slimdeer/compressible-image": ["warn", { target: 85, exclude: ["public/flat.jpg", "src/assets/fade.png"] }] } }));
@@ -85,16 +88,19 @@ test("a known bug of the engine is named once a run, with its report and the rul
   assert.doesNotMatch(stderr, /flat\.jpg|fade\.png/);
 });
 
-test("a failure 0.6.4 cached in the engine's words alone is named as the known bug it is in the lint", () => {
+test("a failure 0.6.4 cached in the engine's words alone is measured again, then named as the known bug it is in the lint", () => {
   const files = { "src/A.jsx": NAMING, "public/flat.jpg": flatJpeg(), "src/assets/fade.png": fade() };
   const dir = project({ files, options: { target: 85 }, images: [] });
+  // as any failure 0.6.4 to 0.6.9 kept, which may have been that machine's (out of memory)
   write(cacheDir(dir), key(flatJpeg(), 85), { skipped: FLAT, failed: true });
   write(cacheDir(dir), key(fade(), 85), { skipped: PANIC, failed: true });
-  const { found, stderr } = oxlint(dir, "src");
-  assert.deepEqual(found, []);
-  // nothing measured: both came from the cache
-  assert.doesNotMatch(stderr, /^slimdeer: measur/m);
-  for (const line of KNOWN) assert.ok(stderr.split("\n").includes(line), stderr);
+  for (const run of ["measured", "read from the cache"]) {
+    const { found, stderr } = oxlint(dir, "src");
+    assert.deepEqual(found, [], run);
+    if (run === "measured") assert.match(stderr, /^slimdeer: measuring 2 images/m);
+    else assert.doesNotMatch(stderr, /^slimdeer: measur/m);
+    for (const line of KNOWN) assert.ok(stderr.split("\n").includes(line), `${run}\n${stderr}`);
+  }
 });
 
 test("a known bug fills a committed cacheDir as a result does, so a lint with measure \"never\" names it from there", () => {
@@ -106,7 +112,7 @@ test("a known bug fills a committed cacheDir as a result does, so a lint with me
   assert.equal(check.status, 0, check.stderr);
   // the same on every machine, unlike other failures, so kept where results are, and marked
   assert.deepEqual(read(join(dir, ".slimdeer"), key(flatJpeg(), 85)), { skipped: FLAT, failed: true, known: "flat" });
-  assert.deepEqual(read(join(dir, ".slimdeer"), key(fade(), 85)), { skipped: PANIC, failed: true, known: "fade" });
+  assert.deepEqual(read(join(dir, ".slimdeer"), key(fade(), 85)), { skipped: STOPPED, failed: true, known: "fade" });
   // a fresh clone, as in CI: the committed folder alone, and no --check to ask for
   rmSync(join(dir, "node_modules"), { recursive: true, force: true });
   const once = (stderr, line) => stderr.split("\n").filter((each) => each === line).length;

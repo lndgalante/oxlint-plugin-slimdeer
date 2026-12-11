@@ -2,7 +2,7 @@
 
 `npx oxlint-plugin-slimdeer` (or `vp exec oxlint-plugin-slimdeer` under Vite+) measures, compares, shrinks, or converts PNG and JPEG images on your machine using the same slimdeer WebAssembly engine and cache as the lint rule. Nothing is uploaded, and no image changes until you run a shrink command.
 
-[Check (`--check`)](#check-images-without-changing-them) · [JSON (`--json`)](#json) · [Review (`--review`)](#review-images-before-and-after) · [Shrink (`IMAGE...` / `--flagged`)](#how-to-fix-it) · [Undo a shrink](#undo-a-shrink) · [Setup (`--init`)](#setup-helper---init) · [WebP and AVIF](webp-avif.md)
+[Check (`--check`)](#check-images-without-changing-them) · [JSON (`--json`)](#json) · [Review (`--review`)](#review-images-before-and-after) · [Shrink (`IMAGE...` / `--flagged`)](#how-to-fix-it) · [JSON with `-o`](#json-with--o) · [Undo a shrink](#undo-a-shrink) · [Setup (`--init`)](#setup-helper---init) · [WebP and AVIF](webp-avif.md) · [API for scripts](api.md)
 
 ## Check images without changing them
 
@@ -30,7 +30,7 @@ npx oxlint-plugin-slimdeer --check --jobs 2 --json > images.json
 | `--since REF` | none | Check only PNGs and JPEGs added or changed since git `REF` (scoped to `cwd` or optional `[PATH...]`). A single ref is compared from its merge-base with `HEAD` to the working tree, untracked images that `.gitignore` doesn't leave out included; where there is no merge-base (a shallow clone), it warns on stderr and compares with `REF` itself. `A..B` / `A...B` compare those commits as typed. A pure rename isn't a change. |
 | `--stdin` | off | Read file or folder paths from stdin (NUL-separated if any NUL byte is present, else one per line, preserving spaces in filenames; a line in C's quotes, as `git diff --name-only` writes a non-ASCII name, is unquoted). |
 | `--jobs N` | up to 8 cores | Cap parallel worker threads (also configurable via `SLIMDEER_JOBS` for CLI and linter runs). |
-| `--json` | off | Print one JSON document on stdout (`--check` only). |
+| `--json` | off | Print one JSON document on stdout, with `--check`, or with `-o` and a PNG or JPEG `OUT` ([JSON with `-o`](#json-with--o)). |
 | `--github` | off | Emit GitHub Actions `::warning` / `::error` annotations on the image files themselves (`--check` only). |
 | `--format webp\|avif` | none | Compare each image as WebP or AVIF against its PNG/JPEG shrink at the same quality ([WebP and AVIF](webp-avif.md)). |
 
@@ -43,6 +43,8 @@ In GitHub Actions (`GITHUB_ACTIONS=true`), a printed line that would start with 
 Without `--config`, `--check` does not load linter configuration. It walks nested packages (folders with their own `package.json`, unless it only sets `type` or `sideEffects`), using each package's own cache and lock. It skips hidden folders, `node_modules` and test snapshots everywhere, and build output, coverage and vendor folders (`dist`, `build`, `out`, `target`, `coverage`, `vendor`, `test-results`, `playwright-report`, `storybook-static`, `cypress`) in each package's own folder and its `public/` (Laravel's `public/build`); deeper, like `src/assets/vendor`, they are checked. Name a skipped folder to check it. Gatsby `public/` build output is left out unless named explicitly. Files inside slimdeer's cache folder (including kept originals) are skipped and listed in `leftOut[]`.
 
 slimdeer 0.3.1's two known bugs (flat-color JPEGs, [slimdeer#10](https://github.com/heydeer/slimdeer/pull/10); PNG fades to transparent at explicit targets, [slimdeer#9](https://github.com/heydeer/slimdeer/pull/9)) are printed once on stderr with their `--exclude` escape hatch and do not cause exit `2`.
+
+When the engine stops on any other image (out of memory, or a bug), that image is tried once more, alone, on a fresh engine. If it stops again, the error says "the engine stopped on this image (out of memory or a bug)", and the failure is kept for that run only: run the command again, with fewer `--jobs` or more free memory, to try it again. If it keeps stopping, report it at [slimdeer's issues](https://github.com/heydeer/slimdeer/issues).
 
 | Exit code | Meaning |
 |---|---|
@@ -118,20 +120,44 @@ npx oxlint-plugin-slimdeer --flagged                        # shrink everything 
 npx oxlint-plugin-slimdeer --flagged --jobs 2               # cap parallel workers
 ```
 
-Shrinking keeps file names, formats, color profiles (unless sRGB), and EXIF orientation, drops other metadata (GPS, XMP, IPTC), and writes a `pngdeer <size>` mark so the lint rule never flags the image again.
+Shrinking keeps file names and formats, and the metadata that says how to show the image:
+
+- **PNG:** its ICC profile (`iCCP`, unless an `sRGB` chunk says the same), its `sRGB`, `gAMA`, `cHRM`, `cICP` and `pHYs` chunks, and its `eXIf` orientation.
+- **JPEG:** its ICC profile (unless it is sRGB, which browsers assume without one), its EXIF orientation, and its pixel density (JFIF's, or else EXIF's resolution, written as JFIF's).
+
+It drops all other metadata: the rest of EXIF (GPS, camera, dates), XMP, IPTC, comments and text chunks, timestamps, and a PNG's background color. It writes a `pngdeer <size>` mark so the lint rule never flags the image again.
+
+For scripts and build steps that write images themselves, the same shrink is an [API](api.md) that takes and returns bytes.
 
 - **Verified preview reuse:** if `--review` already generated a verified preview matching the image's bytes and target in the local cache, shrinking reuses those exact bytes immediately without re-running WASM.
-- **`-o OUT`:** writes to `OUT` (overwriting an existing file there, refusing the input image itself). `OUT`'s extension selects the output format (`.png`/`.jpg`/`.jpeg` for same-format shrink, `.webp`/`.avif` for copies).
+- **`-o OUT`:** writes to `OUT` (overwriting an existing file there, refusing the input image itself). `OUT`'s extension selects the output format (`.png`/`.jpg`/`.jpeg` for same-format shrink, `.webp`/`.avif` for copies). A PNG or JPEG `OUT` that git can't restore, and that isn't the command's own output, is copied first, as an image shrunk in place is ([Undo a shrink](#undo-a-shrink)), with the line that puts it back.
 - **`--flagged`:** reads `node_modules/.cache/slimdeer/flagged.json` written by the last lint in the same folder, skips images whose bytes changed since, and skips shared images with conflicting targets.
 - **Safety:** atomic temp-file writes, read-only files left untouched, duplicate/case-alias paths shrunk once, and symlinks preserved while updating their target.
 - **Exit codes:** `0` when every image was shrunk or skipped for a stated reason; `1` when an image failed, changed since lint, or hit a known engine bug; `2` on argument errors.
 
+### JSON with -o
+
+`IMAGE -o OUT --json`, with a PNG or JPEG `OUT`, prints one JSON line on stdout when the image is done; the image's line, and the line that puts back what was at `OUT`, go to stderr. The exit code is the command's. The JSON keeps the promise of `--check --json` under `schema` `1` ([JSON](#json)): while `schema` stays `1`, no field below is removed, renamed, or changed in type or meaning, and new fields may appear in any release. `error` is human prose.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema` | number | The version of this contract, now `1`. Always the first field. |
+| `version` | string | The plugin's version. |
+| `input`, `output` | string | `IMAGE` and `OUT`, as given. |
+| `outcome` | string or null | `"hit"`, `"lossless"` or `"exact"` when `OUT` is the shrink; `"miss"` (no smaller file reaches the target), `"original"` (slimdeer can't make it smaller) or `"marked"` (the command's own output) when `OUT` is the image copied as it is. Null on an error. |
+| `score` | number or null | The SSIMULACRA2 quality of the shrink, 0–100; on a `"miss"`, the best a smaller file reached; `100` for `"original"`. Null for `"marked"` and on an error. |
+| `original`, `compressed` | bytes or null | The image's size, and `OUT`'s. Null on an error. |
+| `copiedAsIs` | boolean | `OUT` holds the image's own bytes. |
+| `kept` | string or null | Where the command kept what was at `OUT` (a file git can't restore), from the current folder. |
+| `error` | string or null | Why nothing was written, else null. |
+
 ### Undo a shrink
 
-Before overwriting an image in place, the command asks git whether `HEAD` and the index hold its exact bytes (no uncommitted edits, no staging differences, no `assume-unchanged`/`skip-worktree`, and no byte-rewriting `.gitattributes` rules).
+Before overwriting an image in place, or a PNG or JPEG file at `-o`'s `OUT`, the command asks git whether `HEAD` and the index hold its exact bytes (no uncommitted edits, no staging differences, no `assume-unchanged`/`skip-worktree`, and no byte-rewriting `.gitattributes` rules).
 
 - If git can restore it, `git restore <path>` undoes the shrink.
-- Otherwise (untracked, ignored, modified, staged, outside git, or git unavailable/slow), the original is durably copied to `node_modules/.cache/slimdeer/originals/<sha256-prefix>/<filename>` first, and stdout prints the exact `cp` (or PowerShell `Copy-Item`) command to restore it.
+- Otherwise (untracked, ignored, modified, staged, outside git, or git unavailable/slow), the original is durably copied to `node_modules/.cache/slimdeer/originals/<sha256-prefix>/<filename>` first, and stdout prints the exact `cp` (or PowerShell `Copy-Item`) command to restore it. At `OUT`, a file the command wrote, or one holding the same bytes, isn't copied.
+- Each copy is also noted, before the file is written over, as one JSON line in `node_modules/.cache/slimdeer/originals/index.jsonl`: `time`, `image` (the file's path) and `copy` (the copy's), so the way back doesn't depend on the printed line.
 - If the copy cannot be written, the original image is left untouched and the command exits `1`.
 - Kept copies live under `node_modules/.cache/slimdeer/` (ignored via its own `.gitignore`, skipped by `--check`, `--review`, and shrink) and are removed if `node_modules` is deleted (`npm ci`).
 

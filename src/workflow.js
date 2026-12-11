@@ -18,11 +18,6 @@ export function guard(stream) {
   };
 }
 
-/** `text` as guard() writes it. */
-export function defuse(text) {
-  return text.replace(LINE, "$1./").replaceAll("##[", "##\u200B[");
-}
-
 /** Prints `line`, a workflow command meant as one (an annotation), on stdout, past guard(). */
 export function command(line) {
   (own.get(process.stdout) ?? process.stdout.write).call(process.stdout, `${line}\n`);
@@ -31,4 +26,9 @@ export function command(line) {
 /** `value` as one line of JSON, with no ##[ in it for the runner to read: JSON.parse() gives back `value`. */
 export function json(value) {
   return JSON.stringify(value).replaceAll("##[", "##\\u005b");
+}
+
+/** `text` as guard() writes it. */
+function defuse(text) {
+  return text.replace(LINE, "$1./").replaceAll("##[", "##\u200B[");
 }

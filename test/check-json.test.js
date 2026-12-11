@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { cacheDir, convertKey, key, write } from "../src/cache.js";
 import { mark } from "../src/marker.js";
-import { fade, flatJpeg, plugin, project } from "./helpers.js";
+import { fade, flatJpeg, plugin, project, slimdeer } from "./helpers.js";
 
 // the fields of both tables, by the docs' names: `[]` for an array and each of its items
 const BOTH = {
@@ -236,4 +236,32 @@ test("a sample report has every field the docs list for --check --json, of the t
 test("the docs' tables for --check --json list the fields above, with the same types", () => {
   assert.deepEqual(documented("docs/cli.md", "### JSON"), PLAIN);
   assert.deepEqual(documented("docs/webp-avif.md", "### Its JSON"), FORMAT);
+});
+
+// -o --json's fields, by the docs' names (JSON with -o)
+const OUT = {
+  schema: "number",
+  version: "string",
+  input: "string",
+  output: "string",
+  outcome: "string or null",
+  score: "number or null",
+  original: "bytes or null",
+  compressed: "bytes or null",
+  copiedAsIs: "boolean",
+  kept: "string or null",
+  error: "string or null",
+};
+
+test("-o --json has every field the docs list for it, schema first, of the type they give, and no other", () => {
+  // the command's own output over another file, and a file that isn't an image: the engine doesn't run
+  const dir = project({ images: [], files: { "shrunk.png": mark(fade()), "other.png": fade(), "notes.png": "not an image" } });
+  const documents = [["shrunk.png", "other.png"], ["notes.png", "out.png"]].map(([input, output]) => JSON.parse(slimdeer(dir, input, "-o", output, "--json").stdout));
+  assert.deepEqual(documented("docs/cli.md", "### JSON with -o"), OUT);
+  for (const each of documents) {
+    assert.deepEqual(Object.keys(each), Object.keys(OUT));
+    for (const [name, value] of Object.entries(each)) assert.ok(is(OUT[name], value), `${name}: ${JSON.stringify(value)} isn't ${OUT[name]}`);
+  }
+  assert.deepEqual(documents.map(({ outcome, copiedAsIs, error }) => [outcome, copiedAsIs, error]), [["marked", true, null], [null, false, "not a PNG or JPEG"]]);
+  assert.match(documents[0].kept, /^node_modules\/\.cache\/slimdeer\/originals\/[0-9a-f]{16}\/other\.png$/);
 });

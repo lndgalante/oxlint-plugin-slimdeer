@@ -4,7 +4,9 @@ import { mkdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync 
 import { join } from "node:path";
 import { test } from "node:test";
 import { fill } from "../src/batch.js";
-import { cacheDir, convertKey, ENGINE, fileKey, key, legacyKey, read, reportable, write } from "../src/cache.js";
+import { cacheDir, convertKey, earlierKey, ENGINE, fileKey, key, legacyKey, read, reportable, RUN, write } from "../src/cache.js";
+import { compress } from "../src/engine.js";
+import { keepMetadata, mark } from "../src/marker.js";
 import { oxlintSummary, slimdeer, project } from "./helpers.js";
 
 test("a same-size replacement with preserved mtime gets a new content key", () => {
@@ -70,16 +72,48 @@ test("a result 0.5.0 measured goes into a cache folder set later without the tim
 });
 
 test("0.5.0's automatic results carry over where the quality floor changes nothing", async () => {
-  const dir = project({ images: ["src/assets/crystal-ball.png", "public/unused-fire.png"] });
+  const dir = project({ images: ["src/assets/heart.png", "public/unused-fire.png"] });
   const cache = join(dir, "cache");
-  const [ball, fire] = ["src/assets/crystal-ball.png", "public/unused-fire.png"].map((file) => readFileSync(join(dir, file)));
+  const [heart, fire] = ["src/assets/heart.png", "public/unused-fire.png"].map((file) => readFileSync(join(dir, file)));
   // as 0.5.0 left them: a measurement with the time it took, and the mark of the command's own output
-  write(cache, legacyKey(ball), { original: ball.length, compressed: 11179, outcome: "hit", score: 86.9, ms: 726 });
+  write(cache, legacyKey(heart), { original: heart.length, compressed: 400, outcome: "hit", score: 86.9, ms: 726 });
   write(cache, legacyKey(fire), { original: fire.length, outcome: "output" });
-  const result = await fill({ dir: cache, files: ["src/assets/crystal-ball.png", "public/unused-fire.png"].map((file) => join(dir, file)) });
+  const result = await fill({ dir: cache, files: ["src/assets/heart.png", "public/unused-fire.png"].map((file) => join(dir, file)) });
   assert.deepEqual([result.computed, result.cached], [0, 2]);
-  assert.deepEqual(read(cache, key(ball)), { original: ball.length, compressed: 11179, outcome: "hit", score: 86.9 });
+  assert.deepEqual(read(cache, key(heart)), { original: heart.length, compressed: 400, outcome: "hit", score: 86.9 });
   assert.deepEqual(read(cache, key(fire)), { original: fire.length, outcome: "output" });
+});
+
+test("0.6.9's results carry over at any target, but for a PNG whose color or density chunks a shrink now keeps", async () => {
+  // crystal-ball.png has sRGB, gAMA and pHYs; heart.png none of them
+  const dir = project({ images: ["src/assets/heart.png", "src/assets/crystal-ball.png"] });
+  const cache = join(dir, "cache");
+  const files = ["src/assets/heart.png", "src/assets/crystal-ball.png"].map((file) => join(dir, file));
+  const [heart, ball] = files.map((file) => readFileSync(file));
+  for (const target of [undefined, 80]) {
+    // as 0.6.9 left them, under cache format 3: the ball's shrink without the chunks it now keeps
+    write(cache, earlierKey(heart, target), { original: heart.length, compressed: 400, outcome: "hit", score: 86.9 });
+    write(cache, earlierKey(ball, target), { original: ball.length, compressed: 11145, outcome: "hit", score: 86.895 });
+    const result = await fill({ dir: cache, target, files });
+    assert.deepEqual([result.computed, result.cached], [1, 1], `target ${target}`);
+    assert.deepEqual(read(cache, key(heart, target)), { original: heart.length, compressed: 400, outcome: "hit", score: 86.9 });
+    // measured again, its chunks in the size now
+    assert.equal(read(cache, key(ball, target)).compressed, mark(keepMetadata(ball, compress(ball, target).output)).length, `target ${target}`);
+  }
+});
+
+test("slimdeer failing on an image counts for the run that saw it alone, but for a known bug of its engine", () => {
+  const cache = join(project({ images: [] }), "cache");
+  const failure = { skipped: "slimdeer couldn't compress this image: the engine stopped on this image (out of memory or a bug)", failed: true };
+  write(cache, "now", { ...failure, run: RUN });
+  write(cache, "before", { ...failure, run: "1@1" });
+  // as 0.6.9 and earlier kept one, for good
+  write(cache, "old", failure);
+  write(cache, "known", { ...failure, known: "fade" });
+  assert.deepEqual(read(cache, "now"), { ...failure, run: RUN });
+  assert.equal(read(cache, "before"), null);
+  assert.equal(read(cache, "old"), null);
+  assert.deepEqual(read(cache, "known"), { ...failure, known: "fade" });
 });
 
 test("0.5.0's automatic results that look visibly different are measured again", async () => {
@@ -110,14 +144,16 @@ test("0.5.0's entries that --check would call invalid are measured again, not ca
   }
 });
 
-test("explicit targets keep 0.5.0's keys, and the automatic target's names its floor", () => {
+test("keys name cache format 4, and the automatic target's names its floor; 0.5.0's and 0.6.9's keys named 3", () => {
   const bytes = Buffer.from("image");
-  // 0.5.0's key: the bytes, the engine, the target ("auto" for automatic) and cache format 3
-  const old = (target) => createHash("sha256").update(bytes).update(`\0${ENGINE}\0${target}\0${3}`).digest("hex");
-  assert.equal(key(bytes, 70), old(70));
-  assert.equal(key(bytes, 0), old(0));
-  assert.equal(legacyKey(bytes), old("auto"));
-  assert.notEqual(key(bytes), old("auto"));
+  // the bytes, the engine, the target ("auto" for 0.5.0's automatic one) and the cache format
+  const named = (target, format) => createHash("sha256").update(bytes).update(`\0${ENGINE}\0${target}\0${format}`).digest("hex");
+  assert.equal(key(bytes, 70), named(70, 4));
+  assert.equal(key(bytes, 0), named(0, 4));
+  assert.equal(key(bytes), named("auto70", 4));
+  assert.equal(earlierKey(bytes, 70), named(70, 3));
+  assert.equal(earlierKey(bytes), named("auto70", 3));
+  assert.equal(legacyKey(bytes), named("auto", 3));
 });
 
 test("a WebP or AVIF result's key names the engine, the target asked for, the cache format and the image format", () => {

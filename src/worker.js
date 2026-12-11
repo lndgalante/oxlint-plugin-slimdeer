@@ -3,16 +3,17 @@
 // queued), and the key of its own output, so that file is recognized later if someone writes it to
 // disk; { file, target, out, lint, committed } makes the file smaller on disk, as the command does (shrink.js).
 // With a `format` ("webp", "avif"): { file, target, format } measures the file as that format, and
-// { file, target, format, out, mode } writes it as the command does (convert.js). A reply with an
-// `error` the engine made has `known` too when that is a known bug of the engine (known.js).
+// { file, target, format, out, mode } writes it as the command does (convert.js). { bytes, target,
+// mark } answers the API (api.js) for bytes sent along. A reply with an `error` the engine made has
+// `known` too when that is a known bug of the engine (known.js).
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parentPort, workerData } from "node:worker_threads";
 import { convertKey, key, reportable } from "./cache.js";
 import { convertImage } from "./convert.js";
 import { compress, convert, setWasmModule, trapped } from "./engine.js";
-import { kind } from "./images.js";
-import { keepOrientation, mark } from "./marker.js";
+import { kind, refuse } from "./images.js";
+import { keepMetadata, mark, marked } from "./marker.js";
 import { previewName } from "./previews.js";
 import { save, shrink } from "./shrink.js";
 import { plain } from "./text.js";
@@ -26,7 +27,8 @@ parentPort.on("message", (message) => {
   parentPort.postMessage(trapped() ? { ...reply, trapped: true } : reply);
 });
 
-function answer({ file, target, format, out, mode, lint, committed, preview }) {
+function answer({ file, bytes: sent, target, format, out, mode, lint, committed, preview, mark: marking }) {
+  if (sent !== undefined) return compressBytes(Buffer.from(sent.buffer, sent.byteOffset, sent.byteLength), target, marking);
   if (format !== undefined) return mode === undefined ? measureCopy(file, target, format, out) : writeCopy(file, out, { format, target, mode });
   if (out !== undefined) {
     try {
@@ -45,7 +47,7 @@ function answer({ file, target, format, out, mode, lint, committed, preview }) {
   try {
     const { output, outcome, score } = compress(bytes, target);
     // the size the command will write, mark included, so the warning and the command agree
-    const final = outcome === "original" ? null : mark(keepOrientation(bytes, output));
+    const final = outcome === "original" ? null : mark(keepMetadata(bytes, output));
     const compressed = final ? final.length : bytes.length;
     const result = { input, original: bytes.length, compressed, outcome, score, output: key(output, target) };
     if (preview && reportable(result, preview)) {
@@ -58,6 +60,30 @@ function answer({ file, target, format, out, mode, lint, committed, preview }) {
     return result;
   } catch (error) {
     return failed({ input }, error);
+  }
+}
+
+/**
+ * The API's answer (api.js) for `bytes` at `target`: { output, outcome, score }, `output` being the
+ * file the command would write, marked if `marking`; on a miss, the best file the engine found. The
+ * image comes back as it is where the command would leave it so: "marked" for the command's own
+ * output, which another lossy pass would only make worse, and "original" where slimdeer can't make
+ * it smaller, the mark included. Else { error }, as failed() gives it.
+ */
+function compressBytes(bytes, target, marking) {
+  try {
+    if (marked(bytes)) return { output: bytes, outcome: "marked", score: 100 };
+    refuse(bytes);
+    const { output, outcome, score } = compress(bytes, target);
+    // the image itself, which scores 100 against itself
+    const original = { output: bytes, outcome: "original", score: 100 };
+    if (outcome === "original") return original;
+    const kept = keepMetadata(bytes, output);
+    const file = marking ? mark(kept) : kept;
+    // a miss is the caller's to judge, whatever its size
+    return outcome !== "miss" && file.length >= bytes.length ? original : { output: file, outcome, score };
+  } catch (error) {
+    return failed({}, error);
   }
 }
 

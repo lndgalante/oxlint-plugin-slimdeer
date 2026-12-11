@@ -69,7 +69,7 @@ test("review writes each preview and a page into the project's cache, and change
   assert.equal(review.status, 0, review.stderr);
   const index = join(realpathSync(dir), "node_modules/.cache/slimdeer/review/index.html");
   assert.deepEqual(review.stdout.split("\n"), [
-    "slimdeer: 3 images could be 199 kB smaller (306 kB → 107 kB, 65% smaller). Images unchanged.",
+    "slimdeer: 3 images could be 199 kB smaller (306 kB → 108 kB, 65% smaller). Images unchanged.",
     `slimdeer: the page that compares each one before and after: ${pathToFileURL(index).href}`,
     "slimdeer: open it in a browser, untick any image to keep as it is, and run the command it gives.",
     "",

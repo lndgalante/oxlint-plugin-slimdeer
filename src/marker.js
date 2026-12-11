@@ -4,11 +4,17 @@
 // 0.5.0 recognizes only that word, so the command keeps writing it, and "slimdeer <size>" is
 // recognized too, so that a later version can switch. Recompressing the command's own JPEG loses
 // about another fifth each time, so the rule never measures a marked file, and a file edited since
-// (its size no longer matching) is measured again.
+// (its size no longer matching) is measured again. Before the mark, the command puts back what the
+// engine drops that says how to show the image (keepMetadata()).
 import { crc32 } from "node:zlib";
 import { jpegSegments, kind, pngChunk, pngChunks } from "./images.js";
 
 const LABEL = /^(?:pngdeer|slimdeer) (\d+)$/;
+// A PNG's chunks the engine drops that say how to show it, each with its size: sRGB always, gAMA and
+// cHRM where they say what sRGB does (browsers take sRGB as the default), and pHYs, the pixel
+// density, which print and layout tools read. Tools that check a shrink against its original look for
+// them, and some keep a shrink only when its sRGB and pHYs are the original's.
+const CHUNKS = { sRGB: 1, gAMA: 4, cHRM: 32, pHYs: 9 };
 
 /** `bytes` with the mark added (a PNG or JPEG; anything else comes back as is). */
 export function mark(bytes) {
@@ -29,6 +35,26 @@ export function mark(bytes) {
     return Buffer.concat([bytes.subarray(0, pos), segment, bytes.subarray(pos)]);
   }
   return bytes;
+}
+
+/**
+ * The engine's `output` for the image `input` with what the command keeps put back (docs/cli.md): for
+ * a PNG, its eXIf turn (keepOrientation()) and the CHUNKS chunks; for a JPEG, its pixel density.
+ */
+export function keepMetadata(input, output) {
+  const type = kind(output);
+  if (type !== kind(input)) return output;
+  if (type === "jpeg") return keepDensity(input, output);
+  return type === "png" ? keepChunks(input, keepOrientation(input, output)) : output;
+}
+
+/**
+ * Whether keepMetadata() may make the command's file for `bytes` larger than the engine's: a PNG with
+ * one of the CHUNKS chunks before its image data. A JPEG's density takes no room of its own. Sizes
+ * measured before it did (cache.js FORMAT 3) still count for any other image.
+ */
+export function restores(bytes) {
+  return kind(bytes) === "png" && Object.keys(CHUNKS).some((chunk) => pngChunk(bytes, chunk)?.length === CHUNKS[chunk]);
 }
 
 /**
@@ -54,6 +80,69 @@ export function turned(bytes) {
   return orientation >= 2 && orientation <= 8;
 }
 
+/**
+ * `output` with each of the CHUNKS chunks the PNG `input` has before its image data that `output`
+ * lacks, as `input` has it. sRGB stays out of a file whose ICC profile the engine kept, which it would
+ * contradict.
+ */
+function keepChunks(input, output) {
+  if (String.fromCharCode(...output.subarray(12, 16)) !== "IHDR") return output;
+  let result = output;
+  // each goes right after IHDR, so the last one added comes first: in CHUNKS's order
+  for (const type of Object.keys(CHUNKS).reverse()) {
+    const data = pngChunk(input, type);
+    if (data?.length !== CHUNKS[type] || pngChunk(output, type) || (type === "sRGB" && pngChunk(output, "iCCP"))) continue;
+    result = afterHeader(result, type, Buffer.from(data));
+  }
+  return result;
+}
+
+/**
+ * The JPEG `output` with the pixel density of `input` (density()) in its JFIF segment, which the
+ * engine writes first, saying only 1:1 and no unit. In place: the file keeps its size.
+ */
+function keepDensity(input, output) {
+  const wanted = density(input);
+  const [first] = jpegSegments(output);
+  if (!wanted || first?.marker !== 0xe0 || !jfif(first.data)) return output;
+  // the unit, then the two densities, after "JFIF\0" and the version
+  const at = first.end - first.data.length + 7;
+  const result = Buffer.from(output);
+  result[at] = wanted.units;
+  result.writeUInt16BE(wanted.x, at + 1);
+  result.writeUInt16BE(wanted.y, at + 3);
+  return result;
+}
+
+/**
+ * A JPEG's pixel density as JFIF says it, { units (0 none, 1 per inch, 2 per centimeter), x, y }: its
+ * JFIF segment's, else its Exif resolution's, else undefined. Square pixels and no unit, what the
+ * engine writes, says nothing.
+ */
+function density(bytes) {
+  let fromJfif;
+  let fromExif;
+  for (const { marker, data } of jpegSegments(bytes)) {
+    if (marker === 0xe0 && jfif(data)) fromJfif ??= { units: data[7], x: (data[8] << 8) | data[9], y: (data[10] << 8) | data[11] };
+    else if (marker === 0xe1 && Buffer.from(data.subarray(0, 6)).toString("latin1") === "Exif\0\0") fromExif ??= exifDensity(data.subarray(6));
+  }
+  return [fromJfif, fromExif].find((each) => each && (each.units !== 0 || each.x !== each.y));
+}
+
+/** Whether a JPEG segment's data is a JFIF header, up to its densities. */
+function jfif(data) {
+  return data.length >= 12 && Buffer.from(data.subarray(0, 5)).toString("latin1") === "JFIF\0";
+}
+
+/** The density Exif TIFF data gives in IFD0 (XResolution, YResolution, ResolutionUnit), as density() says it, or undefined. */
+function exifDensity(tiff) {
+  const [x, y] = [0x011a, 0x011b].map((tag) => Math.round(rational(tiff, tag)));
+  // Exif's units are JFIF's plus one: 1 none, 2 inches (the default), 3 centimeters
+  const unit = short(tiff, 0x0128) ?? 2;
+  if (!(x >= 1 && x <= 0xffff && y >= 1 && y <= 0xffff && unit >= 1 && unit <= 3)) return undefined;
+  return { units: unit - 1, x, y };
+}
+
 /** The orientation an eXIf chunk before the image data gives the PNG `bytes`, or 1: none for a JPEG, which keeps its own. */
 function pngOrientation(bytes) {
   const exif = kind(bytes) === "png" && pngChunk(bytes, "eXIf");
@@ -62,16 +151,37 @@ function pngOrientation(bytes) {
 
 /** The Orientation tag in an eXIf chunk's TIFF data (IFD0's 0x0112, in either byte order), or 1. */
 function exifOrientation(tiff) {
+  const entry = ifdEntry(tiff, 0x0112);
+  return entry ? entry.view.getUint16(entry.at + 8, entry.le) : 1;
+}
+
+/** A SHORT tag's value in IFD0 of TIFF data, or undefined. */
+function short(tiff, tag) {
+  const entry = ifdEntry(tiff, tag);
+  return entry?.view.getUint16(entry.at + 2, entry.le) === 3 ? entry.view.getUint16(entry.at + 8, entry.le) : undefined;
+}
+
+/** A RATIONAL tag's value in IFD0 of TIFF data, or NaN. */
+function rational(tiff, tag) {
+  const entry = ifdEntry(tiff, tag);
+  if (entry?.view.getUint16(entry.at + 2, entry.le) !== 5) return NaN;
+  const { view, le } = entry;
+  const offset = view.getUint32(entry.at + 8, le);
+  return offset + 8 > tiff.length ? NaN : view.getUint32(offset, le) / view.getUint32(offset + 4, le);
+}
+
+/** The 12-byte entry for `tag` in IFD0 of TIFF data, in either byte order: { view, le, at }, or undefined. */
+function ifdEntry(tiff, tag) {
   const order = String.fromCharCode(tiff[0], tiff[1]);
-  if (tiff.length < 10 || (order !== "II" && order !== "MM")) return 1;
+  if (tiff.length < 10 || (order !== "II" && order !== "MM")) return undefined;
   const le = order === "II";
   const view = new DataView(tiff.buffer, tiff.byteOffset, tiff.byteLength);
   const ifd = view.getUint32(4, le);
-  if (ifd + 2 > tiff.length) return 1;
-  for (let i = 0, entry = ifd + 2; i < view.getUint16(ifd, le) && entry + 12 <= tiff.length; i++, entry += 12) {
-    if (view.getUint16(entry, le) === 0x0112) return view.getUint16(entry + 8, le);
+  if (ifd + 2 > tiff.length) return undefined;
+  for (let i = 0, at = ifd + 2; i < view.getUint16(ifd, le) && at + 12 <= tiff.length; i++, at += 12) {
+    if (view.getUint16(at, le) === tag) return { view, le, at };
   }
-  return 1;
+  return undefined;
 }
 
 /** A PNG with a chunk added right after IHDR (8 bytes of signature, 25 of IHDR). */

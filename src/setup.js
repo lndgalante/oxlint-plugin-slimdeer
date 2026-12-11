@@ -157,7 +157,6 @@ export function initGuide(cwd = process.cwd(), env = process.env) {
   // the config that governs this folder, maybe a workspace's above it: a new one here would replace it
   const found = upward(dir, configIn(OXLINT_CONFIGS));
   const config = found ? pathFrom(dir, found) : ".oxlintrc.json";
-  const hasConfig = Boolean(found);
   lines.push("oxlint-plugin-slimdeer setup (oxlint)");
   if (!installed || !hasOxlint) {
     lines.push("", "1. Install:");
@@ -167,7 +166,7 @@ export function initGuide(cwd = process.cwd(), env = process.env) {
   const step = !installed || !hasOxlint ? 2 : 1;
   lines.push(
     "",
-    `${step}. ${hasConfig ? `Merge into ${config} (add under jsPlugins and inside your existing rules)` : `Create ${config}`}:`,
+    `${step}. ${found ? `Merge into ${config} (add under jsPlugins and inside your existing rules)` : `Create ${config}`}:`,
     "   {",
     '     "jsPlugins": ["oxlint-plugin-slimdeer"],',
     '     "rules": { "slimdeer/compressible-image": "warn" }',

@@ -55,7 +55,7 @@ export async function startReviewServer({ folder, root, cards, format, pageModel
     cards,
     format,
     pageModel,
-    ...(engine && { engine }),
+    engine,
     expectedHost: () => `127.0.0.1:${port}`,
     onClose: () => close(),
   });
@@ -114,7 +114,7 @@ export async function startReviewServer({ folder, root, cards, format, pageModel
  */
 export function createReviewHandler({ folder, root, cards, format, pageModel, expectedHost, onClose, engine = runWorkerJob }) {
   const token = randomBytes(32).toString("hex");
-  const files = randomBytes(16).toString("hex");
+  const secret = randomBytes(16).toString("hex");
   const local = dirname(folder);
   const project = root ?? projectRoot(resolve(pageModel.cwd), resolve(pageModel.cwd));
   // per card: `done` ({ text }) once written from the page, `before` (a file) the original it replaced,
@@ -122,7 +122,7 @@ export function createReviewHandler({ folder, root, cards, format, pageModel, ex
   const state = cards.map(() => ({ done: null, before: null, view: null }));
   const exclusive = gate();
   const previewing = new Map(); // "index target" -> the preview being made, for every request that asks
-  const prefix = `/${files}/`;
+  const prefix = `/${secret}/`;
 
   function render() {
     const served = cards.map((card, i) => {
@@ -151,17 +151,12 @@ export function createReviewHandler({ folder, root, cards, format, pageModel, ex
         return send(res, 200, { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": `${policy}; ${NO_FRAMES}` }, html);
       }
 
-      // /<files>/before/<card> and /<files>/after/<preview>: without the secret, nothing
+      // /<secret>/before/<card> and /<secret>/after/<preview>: without the secret, nothing
       const [, first, which, name, ...more] = url.pathname.split("/");
-      if (req.method === "GET" && matches(first, files) && more.length === 0) {
-        if (which === "before" && /^\d+$/.test(name) && Number(name) < cards.length) {
-          // once shrunk from here, the image on disk is the after: the before is the original it replaced
-          const file = state[Number(name)].before ?? cards[Number(name)].files[0];
-          return send(res, 200, { "Content-Type": MIME[extname(file).toLowerCase()] ?? "application/octet-stream" }, readFileSync(file));
-        }
-        if (which === "after" && PREVIEW_FILE.test(name)) {
-          return send(res, 200, { "Content-Type": MIME[extname(name).toLowerCase()] ?? "application/octet-stream" }, readFileSync(join(folder, name)));
-        }
+      if (req.method === "GET" && matches(first, secret) && more.length === 0) {
+        // once shrunk from here, the image on disk is the after: the before is the original it replaced
+        if (which === "before" && /^\d+$/.test(name) && Number(name) < cards.length) return image(res, state[Number(name)].before ?? cards[Number(name)].files[0]);
+        if (which === "after" && PREVIEW_FILE.test(name)) return image(res, join(folder, name));
       }
       if (req.method === "GET") return json(res, 404, { error: "Not found" });
       if (req.method !== "POST") return json(res, 405, { error: "Method not allowed" });
@@ -532,4 +527,8 @@ function send(res, status, headers, body) {
 
 function json(res, status, payload) {
   send(res, status, { "Content-Type": "application/json; charset=utf-8" }, JSON.stringify(payload));
+}
+
+function image(res, file) {
+  send(res, 200, { "Content-Type": MIME[extname(file).toLowerCase()] ?? "application/octet-stream" }, readFileSync(file));
 }

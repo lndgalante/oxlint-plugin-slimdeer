@@ -41,22 +41,18 @@ export async function review(inputs, { cwd = process.cwd(), target, minSavedByte
   cwd = resolve(cwd);
   // what an error that may clear on its own says to run again: this review, not --check
   const again = `--review${flagged ? " --flagged" : stagedIndex ? " --staged" : since ? ` --since ${since}` : ""}${format ? ` --format ${format}` : ""}`;
-  // the local cache, never a --cache-dir that may be committed: whatever --cache-dir says, a review
-  // writes and deletes files only in the project's own node_modules/.cache/slimdeer/review
+  // the local cache, never a --cache-dir that may be committed: a review writes and deletes files
+  // only in the project's own node_modules/.cache/slimdeer/review
   const root = projectRoot(cwd, cwd);
   const folder = reviewFolder(root);
   // Measuring saves previews here. If node_modules is read-only, a same-format review can still
   // run the check and report why the cache failed.
   let previewDir = folder;
-  if (format) prepare(folder, root, cwd, again);
-  else {
-    refuseLink(folder, root, cwd, again);
-    try {
-      prepare(folder, root, cwd, again);
-    } catch (cause) {
-      if (cause.link) throw cause;
-      previewDir = undefined;
-    }
+  try {
+    prepare(folder, root, cwd, again);
+  } catch (cause) {
+    if (format || cause.link) throw cause;
+    previewDir = undefined;
   }
   const options = { cwd, target, minSavedBytes, minSavedPercent, exclude, cacheDir: customCacheDir, again, staged: Boolean(stagedIndex), ...(since !== undefined && { since }), ...(filterPaths !== undefined && { filterPaths }), ...(previewDir && { previewDir }), ...(format && { format }), ...(jobs !== undefined && { jobs }), ...(source !== undefined && { source }) };
   // an image changed since the lint isn't the one it flagged (flagged.js): neither measured nor shown
@@ -239,7 +235,7 @@ function none(format) {
  * and deletes what it wrote before, and through a link (to public/, a home folder, or one a repository
  * commits as node_modules/.cache/slimdeer) that would be someone else's folder. Every part from the
  * project's folder down has to be a folder of its own, and the folder in the project as the disk sees
- * it. lstat calls a Windows junction a link too.
+ * it.
  */
 function refuseLink(folder, root, cwd, again) {
   const link = firstLink(root, folder);

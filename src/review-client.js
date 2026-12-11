@@ -571,16 +571,14 @@ export function serveControls({ data, on, cards, ticks, update, status }) {
 
   cards.forEach((card, index) => {
     const radios = [...card.querySelectorAll(".target-pick input")];
-    let seq = 0;
-    // the card's request still running, given up when another target is chosen: the server then
-    // skips it, if its turn hasn't come
+    // the card's latest request, given up when another target is chosen: the server then skips it,
+    // if its turn hasn't come
     let asking = null;
     for (const radio of radios) {
       radio.addEventListener("change", async () => {
         if (data.images[index].done || stopped) return;
         const previousTarget = String(data.images[index].target);
         const wanted = radio.value === "auto" ? "auto" : Number(radio.value);
-        const mySeq = ++seq;
         asking?.abort();
         const controller = new AbortController();
         asking = controller;
@@ -588,7 +586,7 @@ export function serveControls({ data, on, cards, ticks, update, status }) {
         sayStatus(`Re-measuring ${data.images[index].paths[0]} at ${wanted === "auto" ? "auto" : `quality ${wanted}`}...`);
         try {
           const next = await post("/api/target", { index, target: wanted }, controller.signal);
-          if (mySeq !== seq || data.images[index].done) return;
+          if (asking !== controller || data.images[index].done) return;
           const image = data.images[index];
           image.target = wanted;
           image.original = next.original * image.count;
@@ -631,11 +629,10 @@ export function serveControls({ data, on, cards, ticks, update, status }) {
           update();
           sayStatus("");
         } catch (err) {
-          if (mySeq !== seq) return;
+          if (asking !== controller) return;
           for (const item of radios) item.checked = item.value === previousTarget;
           sayStatus(err.message);
         } finally {
-          if (asking === controller) asking = null;
           setBusy(-1);
         }
       });

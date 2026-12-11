@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
@@ -10,7 +10,7 @@ import { compress } from "../src/engine.js";
 import { mark } from "../src/marker.js";
 import { notes } from "../src/check.js";
 import { size, smaller } from "../src/text.js";
-import { board, fade, flatJpeg, grayWithProfile, names, oxlint, plugin, project } from "./helpers.js";
+import { broken, fade, flatJpeg, grayWithProfile, names, oxlint, plugin, project, starved } from "./helpers.js";
 
 function check(cwd, ...args) {
   const run = spawnSync(process.execPath, [join(plugin, "bin/slimdeer.js"), "--check", ...args], { cwd, encoding: "utf8", timeout: 60_000 });
@@ -259,14 +259,16 @@ test("a known bug of the engine is said with its report and the way out, and the
   assert.equal(left.status, 1, left.stderr);
 });
 
-test("a failure 0.6.4 cached in the engine's words alone is said as the known bug it is", () => {
+test("a failure 0.6.4 cached in the engine's words alone is measured again, then kept as the known bug it is", () => {
   const dir = project({ images: [], files: { "flat.jpg": flatJpeg(), "fade.png": fade() } });
   write(cacheDir(dir), key(readFileSync(join(dir, "flat.jpg"))), { skipped: FLAT, failed: true });
   write(cacheDir(dir), key(readFileSync(join(dir, "fade.png")), 85), { skipped: PANIC, failed: true });
+  // as any failure 0.6.4 to 0.6.9 kept, which may have been that machine's (out of memory)
   const flat = check(dir, "flat.jpg");
   assert.equal(flat.status, 0, flat.stderr);
   assert.ok(flat.stderr.split("\n").includes(FLAT_LINE("flat.jpg")), flat.stderr);
-  assert.match(flat.stdout, /^slimdeer: checked 1 image; 0 measured, 1 cached, 0 skipped .*, 0 errors\.$/m);
+  assert.match(flat.stdout, /^slimdeer: checked 1 image; 1 measured, 0 cached, 0 skipped .*, 0 errors\.$/m);
+  assert.match(check(dir, "flat.jpg").stdout, /^slimdeer: checked 1 image; 0 measured, 1 cached, 0 skipped .*, 0 errors\.$/m);
   const png = check(dir, "fade.png", "--target", "85", "--json");
   assert.equal(png.status, 0, png.stderr);
   assert.ok(png.stderr.split("\n").includes(FADE_LINE("fade.png", 85)), png.stderr);
@@ -280,21 +282,21 @@ test("a failure 0.6.4 cached in the engine's words alone is said as the known bu
 });
 
 test("any other engine failure is still an error that asks for a report, and leaves the check incomplete", () => {
-  const dir = project({ images: [], files: { "board.png": board(), "fade.png": fade() } });
-  // a panic on an image with nothing transparent, or at the automatic target, isn't the fade's bug
-  write(cacheDir(dir), key(readFileSync(join(dir, "board.png")), 85), { skipped: PANIC, failed: true });
-  write(cacheDir(dir), key(readFileSync(join(dir, "fade.png"))), { skipped: PANIC, failed: true });
-  for (const args of [["board.png", "--target", "85"], ["fade.png"]]) {
-    const run = check(dir, ...args);
+  // short of memory, the engine stops on hero.png (starved()), and no known bug explains it
+  const dir = project({ images: ["public/hero.png"] });
+  const stopped = "slimdeer couldn't compress this image: the engine stopped on this image (out of memory or a bug); it is tried again on the next run, and if it stops again, please report it at https://github.com/heydeer/slimdeer/issues";
+  const starving = (...args) => starved(dir, join(plugin, "bin", "slimdeer.js"), "--check", "public/hero.png", ...args);
+  // twice: kept for its run alone, the failure is tried again by the next, and counted as an error, not as cached
+  for (const run of [starving(), starving()]) {
     assert.equal(run.status, 2, run.stderr);
-    assert.ok(run.stderr.split("\n").includes(`${args[0]}: ${PANIC}`), run.stderr);
+    assert.ok(run.stderr.split("\n").includes(`public/hero.png: ${stopped}`), run.stderr);
     assert.match(run.stdout, /check incomplete/);
-    // counted once, as an error, not also as cached when the failure is read from the cache
     assert.match(run.stdout, /^slimdeer: checked 1 image; 0 measured, 0 cached, 0 skipped .*, 1 error\.$/m);
   }
-  // it may be this machine's alone (out of memory): a folder to commit never gets it
-  assert.equal(check(dir, "board.png", "--target", "85", "--cache-dir", ".slimdeer").status, 2);
-  assert.equal(existsSync(join(dir, ".slimdeer")), false);
+  // it may be this machine's alone: a folder to commit never gets it
+  assert.equal(starving("--cache-dir", ".slimdeer").status, 2);
+  const shared = join(dir, ".slimdeer");
+  assert.deepEqual(existsSync(shared) ? readdirSync(shared).filter((name) => name.endsWith(".json")) : [], []);
 });
 
 test("in a job summary, the images a known bug keeps out are listed apart, and the check isn't incomplete", () => {
@@ -473,11 +475,14 @@ test("check copies successful local results into a requested shared cache, but k
   assert.match(run.stdout, /0 measured, 1 cached/);
   assert.deepEqual(JSON.parse(readFileSync(join(dir, ".slimdeer", `${k}.json`), "utf8")), entry);
 
-  const failureKey = key(bytes, 90);
-  write(cacheDir(dir), failureKey, { skipped: "engine failed", failed: true });
-  const failed = check(dir, file, "--target", "90", "--cache-dir", ".slimdeer");
+  // a failure no known bug explains stays local, kept for that run alone
+  const damaged = join(dir, "src/assets/broken.png");
+  writeFileSync(damaged, broken());
+  const failureKey = key(broken(), 90);
+  const failed = check(dir, damaged, "--target", "90", "--cache-dir", ".slimdeer");
   assert.equal(failed.status, 2, failed.stderr);
   assert.equal(existsSync(join(dir, ".slimdeer", `${failureKey}.json`)), false);
+  assert.match(JSON.parse(readFileSync(join(cacheDir(dir), `${failureKey}.json`), "utf8")).run, /^\d+@\d+$/);
 });
 
 test("directory checks include symlinked images and report dangling image links", (t) => {

@@ -92,6 +92,27 @@ export function slimdeer(cwd, ...args) {
   return spawnSync(process.execPath, [join(plugin, "bin", "slimdeer.js"), ...args], { cwd, encoding: "utf8", timeout: 300_000 });
 }
 
+// V8's cap on WebAssembly memory holds for every thread, but Node starts no worker with that flag:
+// its workers are started with none
+const UNFLAGGED = `data:text/javascript,${encodeURIComponent("process.execArgv.length = 0;")}`;
+
+/**
+ * node run in `cwd` on `script` with `args`, its engines short of memory: 600 pages of 64 KiB, which
+ * neither example/public/hero.png's search nor photo.jpg's fits in, so the engine stops on them
+ * ("unreachable") as it would on a small machine.
+ */
+export function starved(cwd, script, ...args) {
+  return spawnSync(process.execPath, ["--wasm-max-mem-pages=600", "--import", UNFLAGGED, script, ...args], { cwd, encoding: "utf8", timeout: 300_000 });
+}
+
+/**
+ * A 64 × 64 PNG whose image data isn't deflated, big enough to be measured (12 kB): slimdeer fails on
+ * it at once, at any target, and no known bug explains it.
+ */
+export function broken() {
+  return Buffer.concat([board().subarray(0, 33), chunk("IDAT", Buffer.alloc(12000, "not deflated ")), chunk("IEND", Buffer.alloc(0))]);
+}
+
 /** The image names the warnings start with, sorted. */
 export const names = ({ found }) => found.map((d) => d.message.split(" ")[0]).sort();
 

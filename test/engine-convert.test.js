@@ -55,7 +55,7 @@ test("a caller's mistake is a TypeError, not the engine turning the image down",
   assert.throws(() => convert(SIGNATURE, "avif", 80), { refused: true, message: "unexpected end of file" });
 });
 
-test("a panic is reported as the engine's bug, and leaves the engine trapped", () => {
+test("a panic is reported as the engine stopping, and leaves the engine trapped", () => {
   // in a process of its own: a panic leaves the thread's engine holding memory it can't free
   const dir = project({ images: [], files: { "fade.png": fade() } });
   const script = `import { readFileSync } from "node:fs";
@@ -68,7 +68,23 @@ try {
 `;
   const run = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8", timeout: 60_000 });
   assert.equal(run.status, 0, run.stderr);
-  const message = "slimdeer couldn't write this image as WebP: unreachable (a bug in HeyDeer's slimdeer engine: please report it at https://github.com/heydeer/slimdeer/issues)";
+  const message = "slimdeer couldn't write this image as WebP: the engine stopped on this image (out of memory or a bug)";
   // a known bug of the engine (known.js), which the lines then say plainly
   assert.deepEqual(JSON.parse(run.stdout), { message, known: "fade", trapped: true });
+});
+
+test("an encoder short of memory is a failure the next run tries again, not the engine turning the image down", () => {
+  const script = `import { readFileSync } from "node:fs";
+import { convert } from ${JSON.stringify(pathToFileURL(join(plugin, "src", "engine.js")).href)};
+try {
+  convert(readFileSync(${JSON.stringify(join(plugin, "example", "public", "photo.jpg"))}), "webp", 80);
+} catch (error) {
+  console.log(JSON.stringify({ message: error.message, refused: error.refused ?? false }));
+}
+`;
+  // 100 pages of 64 KiB: libwebp's own allocation fails, where more stop the engine (helpers.js starved())
+  const run = spawnSync(process.execPath, ["--wasm-max-mem-pages=100", "--input-type=module", "-e", script], { encoding: "utf8", timeout: 60_000 });
+  assert.equal(run.status, 0, run.stderr);
+  const message = "slimdeer couldn't write this image as WebP: WebP encoding failed: out of memory (1); it is tried again on the next run, and if it stops again, please report it at https://github.com/heydeer/slimdeer/issues";
+  assert.deepEqual(JSON.parse(run.stdout), { message, refused: false });
 });

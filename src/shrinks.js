@@ -2,6 +2,7 @@
 // (shrink.js), or with -o writes the one image to OUT, one image in this thread and several on the
 // pool's engines; keeps a copy of each original git can't give back, and says how to put it back;
 // then what it all saved. --format writes copies instead (copies.js).
+import { existsSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { eachImage } from "./batch.js";
 import { readFlagged } from "./flagged.js";
@@ -11,36 +12,42 @@ import { physical } from "./paths.js";
 import { offerRule } from "./setup.js";
 import { shrink } from "./shrink.js";
 import { count, pathFrom, plain, printable, restoreCommand, size } from "./text.js";
+import { json as toJson } from "./workflow.js";
+import { SCHEMA, VERSION } from "./version.js";
 
 /**
  * Shrinks `jobs` ([{ input, target, lint }], each image once), each at its own target, in place or to
- * `output` (-o, one image), on at most `workers` engines, printing a line per image as it lands.
+ * `output` (-o, one image), on at most `workers` engines, printing a line per image as it lands; with
+ * `json` (-o alone), that line goes to stderr, and stdout gets the result as JSON (asJson()).
  * `fromLint` when the list a lint here left named them (--flagged); `status` is the exit code so far.
  * Resolves the exit code: 1 if an image wasn't shrunk (or the run started at 1), else 0.
  */
-export async function shrinkImages(jobs, { output, workers, fromLint, status = 0 }) {
+export async function shrinkImages(jobs, { output, workers, fromLint, status = 0, json = false }) {
   // the copies and images are named as the disk spells them, so the folder they're named from is too:
   // Windows keeps the current folder as it was typed (a short name like RUNNER~1, a subst drive), and
   // that spelling would put ../../.. before each
   const here = physical(process.cwd());
-  // Written over in place, an image is copied first (shrink.js) unless git can give back its bytes
-  // as they are now (git.js): `committed` is their SHA-256
-  const answers = output === undefined ? restorable(jobs.map(({ input }) => resolve(input))) : new Map();
-  const committed = (input) => answers.get(resolve(input))?.committed;
+  // A file written over, each image in place or what -o's OUT holds, is copied first (shrink.js)
+  // unless git can give back its bytes as they are now (git.js): `committed` is their SHA-256
+  const over = output === undefined ? jobs.map(({ input }) => resolve(input)) : existsSync(output) ? [resolve(output)] : [];
+  const answers = restorable(over);
+  const committed = (file) => answers.get(resolve(file))?.committed;
+  const say = json ? console.error : console.log;
   const kept = []; // the copy of each image whose original this run kept
-  // how to put a kept original back, after the image's own line and on stdout with it: a script that
-  // keeps the results keeps this too
-  const sayKept = (input, copy) => {
+  // how to put a kept file back, after the image's own line and on its stream: a script that keeps
+  // the results keeps this too
+  const sayKept = (file, copy) => {
     // each as the disk spells it, and an image reached through a link as the file it leads to, which
     // git was asked about, and which cp and Copy-Item then write rather than the link
     copy = physical(copy);
     kept.push(copy);
     // named as its copy is: shrink() names the copy as the disk spells the image, which physical()
     // alone didn't give on Windows runners (Logo.png typed for logo.png kept its typed case there)
-    const image = pathFrom(here, join(dirname(physical(resolve(input))), basename(copy)));
-    const reason = answers.get(resolve(input))?.reason ?? "changed since the last commit";
+    const image = pathFrom(here, join(dirname(physical(resolve(file))), basename(copy)));
+    const reason = answers.get(resolve(file))?.reason ?? "changed since the last commit";
     const { text, shell } = restoreCommand(pathFrom(here, copy), image);
-    console.log(printable(`slimdeer: git can't restore ${image} (${reason}), so its original is kept; to put it back, run${shell}: ${text}`));
+    const what = output === undefined ? "its original" : "what was there";
+    say(printable(`slimdeer: git can't restore ${image} (${reason}), so ${what} is kept; to put it back, run${shell}: ${text}`));
   };
 
   // one image runs here; several run on a pool of engines, one per core, each line printed as it lands
@@ -50,28 +57,33 @@ export async function shrinkImages(jobs, { output, workers, fromLint, status = 0
   let original = 0;
   let compressed = 0;
   let shrunk = 0;
+  let answered; // -o's result, for --json
   const done = ({ input, target }, result) => {
     const step = several ? `[${++finished}/${jobs.length}] ${input}` : input;
     if (result.error) {
-      console.error(printable(`${step}: ${failure(result, target, several || output === undefined ? "left as is" : "nothing written")}`));
+      const why = failure(result, target, several || output === undefined ? "left as is" : "nothing written");
+      console.error(printable(`${step}: ${why}`));
+      answered = { input, error: why };
       status = 1;
       return;
     }
+    answered = { input, ...result };
     // with -o, say where it wrote, so a preview doesn't read like an in-place write
-    console.log(printable(`${output === undefined ? step : `${step} → ${output}`}: ${result.text}`));
-    if (result.kept) sayKept(input, result.kept);
+    say(printable(`${output === undefined ? step : `${step} → ${output}`}: ${result.text}`));
+    if (result.kept) sayKept(output ?? input, result.kept);
     if (result.written) {
       shrunk++;
       original += result.original;
       compressed += result.written;
     }
   };
-  const work = jobs.map(({ input, target, lint }) => ({ input, target, file: input, message: { file: input, target, out: input, lint, committed: committed(input) } }));
+  const work = jobs.map(({ input, target, lint }) => ({ input, target, file: input, message: { file: input, target, out: input, lint, committed: committed(output ?? input) } }));
   const died = await eachImage(work, { here: ({ input, target, message }) => shrink(input, output ?? input, target, message.lint, message.committed), done, workers });
   if (died) {
     console.error(printable(`oxlint-plugin-slimdeer: ${plain(died)}`));
     return 1;
   }
+  if (json && answered) console.log(toJson(asJson(answered, output, kept[0] && pathFrom(here, kept[0]))));
   // -o's file is a preview: the image is as it was
   if (shrunk === 0 || output !== undefined) return status;
   // a lint here left the list it flagged, and linting again shows what's left. Without one, the lines
@@ -87,6 +99,28 @@ export async function shrinkImages(jobs, { output, workers, fromLint, status = 0
   }
   offerRule({ linted });
   return status;
+}
+
+/**
+ * -o --json's document (docs/cli.md) for the image `input` (as given) written to `output` (as given),
+ * from shrink()'s `reply` or { error }, with `kept`, the copy of what OUT held, from the current
+ * folder: every field always there, null where it doesn't apply.
+ */
+function asJson({ input, error, outcome, score, original, written, copied }, output, kept) {
+  const failed = error !== undefined;
+  return {
+    schema: SCHEMA,
+    version: VERSION,
+    input,
+    output,
+    outcome: failed ? null : outcome,
+    score: failed ? null : score,
+    original: failed ? null : original,
+    compressed: failed ? null : (written ?? original),
+    copiedAsIs: copied === true,
+    kept: kept ?? null,
+    error: failed ? error : null,
+  };
 }
 
 /**

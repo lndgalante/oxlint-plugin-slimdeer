@@ -49,9 +49,12 @@ export function localCache(path) {
   return /^(.*[/\\]node_modules[/\\]\.cache[/\\]slimdeer)(?:[/\\]|$)/.exec(resolve(path))?.[1];
 }
 
-// What an entry holds: a change measures everything again. 2 added the score; 3 skips grayscale
-// PNGs with a color profile, and counts the eXIf a turned PNG now keeps.
-const FORMAT = 3;
+// What an entry holds: a change measures everything again, but what batch.js carries over. 2 added
+// the score; 3 skips grayscale PNGs with a color profile, and counts the eXIf a turned PNG now keeps;
+// 4 counts the sRGB, gAMA, cHRM and pHYs chunks a PNG now keeps (marker.js keepMetadata()), so
+// results under 3 carry over for every other image. WebP and AVIF copies are as they were under 3.
+const FORMAT = 4;
+const COPY_FORMAT = 3;
 
 // The lowest quality the automatic target settles for: below it the warning would say "visibly
 // different" (looks() in text.js), so engine.js compresses such an image again at FLOOR. The
@@ -60,21 +63,26 @@ export const FLOOR = 70;
 
 /** The cache key of an image's bytes for a given target (undefined: automatic quality, at least FLOOR). */
 export function key(bytes, target) {
-  return hash(bytes, target ?? `auto${FLOOR}`);
+  return hash(bytes, target ?? `auto${FLOOR}`, FORMAT);
+}
+
+/** The key 0.6.0 to 0.6.9 gave an image's bytes at `target`, under FORMAT 3: batch.js carries over what 4 doesn't change. */
+export function earlierKey(bytes, target) {
+  return hash(bytes, target ?? `auto${FLOOR}`, 3);
 }
 
 /** The key 0.5.0 gave an image's bytes at the automatic target, before FLOOR: batch.js carries over what FLOOR doesn't change. */
 export function legacyKey(bytes) {
-  return hash(bytes, "auto");
+  return hash(bytes, "auto", 3);
 }
 
 /** The cache key of an image's bytes as WebP or AVIF (`format`) at `target`, a resolved score. */
 export function convertKey(bytes, target, format) {
-  return createHash("sha256").update(bytes).update(`\0${ENGINE}\0${target}\0${FORMAT}\0${format}`).digest("hex");
+  return createHash("sha256").update(bytes).update(`\0${ENGINE}\0${target}\0${COPY_FORMAT}\0${format}`).digest("hex");
 }
 
-function hash(bytes, target) {
-  return createHash("sha256").update(bytes).update(`\0${ENGINE}\0${target}\0${FORMAT}`).digest("hex");
+function hash(bytes, target, format) {
+  return createHash("sha256").update(bytes).update(`\0${ENGINE}\0${target}\0${format}`).digest("hex");
 }
 
 /** Whether a result is a saving that would look visibly different: under FLOOR as people see the score, rounded. */
@@ -82,8 +90,15 @@ export function belowFloor({ outcome, score }) {
   return outcome === "hit" && Math.round(score) < FLOOR;
 }
 
+// This process, which a failure entry names (batch.js): its pid, and when it started, as a container
+// gives the next run the same pid. Its threads share both.
+export const RUN = `${process.pid}@${Math.round(performance.timeOrigin)}`;
+
 /**
  * The entry for the cache key `k` in `dir`, as entryKind() tells them apart, or null if not cached yet.
+ * slimdeer failing on an image, but for a known bug of its engine (known.js), counts for the run that
+ * saw it alone: it may be that machine's or that moment's (out of memory), and the next run tries the
+ * image again.
  */
 export function read(dir, k) {
   try {
@@ -91,6 +106,8 @@ export function read(dir, k) {
     // 0.5.0 also kept how long measuring took, which differs on every machine: without it, an entry
     // copied into a committed cache folder (rule.js, measure.js) is the same file wherever it's made
     delete entry.ms;
+    // 0.6.9 and earlier kept such failures for good, naming no run
+    if (entry.failed && !entry.known && entry.run !== RUN) return null;
     return entry;
   } catch {
     return null;
@@ -108,11 +125,12 @@ export function readFirst(k, ...dirs) {
 
 /**
  * What a cache entry is, or null for none:
- * - "measured": { original, compressed, outcome, score }, compressed counting the mark the command adds;
+ * - "measured": { original, compressed, outcome, score }, compressed counting the mark the command adds
+ *   and what it keeps (marker.js keepMetadata());
  * - "output": { original, outcome: "output" }, bytes the command writes, which need no measuring;
  * - "skipped": { original, skipped }, an image slimdeer turns down, `skipped` saying why;
  * - "failed": { skipped, failed: true }, slimdeer failing on it, in its words, with `known` if that is
- *   a known bug of its engine (known.js).
+ *   a known bug of its engine (known.js), else the `run` it counts for (RUN, read()).
  */
 export function entryKind(entry) {
   if (!entry) return null;

@@ -10,7 +10,10 @@ let compiled = null;
 // A panic skips the engine's cleanup, so what it held for that image stays allocated for good
 let panicked = false;
 
-const BUG = " (a bug in HeyDeer's slimdeer engine: please report it at https://github.com/heydeer/slimdeer/issues)";
+// What a line says when the engine stops on an image: a trap, which the wasm build words "unreachable"
+// for a panic and for memory it couldn't get alike, or libwebp's out of memory. The batch tries such an
+// image once more on a fresh engine, and keeps the failure for that run alone (batch.js, cache.js read())
+const AGAIN = "; it is tried again on the next run, and if it stops again, please report it at https://github.com/heydeer/slimdeer/issues";
 
 /**
  * slimdeer's file for a PNG or JPEG, its outcome ("hit", "miss" when no file reaches the target,
@@ -52,9 +55,12 @@ export function convert(bytes, format, target) {
   try {
     out = format === "webp" ? compressWebp(bytes, target) : compressAvif(bytes, target);
   } catch (error) {
-    if (panic(error)) throw failure(`slimdeer couldn't write this image as ${format === "webp" ? "WebP" : "AVIF"}: ${error.message}${BUG}`, bytes, target);
+    const lead = `slimdeer couldn't write this image as ${format === "webp" ? "WebP" : "AVIF"}`;
+    if (panic(error)) throw failure(`${lead}: ${stopped(error)}`, bytes, target);
     // the engine turns an image down with a plain Error in its own words; anything else is a mistake in the call
     if (error.constructor !== Error) throw error;
+    // but memory the encoder couldn't get (libwebp says so) may be that moment's: a failure, not its answer
+    if (/out of memory/i.test(error.message)) throw failure(`${lead}: ${error.message}${AGAIN}`, bytes, target);
     throw Object.assign(new Error(error.message), { refused: true });
   }
   const { output, report } = take(out, format);
@@ -89,7 +95,8 @@ function start() {
  */
 function failure(message, bytes, target) {
   const known = knownBug(message, bytes, target);
-  return Object.assign(new Error(message), known && { known });
+  // kept for good, a known bug isn't tried again
+  return Object.assign(new Error(known ? message.replace(AGAIN, "") : message), known && { known });
 }
 
 function run(bytes, target) {
@@ -99,20 +106,25 @@ function run(bytes, target) {
   try {
     out = type === "jpeg" ? compressJpeg(bytes, target) : compressPng(bytes, target);
   } catch (error) {
-    throw failure(`slimdeer couldn't compress this image: ${error.message}${panic(error) ? BUG : ""}`, bytes, target);
+    throw failure(`slimdeer couldn't compress this image: ${panic(error) ? stopped(error) : error.message}`, bytes, target);
   }
   const { output, report } = take(out, type);
   return { output, outcome: report.outcome, score: report.score };
 }
 
 /**
- * Whether `error` is the engine panicking, which surfaces as a bare "unreachable": noted, as the engine
- * then holds memory it can't free (trapped()).
+ * Whether `error` is the engine panicking or running out of memory, which both surface as a bare
+ * "unreachable": noted, as the engine then holds memory it can't free (trapped()).
  */
 function panic(error) {
   if (!(error instanceof WebAssembly.RuntimeError)) return false;
   panicked = true;
   return true;
+}
+
+/** What a line says of the trap `error`: what happened, with the wasm's own words unless they are "unreachable", and what's next. */
+function stopped(error) {
+  return `the engine stopped on this image (out of memory or a bug${error.message === "unreachable" ? "" : `: ${error.message}`})${AGAIN}`;
 }
 
 /** The file in `out` (its getter named by the format: "png", "jpeg", "webp", "avif") and its parsed report, with `out` freed. */

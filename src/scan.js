@@ -74,14 +74,14 @@ export function projectFiles(root, extensions, minSize = 0, maxSize = Infinity, 
       if (!nested) return;
       from = dir;
     }
-    const top = dir === from || dir === join(from, "public");
+    const topLevel = dir === from || dir === join(from, "public");
     for (const entry of entries) {
       if (entry.name.startsWith(".")) continue;
       const path = join(dir, entry.name);
       if (out(from, path)) continue;
       if (entry.isDirectory()) {
         // Playwright keeps a test's snapshots in "<test file>-snapshots"
-        if (!SKIP.has(entry.name) && !(top && OUTPUT.has(entry.name)) && !entry.name.endsWith("-snapshots")) walk(path, from);
+        if (!SKIP.has(entry.name) && !(topLevel && OUTPUT.has(entry.name)) && !entry.name.endsWith("-snapshots")) walk(path, from);
       } else if ((entry.isFile() || entry.isSymbolicLink()) && extensions.includes(extname(entry.name).toLowerCase())) {
         if (entry.isSymbolicLink() && leadsOut(from, path)) continue;
         const bytes = size(path, onError);

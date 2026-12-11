@@ -3,9 +3,9 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, sep } from "node:path";
+import { basename, dirname, join, sep } from "node:path";
 import { test } from "node:test";
 import { cacheDir } from "../src/cache.js";
 import { restorable } from "../src/git.js";
@@ -48,6 +48,16 @@ function write(dir, files) {
 
 /** The folder the command keeps `bytes` in: the first 16 hex digits of their SHA-256. */
 const hash16 = (bytes) => createHash("sha256").update(bytes).digest("hex").slice(0, 16);
+
+/** The folders of the copies the command kept in `dir`'s cache, its journal of them aside. */
+const keptFolders = (dir) => readdirSync(join(cacheDir(dir), "originals")).filter((name) => name !== "index.jsonl");
+
+/** The journal of the copies the command kept in `dir`'s cache: { image, copy } each, in order, both absolute. */
+const journal = (dir) => readFileSync(join(cacheDir(dir), "originals", "index.jsonl"), "utf8").trim().split("\n").map((line) => {
+  const { time, image, copy } = JSON.parse(line);
+  assert.ok(Date.now() - Date.parse(time) < 300_000, time);
+  return { image, copy };
+});
 
 /** Where the command keeps `bytes`, named `name`, from the package's folder. */
 const keptAt = (bytes, name) => `node_modules/.cache/slimdeer/originals/${hash16(bytes)}/${name}`;
@@ -142,7 +152,7 @@ test("a kept original is left as it is, named by its path or in a list that reac
   assert.equal(alone.status, 0, alone.stderr);
   assert.equal(alone.stdout, `${copy}: a copy of an original this command kept; left as is\n`);
   assert.deepEqual(readFileSync(join(dir, copy)), original);
-  assert.deepEqual(readdirSync(join(cacheDir(dir), "originals")), [hash16(original)]);
+  assert.deepEqual(keptFolders(dir), [hash16(original)]);
   // --check and --review leave it out, by its path or in the list: a check that listed it would offer
   // that shrink, and exit 1 until someone deleted the only copy of the original
   const leftOut = `slimdeer: 1 image left out: ${copy} (a copy of an original this command kept; it stays as it is)`;
@@ -225,7 +235,10 @@ test("each image git can't put back is copied first, with git's reason, and the 
     assert.equal(marked(readFileSync(join(dir, "public", name))), true, name);
     if (name !== "clean.png") assert.deepEqual(readFileSync(join(dir, keptAt(bytes, name))), bytes, name);
   }
-  assert.equal(readdirSync(join(cacheDir(dir), "originals")).length, 6);
+  assert.equal(keptFolders(dir).length, 6);
+  // the journal names each image and its copy, as the disk spells them, before the image was written
+  const physical = realpathSync(dir);
+  assert.deepEqual(journal(dir).sort((a, b) => a.image.localeCompare(b.image)), Object.keys(lines).sort().map((image) => ({ image: join(physical, image), copy: join(physical, keptAt(before[basename(image)], basename(image))) })));
   assert.match(shrunk.stderr, /^slimdeer: shrinking 7 images in place \(lossy; git can undo committed images, and any other is copied first\)$/m);
   assert.match(shrunk.stderr, /^slimdeer: 7 images, \d+ kB → \d+ B \(\d+ kB smaller\); kept 6 originals in node_modules\/\.cache\/slimdeer\/originals\.$/m);
   for (const { command } of Object.values(lines)) run(dir, command);
@@ -484,33 +497,51 @@ test("the same original shrunk twice is kept once", () => {
   assert.deepEqual(Object.keys(keptLines(both.stdout)).sort(), ["a/team.png", "b/team.png"]);
   assert.deepEqual(statSync(copy).mtimeMs, mtimeMs);
   assert.equal(statSync(copy).ino, ino);
-  assert.deepEqual(readdirSync(join(cacheDir(dir), "originals")), [hash16(original)]);
+  assert.deepEqual(keptFolders(dir), [hash16(original)]);
   assert.deepEqual(readdirSync(dirname(copy)), ["team.png"]);
 });
 
-test("--format writes new files, and -o writes OUT over any file there, as cp does: neither keeps a copy", () => {
+test("--format writes new files, and keeps no copy", () => {
   const original = board(0);
-  const dir = committed(project({ images: [] }), { "public/team.png": original, "other.png": board(1) });
-  const preview = slimdeer(dir, "public/team.png", "-o", "preview.png");
-  assert.equal(preview.status, 0, preview.stderr);
-  assert.doesNotMatch(preview.stdout, /slimdeer: /);
-  // the person named OUT: what was there is replaced, and through a link, the file it leads to
-  const over = slimdeer(dir, "public/team.png", "-o", "other.png");
-  assert.equal(over.status, 0, over.stderr);
-  assert.doesNotMatch(over.stdout, /slimdeer: /);
-  assert.deepEqual(readFileSync(join(dir, "other.png")), readFileSync(join(dir, "preview.png")));
-  if (!WINDOWS) {
-    symlinkSync("other.png", join(dir, "link.png"));
-    writeFileSync(join(dir, "other.png"), board(1));
-    assert.equal(slimdeer(dir, "public/team.png", "-o", "link.png").status, 0);
-    assert.equal(lstatSync(join(dir, "link.png")).isSymbolicLink(), true);
-    assert.deepEqual(readFileSync(join(dir, "other.png")), readFileSync(join(dir, "preview.png")));
-  }
+  const dir = committed(project({ images: [] }), { "public/team.png": original });
   const webp = slimdeer(dir, "--format", "webp", "public/team.png");
   assert.equal(webp.status, 0, webp.stderr);
   assert.doesNotMatch(webp.stdout, /slimdeer: /);
   assert.deepEqual(readFileSync(join(dir, "public/team.png")), original);
   assert.equal(existsSync(join(cacheDir(dir), "originals")), false);
+});
+
+test("-o writes OUT over any file there, as cp does, after a copy of one git can't put back", () => {
+  const dir = committed(project({ images: [] }), { "public/team.png": board(0), "tracked.png": board(2) });
+  commit(dir, "tracked.png");
+  write(dir, { "other.png": board(1) });
+  // nothing there, then what this command wrote, then a file git can put back as it is: no copy
+  for (const out of ["preview.png", "preview.png", "tracked.png"]) {
+    const preview = slimdeer(dir, "public/team.png", "-o", out);
+    assert.equal(preview.status, 0, preview.stderr);
+    assert.doesNotMatch(preview.stdout, /slimdeer: /, out);
+  }
+  assert.equal(existsSync(join(cacheDir(dir), "originals")), false);
+  // any other is copied first, and the line's command puts it back byte for byte
+  const over = slimdeer(dir, "public/team.png", "-o", "other.png");
+  assert.equal(over.status, 0, over.stderr);
+  const copy = keptAt(board(1), "other.png");
+  const { text, shell } = restoreCommand(copy, "other.png");
+  assert.equal(over.stdout.split("\n")[1], `slimdeer: git can't restore other.png (untracked), so what was there is kept; to put it back, run${shell}: ${text}`);
+  assert.deepEqual(readFileSync(join(dir, "other.png")), readFileSync(join(dir, "preview.png")));
+  assert.deepEqual(journal(dir), [{ image: join(realpathSync(dir), "other.png"), copy: join(realpathSync(dir), copy) }]);
+  run(dir, text);
+  assert.deepEqual(readFileSync(join(dir, "other.png")), board(1));
+  if (!WINDOWS) {
+    // through a link, the file it leads to, which the copy and the line name
+    symlinkSync("other.png", join(dir, "link.png"));
+    const linked = slimdeer(dir, "public/team.png", "-o", "link.png");
+    assert.equal(linked.status, 0, linked.stderr);
+    assert.match(linked.stdout, /^slimdeer: git can't restore other\.png \(untracked\), so what was there is kept; /m);
+    assert.equal(lstatSync(join(dir, "link.png")).isSymbolicLink(), true);
+    assert.deepEqual(readFileSync(join(dir, "other.png")), readFileSync(join(dir, "preview.png")));
+    assert.deepEqual(readFileSync(join(dir, copy)), board(1));
+  }
 });
 
 test("a kept original's WebP copy offers no shrink in place, which would leave it as it is", () => {

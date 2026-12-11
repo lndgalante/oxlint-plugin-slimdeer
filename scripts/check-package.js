@@ -43,6 +43,7 @@ try {
   run(npm, [...npmArgs, "install", "--legacy-peer-deps", "--package-lock=false", source, wrapperSource]);
   const installed = join(app, "node_modules", name);
   assert.ok(statSync(join(installed, "src/index.d.ts")).isFile(), "the package includes its types");
+  assert.ok(statSync(join(installed, "src/api.d.ts")).isFile(), "the package includes its API's types");
   assert.deepEqual(readdirSync(join(installed, "engine")).sort(), ["README.md", "THIRD_PARTY_LICENSES.txt", "provenance.json", "slimdeer_wasm.js", "slimdeer_wasm_bg.wasm"], "the engine folder holds exactly its five files");
   assert.deepEqual(readdirSync(join(installed, "skills"), { recursive: true }).sort(), ["oxlint-plugin-slimdeer", join("oxlint-plugin-slimdeer", "SKILL.md")], "the skills folder holds exactly the agent skill");
   assert.match(readFileSync(join(installed, "skills", "oxlint-plugin-slimdeer", "SKILL.md"), "utf8"), /^---\r?\nname: oxlint-plugin-slimdeer\r?\n/, "the agent skill starts with its name");
@@ -55,6 +56,16 @@ assert.equal(plugin.meta.version, ${JSON.stringify(version)});
 assert.equal(typeof plugin.rules["compressible-image"].create, "function");
 `);
   run(join(app, "check.mjs"));
+  // the API (docs/api.md), on its own export, with the bundled engine
+  writeFileSync(join(app, "api.mjs"), `import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { compress, marked } from ${JSON.stringify(`${name}/api`)};
+const input = readFileSync(${JSON.stringify(join(root, "example", "src", "assets", "crystal-ball.png"))});
+const result = await compress(input, { target: 80 });
+assert.equal(result.outcome, "hit");
+assert.ok(result.compressed < input.length && marked(result.output));
+`);
+  run(join(app, "api.mjs"));
   assert.equal(command("--version").trim(), version, "the installed CLI shim works");
   assert.equal(run(npm, [...npmArgs, "exec", "--no", "--", "slimdeer", "--version"]).trim(), version, "the short slimdeer CLI alias works");
   assert.equal(run(npm, [...npmArgs, "exec", "--no", "--", wrapper.name, "--version"]).trim(), version, "the wrapper's CLI works");
@@ -98,7 +109,7 @@ export default [slimdeer.configs.recommended, { rules: { "slimdeer/compressible-
   checkImages(0);
   assert.equal(oxlintWarnings(), 0, "oxlint recognizes the compressed image");
   assert.equal(eslintWarnings(), 0, "ESLint recognizes the compressed image");
-  console.log(`${published ? "Published package" : "Package"} check passed: ${name}@${version} and ${wrapper.name}@${version}, import, CLI, WASM, agent skill, WebP copy, oxlint, ESLint and the wrapper.`);
+  console.log(`${published ? "Published package" : "Package"} check passed: ${name}@${version} and ${wrapper.name}@${version}, import, API, CLI, WASM, agent skill, WebP copy, oxlint, ESLint and the wrapper.`);
 } finally {
   rmSync(work, { recursive: true, force: true });
 }

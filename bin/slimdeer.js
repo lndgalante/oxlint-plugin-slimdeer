@@ -20,7 +20,7 @@ import { SCHEMA, VERSION } from "../src/version.js";
 import { command, guard, json } from "../src/workflow.js";
 
 const HELP = `usage: oxlint-plugin-slimdeer IMAGE... [--target auto|T] [--format webp|avif]
-       oxlint-plugin-slimdeer IMAGE -o OUT [--target auto|T]
+       oxlint-plugin-slimdeer IMAGE -o OUT [--target auto|T] [--json]
        oxlint-plugin-slimdeer --flagged [--target auto|T]
        oxlint-plugin-slimdeer --check [PATH...] [--format webp|avif] [--json|--github] [options]
        oxlint-plugin-slimdeer --review [PATH...] [--format webp|avif] [--open] [--serve] [options]
@@ -32,14 +32,14 @@ a WebP or AVIF copy of each next to it. slimdeer is lossy: the picture looks abo
 bytes don't. Images git can't restore are copied to node_modules/.cache/slimdeer/originals first,
 where they stay until node_modules is deleted (npm ci deletes it).
 
-  -o OUT        write to OUT, over any file there (one image only): .png/.jpg previews the shrink;
-                .webp or .avif writes a copy in that format
+  -o OUT        write to OUT, over any file there (one image only): .png/.jpg previews the shrink
+                (an OUT git can't restore is copied first); .webp/.avif writes a copy in that format
   --format F    webp or avif: write each image as a new file next to it (hero.png ->
                 hero.webp) at its shrink's quality, if smaller; keeps original. AVIF is slow
   --flagged     the images the last lint here flagged, each at the target it was measured at
   --check       measure without changing images; warms the lint's cache. With --format, compares
                 each WebP or AVIF copy against its PNG or JPEG shrink at the same quality
-  --json        with --check, one JSON document on stdout, even on error (--github: PR annotations)
+  --json        with --check or -o, one JSON document on stdout, even on error (--github: PR notes)
   --review      write previews and a page to compare them with the originals; changes no image
   --open        with --review, open the page in a browser (--serve adds 1-click local shrinking)
   --target T    SSIMULACRA2 score 0-100 (90 looks identical at 1:1); auto (default) never < 70
@@ -146,7 +146,7 @@ const MISTAKES = [
   [(o) => o.check && o.json && o.github, () => "--json and --github cannot be combined"],
   // each copy needs its own change in the code, which the review page lets a person choose
   [(o) => writing(o) && o.flagged && o.format, (o) => `--flagged --format would write a new file for every image the lint flagged, and each one needs a change in the code: review them first with ${runner()} --review --flagged --format ${o.format}, and run the command the page gives`],
-  [(o) => writing(o) && o.json, () => "--json requires --check"],
+  [(o) => writing(o) && o.json && o.output === undefined, () => "--json requires --check or -o"],
   [(o) => writing(o) && o.github, () => "--github requires --check"],
   [(o) => writing(o) && Object.keys(o.measuring).length, () => "--min-saved-bytes, --min-saved-percent, --exclude and --cache-dir require --check or --review"],
   [(o) => writing(o) && o.flagged && (o.inputs.length || o.output !== undefined), () => "--flagged takes no images and no -o"],
@@ -218,6 +218,7 @@ async function main(args) {
   // OUT's extension says what to write: a copy's format, or the image's own
   const { wrong, format = o.format } = o.output === undefined ? {} : out(o);
   if (wrong) return fail(wrong);
+  if (format && o.json) return fail(`--json goes with -o and a PNG or JPEG OUT, not ${FORMATS[format].name}`);
   if (format) {
     const images = once(o.inputs.map((input) => ({ input }))).map(({ input }) => input);
     const clashing = o.output === undefined && clash(images, format);
@@ -380,7 +381,7 @@ function out({ output, inputs: [image], format }) {
 }
 
 /** Shrinks the images given, or with --flagged the ones the last lint here flagged, each at its own target. Resolves the exit code. */
-async function shrinking({ flagged: fromLint, inputs, output, target, targeted, jobs: workers }) {
+async function shrinking({ flagged: fromLint, inputs, output, target, targeted, jobs: workers, json }) {
   const list = fromLint ? readFlagged(process.cwd()) : null;
   if (fromLint && !list) {
     console.error(`oxlint-plugin-slimdeer: ${NO_LIST}`);
@@ -404,7 +405,7 @@ async function shrinking({ flagged: fromLint, inputs, output, target, targeted, 
       : inputs.map((input) => ({ input, target })),
   );
   if (jobs.length === 0) return 1;
-  return shrinkImages(jobs, { output, workers, fromLint, status: changed.length ? 1 : 0 });
+  return shrinkImages(jobs, { output, workers, fromLint, status: changed.length ? 1 : 0, json });
 }
 
 /** Each image once: overlapping globs or ./ forms would shrink it twice, the second time lossily. */

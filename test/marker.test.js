@@ -5,10 +5,11 @@ import { test } from "node:test";
 import { crc32, deflateSync } from "node:zlib";
 import { fill } from "../src/batch.js";
 import { cacheDir, key, read } from "../src/cache.js";
+import { compress } from "../src/engine.js";
 import { dimensions, kind, unsupported } from "../src/images.js";
-import { keepOrientation, mark, marked } from "../src/marker.js";
+import { keepMetadata, keepOrientation, mark, marked } from "../src/marker.js";
 import { shrink } from "../src/shrink.js";
-import { project } from "./helpers.js";
+import { gradient, project } from "./helpers.js";
 
 const fixture = (path) => readFileSync(new URL(`../example/${path}`, import.meta.url));
 const png = fixture("src/assets/crystal-ball.png");
@@ -180,6 +181,96 @@ test("output for an image EXIF doesn't turn, or that isn't a PNG starting with I
   // browsers ignore an eXIf after the image data, so it doesn't count
   for (const input of [png, withChunks(png, exif(1, "MM")), withChunks(png, exif(9, "II")), late, jpeg]) assert.equal(keepOrientation(input, png), png);
   for (const output of [jpeg, notFirst]) assert.equal(keepOrientation(withChunks(png, exif(6, "MM")), output), output);
+});
+
+/** Big-endian 32-bit `values`, as PNG chunks hold numbers. */
+const u32 = (...values) => Buffer.concat(values.map((value) => Buffer.from([value >>> 24, (value >>> 16) & 255, (value >>> 8) & 255, value & 255])));
+// what an sRGB image says of its colors and pixel density: the engine drops each of these
+const SRGB = chunk("sRGB", Buffer.from([0]));
+const GAMA = chunk("gAMA", u32(45455));
+const CHRM = chunk("cHRM", u32(31270, 32900, 64000, 33000, 30000, 60000, 15000, 6000));
+const PHYS = chunk("pHYs", Buffer.concat([u32(2835, 2835), Buffer.from([1])]));
+
+/** The data of each `type` chunk of a PNG before its image data. */
+const chunksOf = (bytes, type) => header(bytes).filter((each) => each.type === type).map(({ data }) => Buffer.from(data));
+
+test("a PNG's sRGB, gAMA, cHRM and pHYs come through a shrink byte for byte, at the size the lint measured", async () => {
+  const bytes = withChunks(gradient(256), SRGB, GAMA, CHRM, PHYS);
+  const dir = project({ images: [], files: { "srgb.png": bytes } });
+  const file = join(dir, "srgb.png");
+  await fill({ dir: cacheDir(dir), files: [file] });
+  shrink(file, file);
+  const written = readFileSync(file);
+  assert.equal(marked(written), true);
+  for (const type of ["sRGB", "gAMA", "cHRM", "pHYs"]) assert.deepEqual(chunksOf(written, type), chunksOf(bytes, type), type);
+  // before a palette, as PNG wants color chunks
+  const types = header(written).map(({ type }) => type);
+  if (types.includes("PLTE")) assert.ok(types.indexOf("cHRM") < types.indexOf("PLTE"));
+  assert.equal(read(cacheDir(dir), key(bytes)).compressed, written.length);
+});
+
+test("sRGB stays out of a PNG whose color profile the engine kept, and a chunk it kept isn't doubled", () => {
+  const plain = gradient(16);
+  const profile = chunk("iCCP", Buffer.concat([Buffer.from("icc\0\0", "latin1"), deflateSync(Buffer.alloc(16))]));
+  const gamma = chunk("gAMA", u32(100000));
+  // as the engine leaves them: the profile, and a gamma that isn't sRGB's
+  const output = withChunks(plain, profile, gamma);
+  const kept = keepMetadata(withChunks(plain, profile, SRGB, gamma, PHYS), output);
+  assert.deepEqual(header(kept).map(({ type }) => type), ["IHDR", "pHYs", "iCCP", "gAMA"]);
+  // a chunk of the wrong size isn't one, nor is anything after the image data
+  const iend = plain.length - 12;
+  const odd = Buffer.concat([withChunks(plain, chunk("sRGB", Buffer.from([0, 0]))).subarray(0, iend + 14), PHYS, plain.subarray(iend)]);
+  assert.deepEqual(header(keepMetadata(odd, plain)).map(({ type }) => type), ["IHDR"]);
+  // nor for an output of another kind
+  assert.equal(keepMetadata(withChunks(plain, SRGB), jpeg), jpeg);
+});
+
+/** A JPEG APP1 segment of Exif data saying `value` pixels a unit both ways, in Exif's `unit` (2 inch, 3 centimeter), in byte `order`. */
+function exifResolution(value, unit, order) {
+  const tiff = Buffer.alloc(66);
+  const le = order === "II";
+  const u16 = (number, at) => (le ? tiff.writeUInt16LE(number, at) : tiff.writeUInt16BE(number, at));
+  const u32at = (number, at) => (le ? tiff.writeUInt32LE(number, at) : tiff.writeUInt32BE(number, at));
+  tiff.write(order, 0, "latin1");
+  u16(42, 2);
+  u32at(8, 4);
+  u16(3, 8);
+  // XResolution and YResolution: RATIONALs at 50 and 58; ResolutionUnit: a SHORT; no next IFD
+  for (const [i, [tag, type, at]] of [[0x011a, 5, 50], [0x011b, 5, 58], [0x0128, 3, unit]].entries()) {
+    u16(tag, 10 + i * 12);
+    u16(type, 12 + i * 12);
+    u32at(1, 14 + i * 12);
+    if (type === 5) u32at(at, 18 + i * 12);
+    else u16(at, 18 + i * 12);
+  }
+  for (const at of [50, 58]) {
+    u32at(value * 10, at);
+    u32at(10, at + 4);
+  }
+  const data = Buffer.concat([Buffer.from("Exif\0\0", "latin1"), tiff]);
+  return Buffer.concat([Buffer.from([0xff, 0xe1, (data.length + 2) >> 8, (data.length + 2) & 255]), data]);
+}
+
+test("a JPEG keeps its pixel density, from JFIF or else Exif, in the engine's JFIF segment, at the same size", () => {
+  // the unit and densities of a JFIF segment right after SOI, as photo.jpg and the engine's output have it
+  const density = (bytes) => {
+    assert.equal(Buffer.from(bytes.subarray(6, 11)).toString("latin1"), "JFIF\0");
+    return [bytes[13], (bytes[14] << 8) | bytes[15], (bytes[16] << 8) | bytes[17]];
+  };
+  const output = Buffer.from(compress(jpeg, 70).output);
+  assert.deepEqual(density(output), [0, 1, 1]);
+  const dpi = Buffer.from(jpeg);
+  dpi.set([1, 0, 72, 0, 72], 13);
+  const kept = keepMetadata(dpi, output);
+  assert.deepEqual(density(kept), [1, 72, 72]);
+  assert.equal(kept.length, output.length);
+  // a JFIF segment that says nothing, only square pixels as photo.jpg's: Exif's resolution, in either byte order
+  assert.deepEqual(density(jpeg), [0, 72, 72]);
+  for (const order of ["MM", "II"]) {
+    const exif = Buffer.concat([jpeg.subarray(0, 20), exifResolution(300, 3, order), jpeg.subarray(20)]);
+    assert.deepEqual(density(keepMetadata(exif, output)), [2, 300, 300], order);
+  }
+  assert.deepEqual(keepMetadata(jpeg, output), output);
 });
 
 test("a grayscale PNG with a color profile is left alone, as slimdeer's output can look darker", () => {

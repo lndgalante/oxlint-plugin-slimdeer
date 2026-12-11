@@ -12,6 +12,7 @@ import { COMMAND_ROWS, LOWER, shortfall } from "./check.js";
 import { FORMATS, own, sameText, SUGGESTED } from "./convert.js";
 import { capital } from "./markdown.js";
 import { THRESHOLDS } from "./options.js";
+import { within } from "./paths.js";
 import { commands, copy, follow, instruction, serveControls, start, tally, unbroken, unshown, unticked, viewer } from "./review-client.js";
 import { apart, checkCommand, count, literal, looks, pathFrom, quote, REVIEW, seeFirst as low, shrinkCommand, size, smaller } from "./text.js";
 
@@ -311,7 +312,7 @@ function shown(cwd) {
   if (!isAbsolute(cwd)) return cwd;
   const home = homedir();
   const rest = relative(home, cwd);
-  if (home && rest !== ".." && !rest.startsWith(`..${sep}`) && !isAbsolute(rest)) return rest ? `~${sep}${rest}` : "~";
+  if (home && within(home, cwd)) return rest ? `~${sep}${rest}` : "~";
   return basename(cwd) || cwd;
 }
 

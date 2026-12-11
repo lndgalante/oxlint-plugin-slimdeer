@@ -6,8 +6,10 @@ import { syncBuiltinESMExports } from "node:module";
 import { basename, join } from "node:path";
 import { test } from "node:test";
 import { AVIF_MAX_PIXELS, cautions, convertImage, equalTarget, inPlace, leftOut, missText, sibling, WEBP_MAX_SIDE } from "../src/convert.js";
+import { cacheDir, key, write } from "../src/cache.js";
 import { compress, convert } from "../src/engine.js";
-import { keepOrientation, mark, turned } from "../src/marker.js";
+import { knownLine } from "../src/known.js";
+import { keepMetadata, mark, turned } from "../src/marker.js";
 import { looks, pathFrom, reviewCommand, shrinkCommand, size, smaller } from "../src/text.js";
 import { animate, checker, chunk, gradient, grayWithProfile, mosaic, project, turn } from "./helpers.js";
 
@@ -125,7 +127,7 @@ test("an image is written as WebP next to it, at the quality its shrink has, and
     const result = convertImage(file, sibling(file, "webp"), { format: "webp", mode: "sibling" });
     assert.deepEqual(readFileSync(sibling(file, "webp")), Buffer.from(copy.output));
     assert.deepEqual(readFileSync(file), bytes);
-    const compressed = shrunk.outcome === "original" ? bytes.length : mark(keepOrientation(bytes, shrunk.output)).length;
+    const compressed = shrunk.outcome === "original" ? bytes.length : mark(keepMetadata(bytes, shrunk.output)).length;
     const line = `${size(bytes.length)} → ${size(copy.output.length)} (${smaller(bytes.length, copy.output.length)}% smaller, quality ${Math.round(copy.score)}/100: looks ${looks(copy.score)}); `;
     const text = line + (name === "heart" ? "as PNG, slimdeer can't make it smaller" : `shrunk as PNG at the same quality: ${size(compressed)}`);
     // the base is what shrinking it in place would leave: the shrink's file, or the image itself
@@ -135,6 +137,24 @@ test("an image is written as WebP next to it, at the quality its shrink has, and
     else assert.deepEqual([shrunk.outcome, copy.score], ["original", 100]);
   }
   assert.deepEqual(files(join(dir, "src/assets")), ["crystal-ball.png", "crystal-ball.webp", "heart.png", "heart.webp"]);
+});
+
+test("a copy takes its image's own shrink from the cache, as the lint or --check measured it", () => {
+  const dir = project({ images: ["src/assets/crystal-ball.png"], files: { "small.png": gradient(32) } });
+  const file = join(dir, "src/assets/crystal-ball.png");
+  const bytes = readFileSync(file);
+  // numbers the engine wouldn't give: they can come only from the cache
+  write(cacheDir(dir), key(bytes), { original: bytes.length, compressed: 9999, outcome: "hit", score: 86.895 });
+  const result = convertImage(file, join(dir, "ball.webp"), { format: "webp", mode: "named" });
+  assert.equal(result.status, "written");
+  assert.deepEqual(result.sameFormat, { compressed: 9999, outcome: "hit", score: 86.895 });
+  // an entry --check would call invalid is measured again
+  write(cacheDir(dir), key(bytes), { original: 1, compressed: 9999, outcome: "hit", score: 86.895 });
+  assert.notEqual(convertImage(file, join(dir, "ball.webp"), { format: "webp", mode: "named" }).sameFormat.compressed, 9999);
+  // and a known bug of the engine the cache keeps is the reason, though this image doesn't hit it
+  const small = readFileSync(join(dir, "small.png"));
+  write(cacheDir(dir), key(small, 85), { skipped: "slimdeer couldn't compress this image: the engine stopped on this image (out of memory or a bug)", failed: true, known: "fade" });
+  assert.deepEqual(convertImage(join(dir, "small.png"), join(dir, "small.webp"), { format: "webp", target: 85, mode: "named" }), { status: "left", reason: knownLine("fade", 85, { writes: true }) });
 });
 
 test("a small image is written as AVIF at a target given, and says what its shrink would do", () => {
@@ -228,7 +248,7 @@ test("a copy no smaller than a shrink below quality 80 is left with the review o
   const at = (name) => join(dir, name);
   const bytes = readFileSync(at("mosaic.png"));
   const shrunk = compress(bytes);
-  const base = mark(keepOrientation(bytes, shrunk.output)).length;
+  const base = mark(keepMetadata(bytes, shrunk.output)).length;
   const copy = convert(bytes, "webp", shrunk.score).output.length;
   // a lossy shrink below 80 that the copy doesn't beat, saving less than 4 KiB
   assert.ok(shrunk.outcome === "hit" && Math.round(shrunk.score) < 80 && base <= copy && copy < bytes.length && bytes.length - base < 4096, `${shrunk.outcome} ${shrunk.score}: ${bytes.length} → ${base}, ${copy} as WebP`);

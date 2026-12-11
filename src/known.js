@@ -9,9 +9,10 @@ import { quote } from "./text.js";
 // test/known.test.js checks it against engine/provenance.json, so a new engine gets both bugs tried again
 export const ENGINE = "slimdeer 0.3.1";
 const REPORTS = { flat: "https://github.com/heydeer/slimdeer/pull/10", fade: "https://github.com/heydeer/slimdeer/pull/9" };
-// as engine.js words them: the encoder's own refusal of quality 0, and a panic
+// as engine.js words them: the encoder's own refusal of quality 0, and a panic, as 0.6.4 to 0.6.9
+// worded it too
 const FLAT = /^slimdeer couldn't compress this image: no such JPEG quality or table: Options \{ quality: 0,/;
-const PANIC = /^slimdeer couldn't (?:compress this image|write this image as WebP): unreachable \(a bug in HeyDeer's slimdeer engine/;
+const PANIC = /^slimdeer couldn't (?:compress this image|write this image as WebP): (?:the engine stopped on this image \(out of memory or a bug\)|unreachable \(a bug in HeyDeer's slimdeer engine)/;
 
 /**
  * Which known bug an engine failure is, from its `message` as engine.js words it (0.6.4 cached the

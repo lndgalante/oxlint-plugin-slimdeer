@@ -6,10 +6,10 @@ import { availableParallelism, totalmem } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { threadId } from "node:worker_threads";
-import { belowFloor, convertKey, entryKind, floored, key, legacyKey, read, readFirst, reportable, valid, write } from "./cache.js";
+import { belowFloor, convertKey, earlierKey, entryKind, floored, key, legacyKey, read, readFirst, reportable, RUN, valid, write } from "./cache.js";
 import { wasmModule } from "./engine.js";
 import { dimensions, kind, unsupported } from "./images.js";
-import { marked } from "./marker.js";
+import { marked, restores } from "./marker.js";
 import { THRESHOLDS } from "./options.js";
 import { physical } from "./paths.js";
 import { say } from "./progress.js";
@@ -145,7 +145,7 @@ async function measure(requests, progress, onStart) {
         counts.skipped++;
         continue;
       }
-      if (target === undefined && carried(bytes, k, dir, failures)) {
+      if (carried(bytes, k, target, dir, failures)) {
         counts.cached++;
         continue;
       }
@@ -171,9 +171,10 @@ async function measure(requests, progress, onStart) {
     }
     if (result.error) {
       // a known bug of the engine is slimdeer's answer for that image, as a miss is: measured again,
-      // on any machine, it would fail again (known.js), so it goes where results go
+      // on any machine, it would fail again (known.js), so it goes where results go. Any other failure
+      // counts for this run alone (cache.js read()), whose readers say why the image is missing.
       if (result.known) write(dir, k, { skipped: result.error, failed: true, known: result.known });
-      else write(failures, k, { skipped: result.error, failed: true });
+      else write(failures, k, { skipped: result.error, failed: true, run: RUN });
       counts[result.known ? "computed" : "failed"]++;
       return 0;
     }
@@ -251,8 +252,8 @@ async function convertAll(requests, progress, onStart) {
       write(failures, k, { format, original: size, skipped: result.error });
       counts.skipped++;
     } else {
-      // a panic, kept as fill() keeps one: measured again, it would panic again
-      write(failures, k, { format, skipped: result.error, failed: true, ...(result.known && { known: result.known }) });
+      // a panic, kept as fill() keeps one: for good when it's a known bug, else for this run alone
+      write(failures, k, { format, skipped: result.error, failed: true, ...(result.known ? { known: result.known } : { run: RUN }) });
       counts[result.known ? "computed" : "failed"]++;
     }
   };
@@ -288,14 +289,21 @@ function thresholds({ minSavedBytes = THRESHOLDS.minSavedBytes, minSavedPercent 
 }
 
 /**
- * Copies 0.5.0's result for `bytes` at the automatic target to its key `k` now, where the quality
- * floor (engine.js) changes nothing, so an upgrade measures again only the images that looked visibly
- * different. Whether it did. (A new engine or cache format leaves nothing to carry: remove it then.)
+ * Copies an earlier version's result for `bytes` at `target` to its key `k` now, where what changed
+ * since changes nothing for this image, so an upgrade measures again only the images it changes: the
+ * result 0.6.0 to 0.6.9 kept (cache.js FORMAT 3), unless the command now keeps chunks of this PNG
+ * (marker.js restores()); else, at the automatic target, 0.5.0's, unless the quality floor
+ * (engine.js) turns it down. Whether it did. (A new engine leaves nothing to carry: remove it then.)
  */
-function carried(bytes, k, dir, failures) {
-  const old = readFirst(legacyKey(bytes), dir, failures);
+function carried(bytes, k, target, dir, failures) {
+  if (restores(bytes)) return false;
+  let old = readFirst(earlierKey(bytes, target), dir, failures);
+  if (!old && target === undefined) {
+    old = readFirst(legacyKey(bytes), dir, failures);
+    if (old && belowFloor(old)) return false;
+  }
   // what --check would call an invalid measurement (measure.js) is measured again instead
-  if (!old || !valid(old, bytes.length) || belowFloor(old)) return false;
+  if (!old || !valid(old, bytes.length)) return false;
   const { original, compressed, outcome, score } = old;
   write(dir, k, outcome === "output" ? { original, outcome } : { original, compressed, outcome, score });
   return true;
@@ -304,9 +312,10 @@ function carried(bytes, k, dir, failures) {
 /**
  * Runs `jobs` ({ peak, size, message }) on a pool of engines (worker.js), within the memory budget,
  * the largest file first after the smallest one. `done(job, reply)` gets each reply as it comes; a job
- * `skip(job)` turns down when its turn comes isn't sent. `spare` cores are left to the caller, which
- * has other work; `workers` (or `SLIMDEER_JOBS`) caps concurrency explicitly. Rejects, with every
- * engine stopped, if one fails or dies.
+ * `skip(job)` turns down when its turn comes isn't sent; one an engine stops on is sent once more,
+ * alone, before `done` hears of it. `spare` cores are left to the caller, which has other work;
+ * `workers` (or `SLIMDEER_JOBS`) caps concurrency explicitly. Rejects, with every engine stopped, if
+ * one fails or dies.
  */
 export async function pool(jobs, { done, skip = () => false, spare = 0, workers } = {}) {
   // A file's size predicts its time best: the largest first, so the slowest image doesn't start
@@ -350,11 +359,18 @@ export async function pool(jobs, { done, skip = () => false, spare = 0, workers 
       const [job] = todo.splice(index, 1);
       if (skip(job)) continue;
       self.busy = true;
+      // a second try gets an engine that holds nothing yet
+      if (job.again) await retire(self);
       self.held = Math.max(self.held, job.peak);
       self.worker ??= startWorker(new URL("./worker.js", import.meta.url), { workerData: { wasmModule: wasmModule() } });
       try {
         const reply = await ask(self.worker, job.message);
-        done(job, reply);
+        // An engine that stops on an image (out of memory or a bug) may only have been short of memory
+        // then, next to the others: tried once more, alone (no budget fits its peak) and on a fresh
+        // engine, before its failure counts. A known bug's too: out of memory, a PNG that fades to
+        // transparent stops as that bug does (known.js).
+        if (reply.trapped && reply.error && !job.again) todo.unshift({ ...job, again: true, peak: Infinity });
+        else done(job, reply);
         // a panicked engine keeps what that image used, and may fail the next ones (worker.js)
         if (job.peak > BIG || reply.trapped) await retire(self);
       } catch (error) {

@@ -12,10 +12,11 @@ import { seeThrough } from "../src/images.js";
 import { ENGINE, knownBug, knownFailure, knownLine } from "../src/known.js";
 import { board, chunk, fade, flatJpeg, plugin, project, slimdeer } from "./helpers.js";
 
-// the engine's words for each, as 0.6.4 cached them too
+// the engine's words for each, as 0.6.4 cached them too, and a panic's as engine.js words a known one now
 const FLAT = "slimdeer couldn't compress this image: no such JPEG quality or table: Options { quality: 0, quant_table: Some(2), full_chroma: false, progressive: true }";
 const PANIC = "slimdeer couldn't compress this image: unreachable (a bug in HeyDeer's slimdeer engine: please report it at https://github.com/heydeer/slimdeer/issues)";
 const WEBP_PANIC = "slimdeer couldn't write this image as WebP: unreachable (a bug in HeyDeer's slimdeer engine: please report it at https://github.com/heydeer/slimdeer/issues)";
+const STOPPED = "slimdeer couldn't compress this image: the engine stopped on this image (out of memory or a bug)";
 
 /**
  * A `width` × `height` PNG with an alpha channel, opaque but for the pixel `clear` ([x, y]), if given:
@@ -89,13 +90,15 @@ test("the fade bug needs a pixel that isn't opaque: an alpha channel alone isn't
   assert.equal(seeThrough(keyed), true);
 });
 
-test("--check says to report a panic on an opaque RGBA image, and exits 2", () => {
+test("a panic an earlier run cached on an opaque RGBA image isn't a known bug: --check tries the image again", () => {
   const opaque = alpha({ width: 64, height: 64, filter: 0, level: 0 });
   const dir = project({ images: [], files: { "public/opaque.png": opaque } });
+  // as 0.6.9 and earlier kept it, for good
   write(cacheDir(dir), key(opaque, 85), { skipped: PANIC, failed: true });
   const checked = slimdeer(dir, "--check", "--target", "85");
-  assert.equal(checked.status, 2, checked.stdout);
-  assert.equal(checked.stderr, `public/opaque.png: ${PANIC}\n`);
+  assert.equal(checked.status, 1, checked.stderr);
+  assert.match(checked.stdout, /^public\/opaque\.png: could be 97% smaller /m);
+  assert.equal(read(cacheDir(dir), key(opaque, 85)).outcome, "hit");
 });
 
 test("each known bug is told by the engine's words, the image's kind and the target", () => {
@@ -105,6 +108,8 @@ test("each known bug is told by the engine's words, the image's kind and the tar
   for (const target of [undefined, 70, 90]) assert.equal(knownBug(FLAT, jpeg, target), "flat");
   assert.equal(knownBug(PANIC, png, 85), "fade");
   assert.equal(knownBug(WEBP_PANIC, png, 85), "fade");
+  assert.equal(knownBug(STOPPED, png, 85), "fade");
+  assert.equal(knownBug(STOPPED.replace("compress this image", "write this image as WebP"), png, 85), "fade");
   // the same words on another kind of image, or a panic where the fade bug can't be, are other bugs
   assert.equal(knownBug(FLAT, png, 85), undefined);
   assert.equal(knownBug(PANIC, jpeg, 85), undefined);
@@ -188,9 +193,10 @@ test("a batch keeps a known bug in its failure's entry, and counts that image as
   assert.equal(read(cache, key(readFileSync(png))).outcome, "miss");
   const explicit = await fill({ dir: cache, target: 85, files: [png] });
   assert.deepEqual([explicit.computed, explicit.failed], [1, 0]);
-  assert.deepEqual(read(cache, key(readFileSync(png), 85)), { skipped: PANIC, failed: true, known: "fade" });
+  // kept for good, so its words don't say it's tried again
+  assert.deepEqual(read(cache, key(readFileSync(png), 85)), { skipped: STOPPED, failed: true, known: "fade" });
   // the same on every machine, unlike other failures: where results go, not where failures do
   const [shared, local] = ["shared", "local"].map((name) => join(dir, name));
   await fill({ dir: shared, failures: local, target: 90, files: [png] });
-  assert.deepEqual([read(shared, key(readFileSync(png), 90)), read(local, key(readFileSync(png), 90))], [{ skipped: PANIC, failed: true, known: "fade" }, null]);
+  assert.deepEqual([read(shared, key(readFileSync(png), 90)), read(local, key(readFileSync(png), 90))], [{ skipped: STOPPED, failed: true, known: "fade" }, null]);
 });

@@ -6,13 +6,13 @@ import { basename, dirname, extname, join, resolve } from "node:path";
 import { cacheDir, convertKey, FLOOR, key, readFirst, reportable, saves, valid } from "./cache.js";
 import { compress, convert } from "./engine.js";
 import { dimensions, kind, refuse } from "./images.js";
-import { knownLine } from "./known.js";
-import { keepOrientation, mark, marked, turned } from "./marker.js";
+import { knownFailure, knownLine } from "./known.js";
+import { keepMetadata, mark, marked, turned } from "./marker.js";
 import { THRESHOLDS } from "./options.js";
 import { physical, within } from "./paths.js";
 import { dependencies, nextMetadata, projectRoot } from "./project.js";
 import { findPreview, previewName } from "./previews.js";
-import { cached, save } from "./shrink.js";
+import { cached, save, sweep } from "./shrink.js";
 import { apart, belowReview, looks, pathFrom, plain, quote, reviewCommand, seeFirst, shrinkCommand, size, smaller } from "./text.js";
 
 // each with the article a line puts before its name ("a WebP file", "an AVIF file")
@@ -118,23 +118,29 @@ export function convertImage(input, output, { format, target, mode }) {
   const type = kind(bytes);
 
   const folders = [...new Set([cacheDir(rootOf(input)), cacheDir(projectRoot(process.cwd(), process.cwd()))])];
-  const reused = cachedCopyPreview(bytes, format, target, folders, output);
-  let sameFormat;
+  // The image's own shrink, as the lint or --check measured it: its size, outcome and score are all a
+  // copy needs of it, so the engine searches for it only when the cache lacks it. A known bug of the
+  // engine is a reason, as the engine turning the image down is (known.js).
+  const ownEntry = readFirst(key(bytes, target), ...folders);
+  const bug = knownFailure(ownEntry, bytes, target);
+  if (bug) return { status: "left", reason: knownLine(bug, target, { writes: true }) };
+  let sameFormat = ownEntry && valid(ownEntry, bytes.length) && ownEntry.outcome !== "output" ? { compressed: ownEntry.compressed, outcome: ownEntry.outcome, score: ownEntry.score } : null;
+  const reused = sameFormat && cachedCopyPreview(bytes, format, target, sameFormat, folders, output);
   let equal;
   let copy;
   if (reused) {
-    ({ sameFormat, equal, copy } = reused);
+    ({ equal, copy } = reused);
   } else {
-    // A known bug of the engine is a reason, as the engine turning the image down is (known.js):
-    // its shrink gives the copy's quality.
-    let shrunk;
-    try {
-      shrunk = compress(bytes, target);
-    } catch (error) {
-      if (error.known) return { status: "left", reason: knownLine(error.known, target, { writes: true }) };
-      throw error;
+    if (!sameFormat) {
+      let shrunk;
+      try {
+        shrunk = compress(bytes, target);
+      } catch (error) {
+        if (error.known) return { status: "left", reason: knownLine(error.known, target, { writes: true }) };
+        throw error;
+      }
+      sameFormat = { compressed: shrunk.outcome === "original" ? bytes.length : mark(keepMetadata(bytes, shrunk.output)).length, outcome: shrunk.outcome, score: shrunk.score };
     }
-    sameFormat = { compressed: shrunk.outcome === "original" ? bytes.length : mark(keepOrientation(bytes, shrunk.output)).length, outcome: shrunk.outcome, score: shrunk.score };
     equal = equalTarget(target, sameFormat);
     if (equal === null) {
       // with -o, the example keeps -o: --format would write another file than the one asked for
@@ -256,6 +262,7 @@ export function own(type) {
  * all: null when it did; else "already" when `path` holds these very bytes, or "inTheWay".
  */
 function create(path, bytes) {
+  sweep(dirname(path));
   try {
     exclusive(path, bytes);
     return null;
@@ -272,13 +279,11 @@ function create(path, bytes) {
 }
 
 /**
- * Reuses a verified WebP or AVIF preview written by `--review --format` for `bytes` at `target`,
- * together with its local cache measurements, so writing copies after a review skips recompression.
+ * Reuses a verified WebP or AVIF preview written by `--review --format` for `bytes` at `target`, whose
+ * own shrink the cache holds as `sameFormat`, together with its local cache measurements, so writing
+ * copies after a review skips recompression: { equal, copy }, or null.
  */
-function cachedCopyPreview(bytes, format, target, folders, output) {
-  const ownEntry = readFirst(key(bytes, target), ...folders);
-  if (!ownEntry || !valid(ownEntry, bytes.length) || ownEntry.outcome === "output") return null;
-  const sameFormat = { compressed: ownEntry.compressed, outcome: ownEntry.outcome, score: ownEntry.score };
+function cachedCopyPreview(bytes, format, target, sameFormat, folders, output) {
   const equal = equalTarget(target, sameFormat);
   if (equal === null) return null;
   const ck = convertKey(bytes, equal, format);
@@ -286,7 +291,7 @@ function cachedCopyPreview(bytes, format, target, folders, output) {
   if (!copyEntry || copyEntry.format !== format || copyEntry.original !== bytes.length || copyEntry.outcome !== "hit" || !Number.isFinite(copyEntry.compressed) || copyEntry.compressed <= 0 || !Number.isFinite(copyEntry.score)) return null;
   // none: convert anew
   const preview = findPreview(folders, previewName(ck, format), copyEntry.compressed, (bytes) => isFormat(bytes, format), output);
-  return preview && { sameFormat, equal, copy: { output: preview, outcome: "hit", score: copyEntry.score } };
+  return preview && { equal, copy: { output: preview, outcome: "hit", score: copyEntry.score } };
 }
 
 /** Whether `bytes` start with the magic header of `format` ("webp" or "avif"). */

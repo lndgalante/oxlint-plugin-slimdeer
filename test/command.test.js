@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import fs, { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -281,7 +281,59 @@ test("an image a known bug of the engine fails on is left as it is, with the rep
   // byte for byte, with no original kept for either: nothing was written over them
   for (const { path, before } of images) assert.deepEqual(readFileSync(join(dir, path)), before, path);
   const kept = join(cacheDir(dir), "originals");
-  assert.deepEqual(existsSync(kept) ? readdirSync(kept).flatMap((folder) => readdirSync(join(kept, folder))) : [], ["crystal-ball.png"]);
+  assert.deepEqual(existsSync(kept) ? readdirSync(kept).filter((name) => name !== "index.jsonl").flatMap((folder) => readdirSync(join(kept, folder))) : [], ["crystal-ball.png"]);
+});
+
+test("-o --json prints one JSON document of what it wrote, and its lines on stderr", () => {
+  const dir = project({ images: ["src/assets/crystal-ball.png", "src/assets/heart.png"], files: { "other.png": board(1), "fade.png": fade() } });
+  const { version } = JSON.parse(readFileSync(join(plugin, "package.json"), "utf8"));
+  const document = (run) => {
+    assert.equal(run.stdout.split("\n").length, 2, run.stdout);
+    return JSON.parse(run.stdout);
+  };
+  const shrunk = slimdeer(dir, "src/assets/crystal-ball.png", "-o", "out.png", "--json");
+  assert.equal(shrunk.status, 0, shrunk.stderr);
+  const result = document(shrunk);
+  const original = readFileSync(join(dir, "src/assets/crystal-ball.png")).length;
+  assert.deepEqual(result, { schema: 1, version, input: "src/assets/crystal-ball.png", output: "out.png", outcome: "hit", score: result.score, original, compressed: readFileSync(join(dir, "out.png")).length, copiedAsIs: false, kept: null, error: null });
+  assert.ok(result.score >= 70);
+  assert.match(shrunk.stderr, /^src\/assets\/crystal-ball\.png → out\.png: 35 kB → /m);
+  // an image slimdeer can't make smaller is copied as it is
+  const heart = readFileSync(join(dir, "src/assets/heart.png")).length;
+  const copied = document(slimdeer(dir, "src/assets/heart.png", "-o", "heart.png", "--json"));
+  assert.deepEqual([copied.outcome, copied.score, copied.original, copied.compressed, copied.copiedAsIs], ["original", 100, heart, heart, true]);
+  // over a file git can't restore: the copy it kept, from here
+  const over = slimdeer(dir, "src/assets/crystal-ball.png", "-o", "other.png", "--json");
+  assert.equal(over.status, 0, over.stderr);
+  assert.match(document(over).kept, /^node_modules\/\.cache\/slimdeer\/originals\/[0-9a-f]{16}\/other\.png$/);
+  assert.match(over.stderr, /^slimdeer: git can't restore other\.png /m);
+  // and why it wrote nothing
+  const failed = slimdeer(dir, "fade.png", "-o", "fade.out.png", "--target", "85", "--json");
+  assert.equal(failed.status, 1, failed.stderr);
+  const error = "slimdeer 0.3.1 fails on this PNG's fade to transparent at --target 85 (a known bug, reported with a fix: https://github.com/heydeer/slimdeer/pull/9); nothing written";
+  assert.deepEqual(document(failed), { schema: 1, version, input: "fade.png", output: "fade.out.png", outcome: null, score: null, original: null, compressed: null, copiedAsIs: false, kept: null, error });
+});
+
+test("a write clears what writes cut short left in its folder, once stale, by the names slimdeer gives them alone", () => {
+  const dir = project({ images: ["src/assets/heart.png"] });
+  const folder = join(dir, "public");
+  const stale = new Date(Date.now() - 3_600_000);
+  const leave = (name, files) => {
+    const path = join(folder, name);
+    if (files) {
+      mkdirSync(path, { recursive: true });
+      for (const file of files) writeFileSync(join(path, file), "left");
+    } else writeFileSync(path, "left");
+    return path;
+  };
+  mkdirSync(folder, { recursive: true });
+  // save()'s temporary files, and the folder a WebP or AVIF copy is written in (convert.js)
+  for (const path of [leave(".hero.png.123.k2j4h5.tmp"), leave(".hero.webp.9.a.tmp"), leave(".slimdeer-Ab12Cd", ["hero.webp"]), leave(".slimdeer-Ef34Gh", []), leave(".team.png.1.b.tmp"), leave(".notes.txt.1.a.tmp"), leave("hero.png.1.a.tmp"), leave(".slimdeer-Zz99Yy", ["hero.png"]), leave(".slimdeer-cache", [])]) utimesSync(path, stale, stale);
+  // one another run may be writing now
+  leave(".logo.png.4.c.tmp");
+  const run = slimdeer(dir, "src/assets/heart.png", "-o", "public/heart.png");
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(readdirSync(folder).sort(), [".logo.png.4.c.tmp", ".notes.txt.1.a.tmp", ".slimdeer-Zz99Yy", ".slimdeer-cache", "heart.png", "hero.png.1.a.tmp"]);
 });
 
 test("arguments are checked: a mistake is one line, and where the help is", () => {
@@ -435,8 +487,9 @@ test("--json, --review and --open go only with what they belong to", () => {
   const dir = project({ images: ["src/assets/crystal-ball.png"] });
   const before = readFileSync(join(dir, "src/assets/crystal-ball.png"));
   const cases = [
-    [["src/assets/crystal-ball.png", "--json"], "--json requires --check"],
-    [["--flagged", "--json"], "--json requires --check"],
+    [["src/assets/crystal-ball.png", "--json"], "--json requires --check or -o"],
+    [["--flagged", "--json"], "--json requires --check or -o"],
+    [["src/assets/crystal-ball.png", "-o", "x.webp", "--json"], "--json goes with -o and a PNG or JPEG OUT, not WebP"],
     [["--review", "--check"], "--review cannot be combined with --check, -o or --json"],
     [["--review", "--json"], "--review cannot be combined with --check, -o or --json"],
     [["--review", "src/assets/crystal-ball.png", "-o", "x.png"], "--review cannot be combined with --check, -o or --json"],
@@ -466,7 +519,7 @@ test("the help covers every mode and option in 100 columns", () => {
   assert.match(help, /looks about the\s+same/);
   assert.match(help, /warms the lint's cache/);
   assert.match(help, /Images git can't restore are copied to node_modules\/\.cache\/slimdeer\/originals first,\nwhere they stay until node_modules is deleted \(npm ci deletes it\)\./);
-  // -o replaces what is at OUT, as cp does, and keeps no copy of it
+  // -o replaces what is at OUT, as cp does, after a copy of one git can't restore
   assert.match(help, /-o OUT +write to OUT, over any file there/);
   // an image slimdeer can't measure for a known bug of its engine isn't one the check couldn't check,
   // nor the review, which exits 2 where the check would
@@ -659,7 +712,7 @@ test("with --json, a mistake or an error that stops the run is a JSON document o
     // seen before the mistake parse() stops at
     [["--check", "--target", "200", "--json"], "--target must be auto or a number from 0 to 100, not 200"],
     [["--check", "--json", "--config", "missing.json"], `can't read config ${join(realpathSync(dir), "missing.json")}: no such file or folder`],
-    [["--json", "public/hero.png"], "--json requires --check"],
+    [["--json", "public/hero.png"], "--json requires --check or -o"],
   ];
   for (const [args, error] of cases) {
     const run = slimdeer(dir, ...args);

@@ -40,6 +40,10 @@
       "types": "./src/index.d.ts",
       "default": "./src/index.js"
     },
+    "./api": {
+      "types": "./src/api.d.ts",
+      "default": "./src/api.js"
+    },
     "./cli": "./bin/slimdeer.js"
   },
   "bin": {

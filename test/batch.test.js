@@ -11,7 +11,7 @@ import { fill, fillAll, fillConversions, lock, peakOf, pool } from "../src/batch
 import { convertKey, key, read } from "../src/cache.js";
 import { convert } from "../src/engine.js";
 import { dimensions } from "../src/images.js";
-import { animate, fade, gradient, plugin, project } from "./helpers.js";
+import { animate, fade, gradient, plugin, project, starved } from "./helpers.js";
 
 const batch = JSON.stringify(pathToFileURL(join(plugin, "src", "batch.js")).href);
 
@@ -199,11 +199,45 @@ test("an engine that panicked is replaced before the next image", async (t) => {
   const seen = watchEngines(t);
   const replies = new Map();
   await pool(jobs, { done: (job, reply) => replies.set(job.message.file, reply) });
-  assert.match(replies.get(files[1]).error, /unreachable/);
+  assert.match(replies.get(files[1]).error, /the engine stopped on this image/);
   assert.equal(replies.get(files[2]).outcome, "hit");
   const [first, second, third] = seen.threads;
   assert.equal(second, first);
   assert.notEqual(third, first);
+});
+
+test("an image an engine stops on is tried once more, alone on a fresh engine, then fails for this run only", () => {
+  // short of memory, the engine stops on hero.png (starved())
+  const dir = project({ images: ["public/hero.png"] });
+  const file = join(dir, "public", "hero.png");
+  writeFileSync(join(dir, "watch.mjs"), `
+    import { Worker } from "node:worker_threads";
+    import { pool } from ${batch};
+    const threads = [];
+    const postMessage = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (message) {
+      threads.push(this.threadId);
+      return postMessage.call(this, message);
+    };
+    const replies = [];
+    await pool([{ size: 1, peak: 1e6, message: { file: ${JSON.stringify(file)} } }], { done: (job, reply) => replies.push(reply) });
+    console.log(JSON.stringify({ threads, replies }));`);
+  const watched = starved(dir, join(dir, "watch.mjs"));
+  assert.equal(watched.status, 0, watched.stderr);
+  const { threads, replies } = JSON.parse(watched.stdout);
+  assert.equal(threads.length, 2);
+  assert.notEqual(threads[1], threads[0]);
+  assert.equal(replies.length, 1);
+  const stopped = "slimdeer couldn't compress this image: the engine stopped on this image (out of memory or a bug); it is tried again on the next run, and if it stops again, please report it at https://github.com/heydeer/slimdeer/issues";
+  assert.equal(replies[0].error, stopped);
+  // --check says so and exits 2; its failure isn't the next run's answer, which measures it again
+  const check = () => starved(dir, join(plugin, "bin", "slimdeer.js"), "--check");
+  const first = check();
+  assert.equal(first.status, 2, first.stderr);
+  assert.match(first.stderr, new RegExp(`^public/hero\\.png: ${stopped.replace(/[.()]/g, "\\$&")}$`, "m"));
+  const second = check();
+  assert.equal(second.status, 2, second.stderr);
+  assert.match(second.stderr, /^slimdeer: measuring 1 image not in the cache yet/m);
 });
 
 test("one pool measures several projects, each into its own cache folder", async () => {
@@ -460,7 +494,7 @@ test("a conversion an engine panics on is kept as a failure, and one whose image
   // counts as computed, and the changed one as failed
   const result = await fillConversions([{ failures: cache, format: "webp", jobs: [{ file: join(dir, "fade.png"), target: 70 }, { file: changing, target: 70 }] }]);
   assert.deepEqual([result.computed, result.cached, result.skipped, result.failed], [1, 0, 0, 1]);
-  const panic = "slimdeer couldn't write this image as WebP: unreachable (a bug in HeyDeer's slimdeer engine: please report it at https://github.com/heydeer/slimdeer/issues)";
+  const panic = "slimdeer couldn't write this image as WebP: the engine stopped on this image (out of memory or a bug)";
   const fadeKey = convertKey(readFileSync(join(dir, "fade.png")), 70, "webp");
   assert.deepEqual(read(cache, fadeKey), { format: "webp", skipped: panic, failed: true, known: "fade" });
   assert.deepEqual(readdirSync(cache), [`${fadeKey}.json`]);
