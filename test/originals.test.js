@@ -237,7 +237,8 @@ test("each image git can't put back is copied first, with git's reason, and the 
   }
   assert.equal(keptFolders(dir).length, 6);
   // the journal names each image and its copy, as the disk spells them, before the image was written
-  const physical = realpathSync(dir);
+  // .native, as the command resolves them: on Windows, it spells out a short name like RUNNER~1
+  const physical = realpathSync.native(dir);
   assert.deepEqual(journal(dir).sort((a, b) => a.image.localeCompare(b.image)), Object.keys(lines).sort().map((image) => ({ image: join(physical, image), copy: join(physical, keptAt(before[basename(image)], basename(image))) })));
   assert.match(shrunk.stderr, /^slimdeer: shrinking 7 images in place \(lossy; git can undo committed images, and any other is copied first\)$/m);
   assert.match(shrunk.stderr, /^slimdeer: 7 images, \d+ kB → \d+ B \(\d+ kB smaller\); kept 6 originals in node_modules\/\.cache\/slimdeer\/originals\.$/m);
@@ -529,7 +530,7 @@ test("-o writes OUT over any file there, as cp does, after a copy of one git can
   const { text, shell } = restoreCommand(copy, "other.png");
   assert.equal(over.stdout.split("\n")[1], `slimdeer: git can't restore other.png (untracked), so what was there is kept; to put it back, run${shell}: ${text}`);
   assert.deepEqual(readFileSync(join(dir, "other.png")), readFileSync(join(dir, "preview.png")));
-  assert.deepEqual(journal(dir), [{ image: join(realpathSync(dir), "other.png"), copy: join(realpathSync(dir), copy) }]);
+  assert.deepEqual(journal(dir), [{ image: join(realpathSync.native(dir), "other.png"), copy: join(realpathSync.native(dir), copy) }]);
   run(dir, text);
   assert.deepEqual(readFileSync(join(dir, "other.png")), board(1));
   if (!WINDOWS) {
