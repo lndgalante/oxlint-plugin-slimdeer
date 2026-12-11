@@ -18,14 +18,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
       - uses: lndgalante/oxlint-plugin-slimdeer@v0
         with:
           comment: "true"
 ```
 
 *(Pin `@v0` to track stable `0.x` releases automatically, or pin an exact release tag or commit SHA.)*
+
+The default checkout is enough: the action fetches the one commit it compares with. On `pull_request`, it checks what the pull request changes, its merge commit against the base branch it merges into (`HEAD^1..HEAD`), however far the base moved since the branch was made. On `push`, it checks the pushed commits (from `github.event.before`), and on `merge_group`, the group's (from its `base_sha`). Elsewhere, or for a new branch's first push, it checks every image and says so in a notice. The `since` input picks another ref, or `all`. It needs `node` on the runner, which GitHub-hosted runners have; elsewhere, add `actions/setup-node` first.
 
 ## 1. Fast PR-only check (no committed cache needed)
 

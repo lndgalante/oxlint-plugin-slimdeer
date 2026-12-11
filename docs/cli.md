@@ -12,7 +12,7 @@ npx oxlint-plugin-slimdeer --check public src/assets
 npx oxlint-plugin-slimdeer --check --config .oxlintrc.json
 npx oxlint-plugin-slimdeer --check --staged
 npx oxlint-plugin-slimdeer --check --since origin/main
-git diff --name-only --diff-filter=ACMR | npx oxlint-plugin-slimdeer --check --stdin
+git diff -z --name-only --diff-filter=ACMR | npx oxlint-plugin-slimdeer --check --stdin
 npx oxlint-plugin-slimdeer --check --jobs 2 --json > images.json
 ```
 
@@ -27,14 +27,16 @@ npx oxlint-plugin-slimdeer --check --jobs 2 --json > images.json
 | `--cache-dir PATH` | `node_modules/.cache/slimdeer` | Cache folder from each package, or an absolute path. Copies existing local results into it. |
 | `--config FILE` | none | Read `target`, `minSavedBytes`, `minSavedPercent`, `exclude`, and `settings.slimdeer.cacheDir` from an oxlint JSON/JSONC config (following relative `extends`). Explicit CLI flags override it (`--exclude` appends). |
 | `--staged` | off | Measure the PNG and JPEG bytes in Git's index (scoped to `cwd` or optional `[PATH...]`), including an image you edited or removed locally after staging it. |
-| `--since REF` | none | Check only PNGs and JPEGs added or changed since git `REF` (scoped to `cwd` or optional `[PATH...]`; uses merge-base with `HEAD` for a single ref, or passes `A..B` / `A...B` as typed). |
-| `--stdin` | off | Read file or folder paths from stdin (NUL-separated if any NUL byte is present, else one per line, preserving spaces in filenames). |
+| `--since REF` | none | Check only PNGs and JPEGs added or changed since git `REF` (scoped to `cwd` or optional `[PATH...]`). A single ref is compared from its merge-base with `HEAD` to the working tree, untracked images that `.gitignore` doesn't leave out included; where there is no merge-base (a shallow clone), it warns on stderr and compares with `REF` itself. `A..B` / `A...B` compare those commits as typed. A pure rename isn't a change. |
+| `--stdin` | off | Read file or folder paths from stdin (NUL-separated if any NUL byte is present, else one per line, preserving spaces in filenames; a line in C's quotes, as `git diff --name-only` writes a non-ASCII name, is unquoted). |
 | `--jobs N` | up to 8 cores | Cap parallel worker threads (also configurable via `SLIMDEER_JOBS` for CLI and linter runs). |
 | `--json` | off | Print one JSON document on stdout (`--check` only). |
 | `--github` | off | Emit GitHub Actions `::warning` / `::error` annotations on the image files themselves (`--check` only). |
 | `--format webp\|avif` | none | Compare each image as WebP or AVIF against its PNG/JPEG shrink at the same quality ([WebP and AVIF](webp-avif.md)). |
 
-Option values accept spaces or `=` (`--target 80` or `--target=80`). Run bare, the command prints a short front-door summary and exits `2`. Mistyped options suggest corrections (`did you mean`), and bare words like `check` or `init` stop before work when no file has that name.
+Option values accept spaces or `=` (`--target 80`, `--target=80`, `-o=out.png`). An option given twice is a mistake, except `--exclude`, which adds up. Run bare, the command prints a short front-door summary and exits `2`. Mistyped options suggest corrections (`did you mean`), and bare words like `check` or `init` stop before work when no file has that name. A path with `*` or `?` that names no file, as a quoted glob or any glob on Windows reaches the command, stands for the PNGs and JPEGs it matches, with `--exclude`'s patterns (`'public/*.png'`, `'src/**/*.jpg'`).
+
+In GitHub Actions (`GITHUB_ACTIONS=true`), a printed line that would start with `::` gets `./` in front (the same path), and a `##[` in one an invisible U+200B after its `##`, so that no file name makes a line the runner reads as a workflow command. `--github`'s annotations are left as they are, and JSON writes such a `[` as `\u005b`, which parses back the same.
 
 ### Packages, exclusions and odd files
 
@@ -46,11 +48,13 @@ slimdeer 0.3.1's two known bugs (flat-color JPEGs, [slimdeer#10](https://github.
 |---|---|
 | `0` | No image clears both thresholds, or no images matched. |
 | `1` | At least one image clears both thresholds. |
-| `2` | Usage mistake, invalid `--config` or git ref, unreadable path, non-PNG/JPEG file (including Git LFS pointer), conflicting `--format` destinations, or an engine/measurement error (known engine bugs aside). |
+| `2` | Usage mistake, invalid `--config` or git ref, unreadable path, non-PNG/JPEG file (including Git LFS pointer), conflicting `--format` destinations, an engine/measurement error (known engine bugs aside), or any other error that stops the run. |
 
 ### JSON
 
-`--check --json` prints one JSON line on stdout (progress and errors go to stderr). A usage mistake prints nothing on stdout and exits `2`.
+`--check --json` prints one JSON line on stdout (progress and errors go to stderr).
+
+When the run stops before it can check (a usage mistake, a bad `--config`, a git ref that isn't one, `--since` or `--staged` outside a git repository, an unexpected crash), the command exits `2` and, with `--json`, prints `{"schema":1,"error":"…"}` on stdout instead of the document below: `error` is the line it prints on stderr, without the `oxlint-plugin-slimdeer: ` in front. Tell the two apart by the `error` key. An image or folder that couldn't be checked is no such error: it goes in `errors[]` of the full document, also with exit code `2`.
 
 The JSON is a versioned contract under `schema` (now `1`). While `schema` stays `1`, no field listed below or in [Its JSON](webp-avif.md#its-json) is removed, renamed, or changed in type or meaning; new fields may appear in any release. `looks`, `reason` and `message` are human prose: branch on `quality`, `outcome`, `bug`, the lists, and the exit code.
 
@@ -138,6 +142,13 @@ npx oxlint-plugin-slimdeer --init
 npx oxlint-plugin-slimdeer --init --write
 npx oxlint-plugin-slimdeer --init --skill
 npx oxlint-plugin-slimdeer --init --write --skill
+npx oxlint-plugin-slimdeer --init --skill --force
 ```
 
-Prints instructions to enable editor warnings or image checks with the project's Vite+, ESLint, Biome, or oxlint setup (detecting `npm`, `pnpm`, `bun`, or `yarn`, plus monorepo workspace roots). With `--write`, creates or merges `.oxlintrc.json`, creates `eslint.config.mjs` / `eslint.config.cjs` (automatically adding JSX parsing when JSX or React/Preact/Solid/Qwik is detected), or adds `"check:images"` to `package.json` for Biome without clobbering existing comments or custom JS expressions. With `--skill`, copies the bundled `SKILL.md` directly into `.agents/skills/oxlint-plugin-slimdeer/SKILL.md` on Node 20+ without needing an external installer. To check only the images changed in a pull request, use the [CI workflow](ci.md#1-fast-pr-only-check-no-committed-cache-needed).
+Prints instructions to enable editor warnings or image checks with the project's Vite+, ESLint, Biome, or oxlint setup (detecting `npm`, `pnpm`, `bun`, or `yarn`, plus monorepo workspace roots). Run it from the folder that holds the project's lint config, a monorepo's root usually, and review `git diff` afterwards.
+
+With `--write`, it merges into the `.oxlintrc.json` that governs the folder, looking up to the git repository's top (else the workspace's root): in a workspace package, that's the root's config, which a new one in the package would replace. Without one, it creates `.oxlintrc.json`. For ESLint, it creates `eslint.config.mjs` / `eslint.config.cjs` (adding JSX parsing when JSX or React/Preact/Solid/Qwik is detected) where no ESLint config governs the folder. For Biome, it adds `"check:images"` to `package.json`, keeping its indent and line endings. It never edits a config in code (`eslint.config.*`, `oxlint.config.ts`, `vite.config.ts`), nor JSONC with comments or trailing commas, and it creates no `eslint.config.mjs` next to an old-style `.eslintrc*` or a `package.json` `eslintConfig`, which ESLint 8.57 and later would then stop reading.
+
+With `--skill`, copies the bundled `SKILL.md` into `.agents/skills/oxlint-plugin-slimdeer/SKILL.md` at the workspace or project root on Node 20+ without needing an external installer, and into `.claude/skills/oxlint-plugin-slimdeer/SKILL.md` too where that root has a `.claude` folder (Claude Code reads skills there). A `SKILL.md` there that differs from the bundled one (edited, or another version's) is left as it is unless `--force` is given.
+
+Whenever it writes nothing, its output starts with `Nothing written:`, then says why (and, where a step is left, prints the instructions). Exit codes: `0` when the config or skill is in place, written now or already there; `1` when it wrote nothing and a step is left to do by hand; `2` on a usage mistake or an error. `--init` alone exits `0`. To check only the images changed in a pull request, use the [CI workflow](ci.md#1-fast-pr-only-check-no-committed-cache-needed).

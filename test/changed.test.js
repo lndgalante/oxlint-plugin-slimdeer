@@ -332,3 +332,89 @@ test("--staged resolves parent/sibling paths accurately even when cwd is a symli
     found.index?.close();
   }
 });
+
+test("--since REF counts untracked images too, but not ignored ones nor pure renames, and --staged stays staged only", () => {
+  const dir = project({ images: [], files: { "public/hero.png": board(1), "public/moved.png": board(2), ".gitignore": "ignored/\n" } });
+  initRepo(dir);
+  const since = () => {
+    const run = slimdeer(dir, "--check", "--since", "HEAD", "--json");
+    assert.notEqual(run.status, 2, run.stderr);
+    return JSON.parse(run.stdout).images.map(({ file }) => file).sort();
+  };
+  // a new image nobody added to git yet is a change since HEAD; one .gitignore leaves out isn't
+  writeFileSync(join(dir, "public/new.png"), board(3));
+  mkdirSync(join(dir, "ignored"));
+  writeFileSync(join(dir, "ignored/build.png"), board(4));
+  assert.deepEqual(since(), ["public/new.png"]);
+  const staged = slimdeer(dir, "--check", "--staged", "--json");
+  assert.equal(staged.status, 0, staged.stderr);
+  assert.deepEqual(JSON.parse(staged.stdout).images, []);
+  // a rename that keeps the bytes changes no image; one that changes them does
+  git(dir, "mv", "public/moved.png", "public/renamed.png");
+  git(dir, "add", "public/new.png");
+  git(dir, "commit", "-m", "rename");
+  const renamed = slimdeer(dir, "--check", "--since", "HEAD~1", "--json");
+  assert.equal(renamed.status, 1, renamed.stderr);
+  assert.deepEqual(JSON.parse(renamed.stdout).images.map(({ file }) => file), ["public/new.png"]);
+  const range = slimdeer(dir, "--check", "--since", "HEAD~1..HEAD", "--json");
+  assert.deepEqual(JSON.parse(range.stdout).images.map(({ file }) => file), ["public/new.png"]);
+  git(dir, "mv", "public/renamed.png", "public/again.png");
+  writeFileSync(join(dir, "public/again.png"), Buffer.concat([board(2), Buffer.from("trailing")]));
+  git(dir, "add", "public/again.png");
+  assert.deepEqual(since(), ["public/again.png"]);
+});
+
+test("--since REF with no commit in common with HEAD says so, then compares with REF itself", () => {
+  const dir = project({ images: [], files: { "old.png": board(1) } });
+  initRepo(dir);
+  git(dir, "checkout", "--orphan", "other");
+  git(dir, "rm", "-rfq", "--cached", ".");
+  unlinkSync(join(dir, "old.png"));
+  writeFileSync(join(dir, "new.png"), board(2));
+  git(dir, "add", "new.png");
+  git(dir, "commit", "-m", "unrelated");
+  const run = slimdeer(dir, "--check", "--since", "main", "--json");
+  assert.equal(run.status, 1, run.stderr);
+  assert.match(run.stderr, /^oxlint-plugin-slimdeer: warning: found no commit that main and HEAD share \(a shallow clone\? fetch more history, or in GitHub Actions check out with fetch-depth: 0\)/m);
+  assert.deepEqual(JSON.parse(run.stdout).images.map(({ file }) => file), ["new.png"]);
+  // with --github, an annotation on the run says it too
+  const github = slimdeer(dir, "--check", "--since", "main", "--github");
+  assert.match(github.stdout, /^::warning title=slimdeer::found no commit that main and HEAD share/m);
+});
+
+test("--since and --staged errors are JSON with --json, and --stdin reads git's C-quoted names", () => {
+  const dir = project({ images: [], files: { "café.png": board(1) } });
+  const outside = slimdeer(dir, "--check", "--since", "main", "--json");
+  assert.equal(outside.status, 2);
+  assert.deepEqual(JSON.parse(outside.stdout), { schema: 1, error: "not in a git repository" });
+  initRepo(dir);
+  const bad = slimdeer(dir, "--check", "--since", "no-such-ref", "--json");
+  assert.equal(bad.status, 2);
+  assert.deepEqual(JSON.parse(bad.stdout), { schema: 1, error: "unknown git revision no-such-ref" });
+  // git diff --name-only, without -z, quotes a name with a byte outside ASCII
+  const quoted = spawnSync(process.execPath, [join(plugin, "bin/slimdeer.js"), "--check", "--stdin", "--json"], { cwd: dir, input: '"caf\\303\\251.png"\n', encoding: "utf8", timeout: 60_000 });
+  assert.equal(quoted.status, 1, quoted.stderr);
+  assert.deepEqual(JSON.parse(quoted.stdout).images.map(({ file }) => file.normalize("NFC")), ["café.png"]);
+});
+
+test("in GitHub Actions, no path the check prints makes a line the runner reads as a workflow command", { skip: process.platform === "win32" }, () => {
+  const dir = project({ images: [], files: { "::warning::x/hero.png": board(1), "a##[error]b/hero.png": board(2) } });
+  const run = (...args) => spawnSync(process.execPath, [join(plugin, "bin/slimdeer.js"), "--check", ...args], { cwd: dir, encoding: "utf8", timeout: 60_000, env: { ...process.env, GITHUB_ACTIONS: "true" } });
+  const lines = run("::warning::x", "a##[error]b", " ::error::gone.png");
+  assert.equal(lines.status, 2, lines.stderr);
+  // the runner splits at \r too, trims the spaces in front, and reads the older ##[ anywhere
+  for (const line of `${lines.stdout}${lines.stderr}`.split(/\r\n|\r|\n/)) {
+    assert.doesNotMatch(line, /^\s*::/, line);
+    assert.ok(!line.includes("##["), line);
+  }
+  // ./ in front names the same path
+  assert.match(lines.stdout, /^\.\/::warning::x\/hero\.png: could be /m);
+  assert.match(lines.stderr, /^\.\/ ::error::gone\.png: no such file or folder$/m);
+  // JSON reads back each path as it is, and --github's annotations are commands still, on purpose
+  const json = run("--json", "::warning::x", "a##[error]b");
+  assert.ok(!json.stdout.includes("##["));
+  assert.deepEqual(JSON.parse(json.stdout).images.map(({ file }) => file).sort(), ["::warning::x/hero.png", "a##[error]b/hero.png"]);
+  const github = run("--github", "::warning::x");
+  assert.match(github.stdout, /^::warning file=%3A%3Awarning%3A%3Ax\/hero\.png,title=slimdeer::hero\.png: could be /m);
+  assert.match(github.stdout, /^\.\/::warning::x\/hero\.png: could be /m);
+});

@@ -4,3 +4,5 @@
   entry: oxlint-plugin-slimdeer --check --
   language: node
   types_or: [png, jpeg]
+  # one process for all the files: parallel ones would each wait on the same project's lock
+  require_serial: true

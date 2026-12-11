@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
@@ -167,6 +167,8 @@ test(".pre-commit-hooks.yaml entry resolves from PATH in external repos and hand
   const hooks = readFileSync(join(plugin, ".pre-commit-hooks.yaml"), "utf8");
   const entry = /^\s*entry:\s*(.+)$/m.exec(hooks)?.[1]?.trim();
   assert.equal(entry, "oxlint-plugin-slimdeer --check --");
+  // one process for every file: pre-commit would otherwise start several, each waiting on the same lock
+  assert.match(hooks, /^  require_serial: true$/m);
 
   const externalRepo = project({ images: [], files: { "-hero.png": board(1) } });
   const binDir = join(externalRepo, ".fake-node-env-bin");
@@ -183,4 +185,103 @@ test(".pre-commit-hooks.yaml entry resolves from PATH in external repos and hand
   });
   assert.equal(res.status, 1, res.stderr || res.stdout);
   assert.match(res.stdout, /-hero\.png: could be /);
+});
+
+test("action.yml checks what a pull request, a push or a merge group changed, from the commit actions/checkout fetches alone", { skip: process.platform === "win32" }, () => {
+  const action = readFileSync(join(plugin, "action.yml"), "utf8");
+  const script = action.split("      run: |\n")[1].split("\n\n    - name: Update sticky PR comment")[0].replace(/^ {8}/gm, "");
+  const git = (cwd, ...args) => {
+    const res = spawnSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8" });
+    assert.equal(res.status, 0, `git ${args.join(" ")}\n${res.stderr}`);
+    return res.stdout.trim();
+  };
+  // the repository on GitHub: a PR adds pr.png; after GitHub made its merge commit, main changed hero.png
+  const origin = project({ images: [], files: { "public/hero.png": board(1), "public/old.png": board(2) } });
+  git(origin, "init", "-q", "-b", "main");
+  git(origin, "add", "-A");
+  git(origin, "commit", "-qm", "Base");
+  const base = git(origin, "rev-parse", "HEAD");
+  git(origin, "checkout", "-qb", "pr");
+  writeFileSync(join(origin, "public/pr.png"), board(3));
+  git(origin, "add", "-A");
+  git(origin, "commit", "-qm", "Add pr.png");
+  git(origin, "checkout", "-q", "main");
+  git(origin, "merge", "-q", "--no-ff", "pr", "-m", "Merge pr into main");
+  const merge = git(origin, "rev-parse", "HEAD");
+  git(origin, "update-ref", "refs/pull/1/merge", merge);
+  git(origin, "reset", "-q", "--hard", base);
+  writeFileSync(join(origin, "public/hero.png"), board(4));
+  git(origin, "commit", "-qam", "Change hero.png");
+
+  // actions/checkout on pull_request: the merge commit alone, detached
+  const pr = project({ images: [] });
+  for (const name of readdirSync(pr)) unlinkSync(join(pr, name));
+  git(pr, "init", "-q");
+  git(pr, "remote", "add", "origin", `file://${origin}`);
+  git(pr, "fetch", "-q", "--no-tags", "--depth=1", "origin", `+${merge}:refs/remotes/pull/1/merge`);
+  git(pr, "checkout", "-q", merge);
+  const temp = join(pr, ".runner");
+  mkdirSync(temp);
+  const env = (cwd, more) => ({
+    ...process.env,
+    GITHUB_ACTION_PATH: plugin,
+    GITHUB_WORKSPACE: cwd,
+    GITHUB_OUTPUT: join(temp, "output"),
+    GITHUB_STEP_SUMMARY: join(temp, "summary.md"),
+    RUNNER_TEMP: temp,
+    GITHUB_BASE_REF: "",
+    GITHUB_SHA: "",
+    GITHUB_EVENT_NAME: "",
+    EVENT_BEFORE: "",
+    MERGE_GROUP_BASE: "",
+    INPUT_PATHS: "",
+    INPUT_SINCE: "",
+    INPUT_CONFIG: "",
+    INPUT_TARGET: "",
+    INPUT_FORMAT: "",
+    INPUT_EXCLUDE: "",
+    INPUT_CACHE_DIR: "",
+    INPUT_JOBS: "",
+    INPUT_FAIL_ON_FINDINGS: "true",
+    ...more,
+  });
+  const run = (cwd, more) => {
+    writeFileSync(join(temp, "output"), "");
+    writeFileSync(join(temp, "summary.md"), "");
+    return spawnSync("/bin/bash", ["-e", "-c", script], { cwd, encoding: "utf8", env: env(cwd, more) });
+  };
+  const annotated = ({ stdout }) => [...stdout.matchAll(/^::warning file=([^,]+),/gm)].map(([, file]) => file).sort();
+
+  const pull = run(pr, { GITHUB_EVENT_NAME: "pull_request", GITHUB_BASE_REF: "main", GITHUB_SHA: merge });
+  assert.equal(pull.status, 1, pull.stderr || pull.stdout);
+  // the PR's own image, not hero.png, which main changed after the PR branched
+  assert.deepEqual(annotated(pull), ["public/pr.png"]);
+  assert.doesNotMatch(pull.stderr, /warning/);
+
+  // actions/checkout on push: the pushed commit alone; github.event.before is the commit before it
+  const push = project({ images: [] });
+  for (const name of readdirSync(push)) unlinkSync(join(push, name));
+  git(push, "init", "-q");
+  git(push, "remote", "add", "origin", `file://${origin}`);
+  git(push, "fetch", "-q", "--no-tags", "--depth=1", "origin", "+refs/heads/main:refs/remotes/origin/main");
+  git(push, "checkout", "-q", "origin/main");
+  mkdirSync(join(push, ".runner"));
+  const pushed = run(push, { GITHUB_EVENT_NAME: "push", EVENT_BEFORE: base });
+  assert.equal(pushed.status, 1, pushed.stderr || pushed.stdout);
+  assert.deepEqual(annotated(pushed), ["public/hero.png"]);
+  const queued = run(push, { GITHUB_EVENT_NAME: "merge_group", MERGE_GROUP_BASE: base });
+  assert.equal(queued.status, 1, queued.stderr || queued.stdout);
+  assert.deepEqual(annotated(queued), ["public/hero.png"]);
+  // a new branch has no commit before it: every image, and a notice that says why
+  const created = run(push, { GITHUB_EVENT_NAME: "push", EVENT_BEFORE: "0".repeat(40) });
+  assert.equal(created.status, 1, created.stderr || created.stdout);
+  assert.match(created.stdout, /^::notice title=slimdeer::No commit before this push to compare with/m);
+  assert.deepEqual(annotated(created), ["public/hero.png", "public/old.png"]);
+
+  // no node on the runner: one clear error, and the exit code the comment step reads
+  writeFileSync(join(temp, "output"), "");
+  const bare = spawnSync("/bin/bash", ["-e", "-c", script], { cwd: pr, encoding: "utf8", env: { ...env(pr, {}), PATH: temp } });
+  assert.equal(bare.status, 2, bare.stderr || bare.stdout);
+  assert.match(bare.stdout, /^::error title=slimdeer::node isn't on this runner's PATH/m);
+  assert.equal(readFileSync(join(temp, "output"), "utf8").trim(), "code=2");
 });

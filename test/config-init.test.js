@@ -1,7 +1,7 @@
 // --config (loading target, thresholds, exclude and cacheDir from an oxlint config), --init
 // (printing tailored setup instructions without modifying files), and --jobs / SLIMDEER_JOBS.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { workerLimit } from "../src/batch.js";
@@ -181,23 +181,24 @@ test("--init --write creates or updates oxlint, ESLint and Biome configs safely 
   const jsonc = '// keep this comment\n{\n  "rules": {}\n}\n';
   writeFileSync(join(oxDir, ".oxlintrc.jsonc"), jsonc);
   const preserved = writeInit(oxDir, {});
-  assert.match(preserved, /contains comments, so it was left untouched/);
+  assert.equal(preserved.done, false);
+  assert.match(preserved.text, /^Nothing written: \.oxlintrc\.jsonc has comments or trailing commas, which rewriting it would drop\. To set it up by hand:\n\noxlint-plugin-slimdeer setup \(oxlint\)/);
   assert.equal(readFileSync(join(oxDir, ".oxlintrc.jsonc"), "utf8"), jsonc);
 
   // 3. ESLint config creation (.mjs and .cjs)
   const esMjsDir = project({ images: [], files: { "package.json": JSON.stringify({ devDependencies: { eslint: "^10.0.0" } }) } });
   unlinkSync(join(esMjsDir, "eslint.config.js"));
-  assert.match(writeInit(esMjsDir, {}), /Created eslint\.config\.mjs/);
+  assert.match(writeInit(esMjsDir, {}).text, /Created eslint\.config\.mjs/);
   assert.match(readFileSync(join(esMjsDir, "eslint.config.mjs"), "utf8"), /export default \[\n  slimdeer\.configs\.recommended,\n\];/);
 
   const esCjsDir = project({ images: [], files: { "package.json": JSON.stringify({ type: "commonjs", devDependencies: { eslint: "^10.0.0" } }) } });
   unlinkSync(join(esCjsDir, "eslint.config.js"));
-  assert.match(writeInit(esCjsDir, {}), /Created eslint\.config\.cjs/);
+  assert.match(writeInit(esCjsDir, {}).text, /Created eslint\.config\.cjs/);
   assert.match(readFileSync(join(esCjsDir, "eslint.config.cjs"), "utf8"), /module\.exports = \[\n  slimdeer\.configs\.recommended,\n\];/);
 
   // 4. Biome package.json script addition
   const biomeDir = project({ images: [], files: { "package.json": JSON.stringify({ devDependencies: { "@biomejs/biome": "^2.0.0" } }, null, 2) } });
-  assert.match(writeInit(biomeDir, {}), /Added "check:images" script to package\.json/);
+  assert.match(writeInit(biomeDir, {}).text, /Added "check:images" script to package\.json/);
   assert.equal(JSON.parse(readFileSync(join(biomeDir, "package.json"), "utf8")).scripts["check:images"], "oxlint-plugin-slimdeer --check");
 
   // 5. React / JSX ESLint project gets JSX parserOptions automatically and lints .jsx files
@@ -212,7 +213,7 @@ test("--init --write creates or updates oxlint, ESLint and Biome configs safely 
   unlinkSync(join(reactEsDir, "eslint.config.js"));
   mkdirSync(join(reactEsDir, "node_modules"));
   symlinkSync(plugin, join(reactEsDir, "node_modules", "oxlint-plugin-slimdeer"), "junction");
-  assert.match(writeInit(reactEsDir, {}), /Created eslint\.config\.mjs/);
+  assert.match(writeInit(reactEsDir, {}).text, /Created eslint\.config\.mjs/);
   assert.match(readFileSync(join(reactEsDir, "eslint.config.mjs"), "utf8"), /ecmaFeatures: \{ jsx: true \}/);
   assert.deepEqual(names(eslint(reactEsDir, "src")), ["hero.png"]);
 
@@ -299,4 +300,108 @@ test("workerLimit and --jobs respect explicit worker counts and SLIMDEER_JOBS", 
   assert.equal(slimdeer(dir, "--check", "--jobs", "0").status, 2);
   assert.equal(slimdeer(dir, "--check", "--jobs", "abc").status, 2);
   assert.equal(slimdeer(dir, "--jobs=2", "a.png", "b.png").status, 0);
+});
+
+test("--init --write in a workspace package merges into the config above it, which a new one there would replace", () => {
+  const dir = project({
+    images: [],
+    files: {
+      "package.json": JSON.stringify({ private: true, workspaces: ["packages/*"], devDependencies: { oxlint: "1.90.0" } }),
+      ".oxlintrc.json": JSON.stringify({ rules: { "no-debugger": "error" } }, null, 2),
+      "packages/web/package.json": JSON.stringify({ name: "web" }),
+    },
+  });
+  const web = join(dir, "packages/web");
+  const run = slimdeer(web, "--init", "--write");
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /^Updated \.\.\/\.\.\/\.oxlintrc\.json with slimdeer\/compressible-image\./);
+  assert.ok(!existsSync(join(web, ".oxlintrc.json")));
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, ".oxlintrc.json"), "utf8")), {
+    rules: { "no-debugger": "error", "slimdeer/compressible-image": "warn" },
+    jsPlugins: ["oxlint-plugin-slimdeer"],
+  });
+  assert.match(slimdeer(web, "--init").stdout, /Merge into \.\.\/\.\.\/\.oxlintrc\.json/);
+  // already there: nothing to do, and it says so first
+  const again = slimdeer(web, "--init", "--write");
+  assert.equal(again.status, 0, again.stderr);
+  assert.match(again.stdout, /^Nothing written: \.\.\/\.\.\/\.oxlintrc\.json already configures slimdeer\/compressible-image\./);
+
+  // ESLint's config is code: nothing is written, in the package or above, and the guide names it
+  const eslintDir = project({
+    images: [],
+    files: {
+      "package.json": JSON.stringify({ private: true, type: "module", workspaces: ["packages/*"], devDependencies: { eslint: "10.14.0" } }),
+      "packages/web/package.json": JSON.stringify({ name: "web" }),
+    },
+  });
+  unlinkSync(join(eslintDir, ".oxlintrc.json"));
+  const config = "export default [{ rules: { \"no-debugger\": \"error\" } }];\n";
+  writeFileSync(join(eslintDir, "eslint.config.js"), config);
+  const manual = slimdeer(join(eslintDir, "packages/web"), "--init", "--write");
+  assert.equal(manual.status, 1, manual.stderr);
+  assert.match(manual.stdout, /^Nothing written: \.\.\/\.\.\/eslint\.config\.js is code, which --write doesn't edit/);
+  assert.match(manual.stdout, /Merge into \.\.\/\.\.\/eslint\.config\.js:/);
+  assert.deepEqual(readdirSync(join(eslintDir, "packages/web")), ["package.json"]);
+  assert.equal(readFileSync(join(eslintDir, "eslint.config.js"), "utf8"), config);
+});
+
+test("--init --write leaves an old-style ESLint config alone, which a new eslint.config.mjs would switch off", () => {
+  for (const [files, named] of [
+    [{ ".eslintrc.json": JSON.stringify({ rules: { eqeqeq: "error" } }) }, /^Nothing written: \.eslintrc\.json is an old-style ESLint config/],
+    [{}, /^Nothing written: package\.json's eslintConfig is an old-style ESLint config/],
+  ]) {
+    const eslintConfig = files[".eslintrc.json"] ? undefined : { rules: {} };
+    const dir = project({ images: [], files: { "package.json": JSON.stringify({ devDependencies: { eslint: "9.39.0" }, eslintConfig }), ...files } });
+    unlinkSync(join(dir, "eslint.config.js"));
+    const run = slimdeer(dir, "--init", "--write");
+    assert.equal(run.status, 1, run.stderr);
+    assert.match(run.stdout, named);
+    assert.match(run.stdout, /Move .* to a flat config first \(ESLint 9 reads no other/);
+    assert.ok(!readdirSync(dir).some((name) => name.startsWith("eslint.config.")));
+  }
+});
+
+test("--init --write keeps package.json's line ends and indent, and says when it wrote nothing", () => {
+  const raw = '{\r\n    "name": "b",\r\n    "devDependencies": {\r\n        "@biomejs/biome": "2.0.0"\r\n    }\r\n}\r\n';
+  const dir = project({ images: [], files: { "package.json": raw } });
+  unlinkSync(join(dir, ".oxlintrc.json"));
+  unlinkSync(join(dir, "eslint.config.js"));
+  const run = slimdeer(dir, "--init", "--write");
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(readFileSync(join(dir, "package.json"), "utf8"), '{\r\n    "name": "b",\r\n    "devDependencies": {\r\n        "@biomejs/biome": "2.0.0"\r\n    },\r\n    "scripts": {\r\n        "check:images": "oxlint-plugin-slimdeer --check"\r\n    }\r\n}\r\n');
+  const again = slimdeer(dir, "--init", "--write");
+  assert.equal(again.status, 0, again.stderr);
+  assert.match(again.stdout, /^Nothing written: package\.json already defines "check:images"\./);
+  // and a tab-indented .oxlintrc.json stays tab-indented
+  const tabs = project({ images: [], files: { "package.json": JSON.stringify({ devDependencies: { oxlint: "1.90.0" } }), ".oxlintrc.json": '{\n\t"rules": {\n\t\t"eqeqeq": "error"\n\t}\n}\n' } });
+  assert.equal(slimdeer(tabs, "--init", "--write").status, 0);
+  assert.equal(readFileSync(join(tabs, ".oxlintrc.json"), "utf8"), '{\n\t"rules": {\n\t\t"eqeqeq": "error",\n\t\t"slimdeer/compressible-image": "warn"\n\t},\n\t"jsPlugins": [\n\t\t"oxlint-plugin-slimdeer"\n\t]\n}\n');
+  // Vite+ keeps it in code: the guide, after the words a script can tell it by
+  const vite = project({ images: [], files: { "package.json": JSON.stringify({ devDependencies: { "vite-plus": "1.0.0" } }), "vite.config.ts": "export default {};\n" } });
+  const guide = slimdeer(vite, "--init", "--write");
+  assert.equal(guide.status, 1, guide.stderr);
+  assert.match(guide.stdout, /^Nothing written: Vite\+ keeps its lint settings in vite\.config\.ts/);
+});
+
+test("--init --skill never replaces a SKILL.md that differs from its own without --force", () => {
+  const dir = project({ images: [], files: { "package.json": "{}" } });
+  mkdirSync(join(dir, ".claude"));
+  const bundled = readFileSync(join(plugin, "skills/oxlint-plugin-slimdeer/SKILL.md"), "utf8");
+  const agents = join(dir, ".agents/skills/oxlint-plugin-slimdeer/SKILL.md");
+  const claude = join(dir, ".claude/skills/oxlint-plugin-slimdeer/SKILL.md");
+  const first = slimdeer(dir, "--init", "--skill");
+  assert.equal(first.status, 0, first.stderr);
+  assert.equal(first.stdout, "Installed agent skill to .agents/skills/oxlint-plugin-slimdeer/SKILL.md and .claude/skills/oxlint-plugin-slimdeer/SKILL.md.\n");
+  writeFileSync(claude, `${bundled}\nOur own note.\n`);
+  const kept = slimdeer(dir, "--init", "--skill");
+  assert.equal(kept.status, 1, kept.stderr);
+  assert.match(kept.stdout, /^Nothing written: the agent skill is already up to date at \.agents\/skills\/oxlint-plugin-slimdeer\/SKILL\.md\.\n\.claude\/skills\/oxlint-plugin-slimdeer\/SKILL\.md differs from the SKILL\.md this version brings/);
+  assert.match(readFileSync(claude, "utf8"), /Our own note/);
+  assert.equal(slimdeer(dir, "--init", "--force").status, 2);
+  assert.equal(slimdeer(dir, "--check", "--force").status, 2);
+  const forced = slimdeer(dir, "--init", "--skill", "--force");
+  assert.equal(forced.status, 0, forced.stderr);
+  assert.match(forced.stdout, /^Installed agent skill to \.claude\/skills\/oxlint-plugin-slimdeer\/SKILL\.md\./);
+  assert.equal(readFileSync(claude, "utf8"), bundled);
+  assert.equal(readFileSync(agents, "utf8"), bundled);
 });

@@ -38,7 +38,7 @@ npx oxlint-plugin-slimdeer --check --json public/hero.png src/assets  # only the
 - stdout is one JSON line; progress goes to stderr.
 - The first run measures each image, up to 8 at a time (in slimdeer's benchmark, a median image took 3.3 s of one core, a 12 MP camera photo 31 s); results are then cached by content in `node_modules/.cache/slimdeer`. Allow minutes on a big repository, and don't start a second run meanwhile: it waits for the first.
 - A project without `node_modules` gets one for the cache, whose `.gitignore` keeps it out of `git status`. If git shows `?? node_modules/` anyway, suggest ignoring it; never commit it.
-- Exit 0: nothing clears both thresholds (4096 bytes and 10%). 1: something does; a finding, not a failure. 2: a usage mistake (stderr says which; no JSON), or something couldn't be checked (the JSON still has the rest).
+- Exit 0: nothing clears both thresholds (4096 bytes and 10%). 1: something does; a finding, not a failure. 2: either some image or folder couldn't be checked (the JSON still has the rest, and `errors[]` says which), or the run stopped before checking: a usage mistake, a bad `--config` or git ref, a crash. Then stderr says why in one line, and stdout holds only `{"schema": 1, "error": "…"}` (older versions print nothing there).
 - `unknown option --json`, `--review` or `--format`: that came from the old package, `oxlint-plugin-pngdeer` 0.5.0 or earlier (this package's former name); every version of oxlint-plugin-slimdeer has all three. Suggest `npm install --save-dev oxlint-plugin-slimdeer@latest`. Not installed: npx downloads it and may ask first (`npx --yes oxlint-plugin-slimdeer …` answers).
 
 The JSON:
@@ -86,7 +86,7 @@ The JSON:
 
 ## 5. Keep catching new images: the lint rule
 
-When the user wants heavy images caught in the editor and in pull requests, run `npx oxlint-plugin-slimdeer --init --write` to create or merge `.oxlintrc.json`, create `eslint.config.mjs`/`.cjs`, or add `"check:images"` for Biome automatically (or `--init` to preview instructions tailored to the project's package manager; `--init --skill` installs this skill into `.agents/skills/`).
+When the user wants heavy images caught in the editor and in pull requests, run `npx oxlint-plugin-slimdeer --init --write` from the folder that holds the project's lint config (a monorepo's root, usually), then show the user `git diff` of what it changed. It merges into the `.oxlintrc.json` that governs the folder or creates one, creates `eslint.config.mjs`/`.cjs` where no ESLint config is, or adds `"check:images"` for Biome. Output that starts `Nothing written:` (exit 1) means it left the config alone (code, comments, an old-style `.eslintrc`): make the change it prints by hand, or ask. `--init` alone previews the instructions for the project's package manager; `--init --skill` installs this skill into `.agents/skills/` (and `.claude/skills/` where `.claude` exists), never over an edited copy unless `--force` is added.
 
 For manual oxlint setup (1.60+; its JS plugins are alpha, so pin it):
 
@@ -135,7 +135,7 @@ A copy is a new file next to the original (`public/hero.png` → `public/hero.we
 
 ## CI and other obstacles
 
-- Pull requests: use the zero-install GitHub Action (`uses: lndgalante/oxlint-plugin-slimdeer@v0`, with `fetch-depth: 0` on checkout and optional `comment: "true"`) in any repository without `npm ci`, or run `npm ci` then `npx oxlint --format github` (ESLint: `npx eslint .`) or `npx oxlint-plugin-slimdeer --check --since "origin/$GITHUB_BASE_REF" --github`. Both write a table to the job summary and emit PR diff annotations. Don't add a step that shrinks or commits images unless the user asks. When the check fails, the fixes are shrinking (with the user's OK) or `exclude`: ask which.
+- Pull requests: use the zero-install GitHub Action (`uses: lndgalante/oxlint-plugin-slimdeer@v0`, after a plain `actions/checkout`, with optional `comment: "true"`) in any repository without `npm ci`, or run `npm ci` then `npx oxlint --format github` (ESLint: `npx eslint .`) or `npx oxlint-plugin-slimdeer --check --since "origin/$GITHUB_BASE_REF" --github`. Both write a table to the job summary and emit PR diff annotations. Don't add a step that shrinks or commits images unless the user asks. When the check fails, the fixes are shrinking (with the user's OK) or `exclude`: ask which.
 - Without a cache, CI measures every image on every run. Add `"settings": { "slimdeer": { "cacheDir": ".slimdeer" } }` next to `rules` (ESLint: in a config object), fill it with `npx oxlint-plugin-slimdeer --check --cache-dir .slimdeer`, and the folder is meant to be committed. Or restore and save `node_modules/.cache/slimdeer` with `actions/cache`, after `npm ci`.
 - Images in Git LFS: check out with `lfs: true`.
 - Monorepo: one `--check` at the root covers every package, each with its own cache.

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import fs, { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -624,4 +624,82 @@ test("a file name's control characters reach no line the command or the lint pri
   clean(slimdeer(dir, bad), "public/b\uFFFD\uFFFD\uFFFD.png: not a PNG or JPEG");
   // and a mistake in the arguments
   clean(slimdeer(dir, odd, "--frobnicate\x1b"), "unknown option --frobnicate\uFFFD");
+});
+
+test("an error nothing expected exits 2 in one line, never 1, and with --json as a JSON document on stdout", { skip: process.platform === "win32" }, () => {
+  const dir = project({ images: [], files: { "public/hero.png": board() } });
+  const bin = join(plugin, "bin", "slimdeer.js");
+  // stdin a folder (--stdin < public): Node's own crash printed a stack and exited 1, "images found"
+  const folder = fs.openSync(join(dir, "public"), "r");
+  const stdin = spawnSync(process.execPath, [bin, "--check", "--json", "--stdin"], { cwd: dir, stdio: [folder, "pipe", "pipe"], encoding: "utf8" });
+  fs.closeSync(folder);
+  assert.equal(stdin.status, 2, stdin.stderr);
+  assert.deepEqual(JSON.parse(stdin.stdout), { schema: 1, error: "--stdin couldn't read stdin: it is a folder, not a list of paths (pipe them in, one per line or NUL-separated)" });
+  assert.equal(stdin.stderr, `oxlint-plugin-slimdeer: ${JSON.parse(stdin.stdout).error}\n`);
+  // a throw no code here catches: in the run, and in a callback once it's under way
+  const crash = (code, ...args) => spawnSync(process.execPath, ["--import", `data:text/javascript,${encodeURIComponent(code)}`, bin, ...args], { cwd: dir, encoding: "utf8", timeout: 60_000 });
+  const thrown = crash("process.cwd = () => { throw new Error('boom'); };", "--flagged");
+  assert.equal(thrown.status, 2, thrown.stderr);
+  assert.equal(thrown.stderr, "oxlint-plugin-slimdeer: boom\n");
+  const later = crash(`const on = process.on;
+process.on = function (name, listener) {
+  if (name === "uncaughtException") setImmediate(() => { throw new Error("late"); });
+  return on.call(this, name, listener);
+};`, "--check", "--json", "public");
+  assert.equal(later.status, 2, later.stderr);
+  assert.deepEqual(JSON.parse(later.stdout), { schema: 1, error: "late" });
+  assert.match(later.stderr, /^oxlint-plugin-slimdeer: late\n$/m);
+  assert.doesNotMatch(later.stderr, /^\s+at /m);
+});
+
+test("with --json, a mistake or an error that stops the run is a JSON document on stdout too", () => {
+  const dir = project({ images: [], files: { "public/hero.png": board() } });
+  const cases = [
+    [["--check", "--json", "--target", "200"], "--target must be auto or a number from 0 to 100, not 200"],
+    // seen before the mistake parse() stops at
+    [["--check", "--target", "200", "--json"], "--target must be auto or a number from 0 to 100, not 200"],
+    [["--check", "--json", "--config", "missing.json"], `can't read config ${join(realpathSync(dir), "missing.json")}: no such file or folder`],
+    [["--json", "public/hero.png"], "--json requires --check"],
+  ];
+  for (const [args, error] of cases) {
+    const run = slimdeer(dir, ...args);
+    assert.equal(run.status, 2, args.join(" "));
+    assert.deepEqual(JSON.parse(run.stdout), { schema: 1, error }, args.join(" "));
+    assert.match(run.stderr, mistake(error));
+  }
+  // without --json, stdout stays empty
+  assert.equal(slimdeer(dir, "--check", "--target", "200").stdout, "");
+});
+
+test("a value option given twice is a mistake, --exclude aside, and -o takes an = sign too", () => {
+  const dir = project({ images: ["src/assets/crystal-ball.png"] });
+  const image = "src/assets/crystal-ball.png";
+  const before = readFileSync(join(dir, image));
+  for (const [args, message] of [
+    [["--check", "--target", "80", "--target=90"], "--target was given twice; give it once"],
+    [[image, "-o", "a.png", "-o", "b.png"], "-o was given twice; give it once"],
+    [["--check", "--cache-dir", "a", "--cache-dir", "b"], "--cache-dir was given twice; give it once"],
+  ]) {
+    const run = slimdeer(dir, ...args);
+    assert.equal(run.status, 2, args.join(" "));
+    assert.match(run.stderr, mistake(message));
+  }
+  assert.equal(slimdeer(dir, "--check", "--exclude", "public", "--exclude=src").status, 0);
+  const out = slimdeer(dir, image, "-o=preview.png");
+  assert.equal(out.status, 0, out.stderr);
+  assert.ok(existsSync(join(dir, "preview.png")));
+  assert.deepEqual(readFileSync(join(dir, image)), before);
+});
+
+test("a glob the shell passed on as it is, quoted or on Windows, names the images it matches", () => {
+  const dir = project({ images: ["src/assets/crystal-ball.png", "public/photo.jpg", "public/unused-fire.png"] });
+  const run = slimdeer(dir, "--check", "--json", "public/*.png", "src/**/*.png");
+  assert.equal(run.status, 1, run.stderr);
+  assert.deepEqual(JSON.parse(run.stdout).images.map(({ file }) => file).sort(), ["public/unused-fire.png", "src/assets/crystal-ball.png"]);
+  // one that matches nothing is still a path that isn't there
+  const none = slimdeer(dir, "--check", "public/*.gif");
+  assert.equal(none.status, 2);
+  assert.match(none.stderr, /^public\/\*\.gif: no such file or folder$/m);
+  // and -o still takes one image, however many a glob names
+  assert.match(slimdeer(dir, "public/*", "-o", "out.png").stderr, mistake("-o takes one image; without it, each image is written in place"));
 });

@@ -12,10 +12,12 @@ import { changedImages } from "../src/git.js";
 import { kind } from "../src/images.js";
 import { must, THRESHOLDS, valid } from "../src/options.js";
 import { physical } from "../src/paths.js";
+import { excluded, projectImages } from "../src/scan.js";
 import { initGuide, quickStart, writeInit, writeSkill } from "../src/setup.js";
 import { shrinkImages } from "../src/shrinks.js";
 import { pathFrom, plain, printable, quote, runner, underVitePlus } from "../src/text.js";
-import { VERSION } from "../src/version.js";
+import { SCHEMA, VERSION } from "../src/version.js";
+import { command, guard, json } from "../src/workflow.js";
 
 const HELP = `usage: oxlint-plugin-slimdeer IMAGE... [--target auto|T] [--format webp|avif]
        oxlint-plugin-slimdeer IMAGE -o OUT [--target auto|T]
@@ -23,7 +25,7 @@ const HELP = `usage: oxlint-plugin-slimdeer IMAGE... [--target auto|T] [--format
        oxlint-plugin-slimdeer --check [PATH...] [--format webp|avif] [--json|--github] [options]
        oxlint-plugin-slimdeer --review [PATH...] [--format webp|avif] [--open] [--serve] [options]
        oxlint-plugin-slimdeer --review --flagged [--format webp|avif] [--open] [--serve] [--target auto|T] [--cache-dir PATH]
-       oxlint-plugin-slimdeer --init [--write] [--skill]
+       oxlint-plugin-slimdeer --init [--write] [--skill [--force]]
 
 Makes PNGs and JPEGs smaller with slimdeer, in place, at about the same visual quality, or writes
 a WebP or AVIF copy of each next to it. slimdeer is lossy: the picture looks about the same, the
@@ -37,7 +39,7 @@ where they stay until node_modules is deleted (npm ci deletes it).
   --flagged     the images the last lint here flagged, each at the target it was measured at
   --check       measure without changing images; warms the lint's cache. With --format, compares
                 each WebP or AVIF copy against its PNG or JPEG shrink at the same quality
-  --json        with --check, print one JSON document on stdout (--github emits PR annotations)
+  --json        with --check, one JSON document on stdout, even on error (--github: PR annotations)
   --review      write previews and a page to compare them with the originals; changes no image
   --open        with --review, open the page in a browser (--serve adds 1-click local shrinking)
   --target T    SSIMULACRA2 score 0-100 (90 looks identical at 1:1); auto (default) never < 70
@@ -58,10 +60,10 @@ Options for --check and --review:
   -v, --version
   -h, --help
 
-An option's value can follow it or an = sign: --target 80 or --target=80.
+An option's value can follow it or an = sign: --target 80 or --target=80. Give each one once.
 --check exits 0 when no image clears both thresholds, 1 when one does, and 2 on a mistake or when
 an image or folder couldn't be checked (known engine bugs aside). It reads no linter configuration
-unless --config is given.
+unless --config is given. --init exits 1 when it wrote nothing and a step is left to do.
 --review exits 0 when it wrote the page or found nothing to review, and 2 where --check would,
 and when --flagged finds no list or an image couldn't be previewed.
 Like --check, it reads no linter configuration; with --flagged, it shows what the lint flagged.
@@ -73,7 +75,7 @@ PNGs and JPEGs it writes are marked, so the lint rule doesn't flag them again. W
 files aren't marked: the rule doesn't measure those formats.`;
 
 // The options that take no value, and what each turns on
-const SWITCHES = { "--check": "check", "--flagged": "flagged", "--json": "json", "--github": "github", "--review": "review", "--open": "open", "--serve": "serve", "--init": "init", "--write": "write", "--skill": "skill", "--staged": "staged", "--stdin": "stdin" };
+const SWITCHES = { "--check": "check", "--flagged": "flagged", "--json": "json", "--github": "github", "--review": "review", "--open": "open", "--serve": "serve", "--init": "init", "--write": "write", "--skill": "skill", "--force": "force", "--staged": "staged", "--stdin": "stdin" };
 const FLAGS = new Set([...Object.keys(SWITCHES), "--help", "--version"]);
 // What each option that takes a value does with it, `value` as given (never empty) for option `arg`:
 // sets it on the options `o`, or says what's wrong with it
@@ -108,7 +110,7 @@ const VALUES = {
 const LONG = [...FLAGS, ...Object.keys(VALUES)].filter((option) => option.startsWith("--"));
 const ALIASES = { "--dry-run": "--check" };
 // options people type without their dashes (slimdeer check): a mistake where no file here has that name
-const BARE = new Set(["check", "review", "flagged", "help", "version", "open", "serve", "json", "github", "format", "target", "init", "write", "skill", "staged", "since", "stdin", "config", "jobs"]);
+const BARE = new Set(["check", "review", "flagged", "help", "version", "open", "serve", "json", "github", "format", "target", "init", "write", "skill", "force", "staged", "since", "stdin", "config", "jobs"]);
 // The format an -o file's extension names: the image's own (a preview of its shrink), or a copy's
 const NAMED = { ".png": "png", ".apng": "png", ".jpg": "jpeg", ".jpeg": "jpeg", ".webp": "webp", ".avif": "avif" };
 // What --flagged finds where no lint left a list: none ran here (or one ran in a folder above), eslint
@@ -125,6 +127,7 @@ const writing = (o) => !o.check && !o.review;
 const MISTAKES = [
   [(o) => !o.init && o.write, () => "--write requires --init"],
   [(o) => !o.init && o.skill, () => "--skill requires --init"],
+  [(o) => !o.init && o.force, () => "--force requires --init --skill"],
   [(o) => sources(o).length > 1, () => "--staged, --since and --stdin cannot be combined"],
   [(o) => sources(o).length && writing(o), (o) => `${sources(o)[0]} requires --check or --review`],
   [(o) => sources(o).length && o.flagged, (o) => `${sources(o)[0]} cannot be combined with --flagged`],
@@ -163,7 +166,12 @@ for (const stream of [process.stdout, process.stderr]) {
   stream.on("error", (error) => {
     if (error.code !== "EPIPE" && error.code !== "EOF") throw error;
   });
+  // in GitHub Actions, no path printed can make a line the runner reads as a command (workflow.js)
+  if (process.env.GITHUB_ACTIONS === "true") guard(stream);
 }
+// --json given: every error goes on stdout as a JSON document too (fail()), so that a script reading
+// stdout always has one to parse
+let asJson = false;
 
 async function main(args) {
   // run bare, it says what it does and where to start
@@ -171,6 +179,9 @@ async function main(args) {
     console.error(start());
     return 2;
   }
+  // before parse() stops at a mistake: --target 200 --json is a --json run too
+  const end = args.indexOf("--");
+  asJson = (end === -1 ? args : args.slice(0, end)).some((arg) => arg === "--json" || arg.startsWith("--json="));
   const parsed = parse(args);
   if (parsed.print !== undefined) {
     console.log(parsed.print);
@@ -184,19 +195,23 @@ async function main(args) {
   const word = o.inputs.slice(0, o.ended).find((input) => BARE.has(input) && !existsSync(input) && !given(input));
   if (word) return fail(`${word} is not a file here; did you mean --${word}?`);
   if (o.init) {
-    const allowed = 1 + (o.write ? 1 : 0) + (o.skill ? 1 : 0);
-    if (o.given.size > allowed || o.inputs.length) return fail("--init cannot be combined with other options or paths (except --write and --skill)");
+    const allowed = 1 + (o.write ? 1 : 0) + (o.skill ? 1 : 0) + (o.force ? 1 : 0);
+    if (o.given.size > allowed || o.inputs.length) return fail("--init cannot be combined with other options or paths (except --write, --skill and --force)");
+    if (o.force && !o.skill) return fail("--force requires --skill: it replaces a SKILL.md that differs from this version's");
     try {
       const parts = [];
       if (o.write) parts.push(writeInit());
-      else if (!o.skill) parts.push(initGuide());
-      if (o.skill) parts.push(writeSkill());
-      console.log(parts.join("\n\n"));
-      return 0;
+      else if (!o.skill) parts.push({ text: initGuide(), done: true });
+      if (o.skill) parts.push(writeSkill(undefined, { force: o.force }));
+      console.log(parts.map(({ text }) => text).join("\n\n"));
+      // 1: it wrote nothing where a step is left to do by hand, which it says first ("Nothing written:")
+      return parts.every(({ done }) => done) ? 0 : 1;
     } catch (error) {
-      return fail(plain(error));
+      return fail(plain(error), false);
     }
   }
+  // a quoted glob, or any on Windows, whose shells leave them to the command
+  o.inputs = expand(o.inputs);
   const mistake = MISTAKES.find(([wrong]) => wrong(o));
   if (mistake) return fail(mistake[1](o));
   if (!writing(o)) return measuring(o);
@@ -228,14 +243,16 @@ function parse(args) {
       o.inputs.push(...args.slice(i + 1));
       break;
     }
-    // --target=80, as linters take their options
-    const joined = /^(--[a-z-]+)=(.*)$/s.exec(arg);
+    // --target=80, as linters take their options, and -o=x.png alike
+    const joined = /^(--[a-z-]+|-o)=(.*)$/s.exec(arg);
     if (joined && FLAGS.has(joined[1])) return { mistake: `${joined[1]} takes no value` };
     if (joined && Object.hasOwn(VALUES, joined[1])) [, arg, value] = joined;
     if (arg === "-h" || arg === "--help") return { print: HELP };
     if (arg === "-v" || arg === "--version") return { print: VERSION };
     if (Object.hasOwn(SWITCHES, arg)) o[SWITCHES[arg]] = true;
     else if (Object.hasOwn(VALUES, arg)) {
+      // the last of two would win without a word, though each may be meant: --exclude alone adds up
+      if (o.given.has(arg) && arg !== "--exclude") return { mistake: `${arg} was given twice; give it once` };
       if (value === undefined) {
         value = args[++i];
         if (value === undefined || value.startsWith("--") || ["-h", "-v", "-o"].includes(value)) return { mistake: `${arg} needs a value` };
@@ -280,7 +297,7 @@ async function measuring(o) {
     try {
       loaded = loadConfig(o.config);
     } catch (error) {
-      return fail(plain(error));
+      return fail(plain(error), false);
     }
     // what's given here wins, and adds to the config's exclusions
     if (!o.targeted && "target" in loaded) target = loaded.target;
@@ -291,16 +308,18 @@ async function measuring(o) {
   let source;
   if (o.staged || o.since !== undefined) {
     const found = changedImages(process.cwd(), { staged: o.staged, since: o.since, inputs: o.inputs });
-    if (found.error) {
-      console.error(printable(`oxlint-plugin-slimdeer: ${found.error}`));
-      return 2;
-    }
+    if (found.error) return fail(found.error, false);
+    if (found.warning) warn(found.warning, o.github);
     if (found.index) settings.index = found.index;
     paths = found.files;
     const scope = o.inputs.length ? ` in ${o.inputs.join(", ")}` : "";
     source = o.staged ? `staged changes${scope}` : `changes since ${o.since}${scope}`;
   } else if (o.stdin) {
-    paths = readStdinPaths();
+    try {
+      paths = readStdinPaths();
+    } catch (error) {
+      return fail(`--stdin couldn't read stdin: ${error.code === "EISDIR" ? "it is a folder, not a list of paths (pipe them in, one per line or NUL-separated)" : plain(error)}`, false);
+    }
     source = "stdin";
   }
   let flagged;
@@ -331,8 +350,7 @@ async function measuring(o) {
       ...(o.review ? { open: o.open, serve: o.serve, flagged } : { json: o.json, github: o.github }),
     });
   } catch (error) {
-    console.error(printable(`oxlint-plugin-slimdeer: ${plain(error)}`));
-    return 2;
+    return fail(plain(error), false);
   } finally {
     settings.index?.close();
   }
@@ -479,17 +497,79 @@ function edits(a, b) {
   return d[a.length][b.length];
 }
 
-/** Reads paths from stdin, NUL-separated if any NUL is present, else one per line without trimming valid leading/trailing spaces. */
+/**
+ * Reads paths from stdin, NUL-separated if any NUL is present, else one per line without trimming
+ * valid leading/trailing spaces, unquoting each that `git diff --name-only` put in C's quotes.
+ */
 function readStdinPaths() {
   const raw = readFileSync(0, "utf8");
   if (raw.includes("\0")) return raw.split("\0").filter(Boolean);
-  return raw.split(/\r?\n/).filter((line) => line.trim() !== "" || (line.length > 0 && existsSync(line)));
+  return raw.split(/\r?\n/).filter((line) => line.trim() !== "" || (line.length > 0 && existsSync(line))).map(unquoted);
 }
 
-/** A mistake in the arguments: said in one line, which the usage would scroll away. */
-function fail(message) {
-  console.error(`oxlint-plugin-slimdeer: ${printable(message)}\nRun ${runner()} --help to see every option.`);
+// the letters git's quoting escapes with a backslash, and the byte each one stands for
+const ESCAPES = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '"': 34, "\\": 92 };
+
+/**
+ * A line of `git diff --name-only` as the path it names: git puts a name with a byte outside ASCII
+ * (unless core.quotePath is off), a control character, a " or a \ in C's quotes ("caf\303\251.png",
+ * each such byte in octal). A line that isn't quoted so, or that names a file as it is, stays.
+ */
+function unquoted(line) {
+  if (!/^".*"$/s.test(line) || existsSync(line)) return line;
+  const text = line.slice(1, -1);
+  if (/\\(?![0-7]{3}|[abtnvfr"\\])|(?<!\\)"/.test(text)) return line;
+  const bytes = [];
+  for (const [, octal, letter, rest] of text.matchAll(/\\([0-7]{3})|\\(.)|([^\\]+)/gs)) {
+    if (octal) bytes.push(Number.parseInt(octal, 8));
+    else if (letter) bytes.push(ESCAPES[letter]);
+    else bytes.push(...Buffer.from(rest));
+  }
+  return Buffer.from(bytes).toString("utf8");
+}
+
+/**
+ * The paths given, with each one that names nothing but holds a * or ? as a shell would expand it:
+ * the PNGs and JPEGs it matches by --exclude's patterns (scan.js), walked as --check walks a folder,
+ * or as given where it matches none, which the run then says is missing.
+ */
+function expand(inputs) {
+  return inputs.flatMap((input) => {
+    if (!/[*?]/.test(input) || existsSync(input)) return [input];
+    const parts = (process.platform === "win32" ? input.replaceAll("\\", "/") : input).split("/");
+    const at = parts.findIndex((part) => /[*?]/.test(part));
+    // the folder before the first part with a wildcard, and the pattern from there
+    const folder = parts.slice(0, at).join("/") || (at > 0 ? "/" : ".");
+    const pattern = parts.slice(at).join("/");
+    const found = projectImages(folder, 0, [], { nested: true }).filter((file) => excluded(folder, file, [pattern]));
+    return found.length ? found.sort() : [input];
+  });
+}
+
+/** A warning about the run, on stderr; with --github, as an annotation on the run too. */
+function warn(message, github) {
+  console.error(printable(`oxlint-plugin-slimdeer: warning: ${message}`));
+  if (github) command(`::warning title=slimdeer::${printable(message).replace(/%/g, "%25")}`);
+}
+
+/**
+ * A mistake in the arguments, or with `help` false one that stopped the run: said in one line, which
+ * the usage would scroll away. With --json, also as a JSON document on stdout: { schema, error }.
+ */
+function fail(message, help = true) {
+  if (asJson) console.log(json({ schema: SCHEMA, error: message }));
+  console.error(`oxlint-plugin-slimdeer: ${printable(message)}${help ? `\nRun ${runner()} --help to see every option.` : ""}`);
   return 2;
 }
 
-process.exitCode = await main(process.argv.slice(2));
+// An error nothing expected, a bug or the system's, in main() or in a callback after it: one line
+// and exit code 2 too, where Node would print a stack and exit 1, which says images were found
+process.on("uncaughtException", (error) => {
+  process.exitCode = fail(plain(error), false);
+  process.exit();
+});
+try {
+  process.exitCode = await main(process.argv.slice(2));
+} catch (error) {
+  process.exitCode = fail(plain(error), false);
+}

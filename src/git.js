@@ -219,9 +219,10 @@ function ask(folder, images) {
 /**
  * PNG and JPEG files changed in git, relative to `cwd`: with `staged`, those staged in the index
  * (`git diff --cached`); with `since` (a git ref or range), those added or modified since `since`
- * (relative to the merge-base with HEAD for a single ref, else the range as typed). Scoped to
- * `inputs` when given, else to `cwd`. Returns `{ files }`, with an `index` reader for staged blobs,
- * or `{ error }`. Close the reader after use.
+ * (relative to the merge-base with HEAD for a single ref, untracked files .gitignore doesn't leave out
+ * included, else the range as typed, commits only). A pure rename is no change: its bytes were there
+ * before. Scoped to `inputs` when given, else to `cwd`. Returns `{ files }`, with an `index` reader
+ * for staged blobs or a `warning` to print, or `{ error }`. Close the reader after use.
  */
 export function changedImages(cwd, { staged = false, since, inputs = [] } = {}) {
   cwd = resolve(cwd);
@@ -238,22 +239,36 @@ export function changedImages(cwd, { staged = false, since, inputs = [] } = {}) 
     return stagedImages(diff.stdout, root, cwd, inScope);
   }
   if (!since || since.startsWith("-")) return { error: `invalid git revision ${since ?? ""}`.trim() };
+  // -M whatever diff.renames says, so that a pure rename comes as one R100 record, left out
+  const changes = ["diff", "--name-status", "-z", "-M", "--diff-filter=ACMR"];
   let diff;
+  let warning;
+  let untracked = "";
   if (since.includes("..")) {
-    diff = run(root, ["diff", "--name-only", "-z", "--diff-filter=ACMR", since, "--"]);
+    diff = run(root, [...changes, since, "--"]);
     if (diff.error) return { error: `unknown git revision ${since}` };
   } else {
     const verified = run(root, ["rev-parse", "--verify", "--end-of-options", `${since}^{commit}`]);
     if (verified.error) return { error: `unknown git revision ${since}` };
     const base = run(root, ["merge-base", "--", since, "HEAD"], [0, 1]);
-    const from = !base.error && base.stdout.trim() ? base.stdout.trim() : verified.stdout.trim();
-    diff = run(root, ["diff", "--name-only", "-z", "--diff-filter=ACMR", from, "--"]);
+    let from = base.error ? "" : base.stdout.trim();
+    if (!from) {
+      // a shallow clone has no history to find one in, and unrelated histories have none: the diff
+      // from REF's own commit then also counts what changed on REF after HEAD branched off
+      from = verified.stdout.trim();
+      warning = `found no commit that ${since} and HEAD share (a shallow clone? fetch more history, or in GitHub Actions check out with fetch-depth: 0), so images are compared with ${since} itself, and images changed there since HEAD branched off count too`;
+    }
+    diff = run(root, [...changes, from, "--"]);
+    // a file git doesn't track yet is a change too, unless .gitignore leaves it out
+    const others = run(root, ["ls-files", "--others", "--exclude-standard", "-z"]);
+    if (others.error) return { error: others.error };
+    untracked = others.stdout;
   }
   if (diff.error) return { error: diff.error };
   const seen = new Set();
   const files = [];
   const here = physical(cwd);
-  for (const name of diff.stdout.split("\0")) {
+  for (const name of [...changed(diff.stdout), ...untracked.split("\0")]) {
     if (!name || !EXTENSIONS.includes(extname(name).toLowerCase())) continue;
     const full = join(root, name);
     try {
@@ -266,7 +281,27 @@ export function changedImages(cwd, { staged = false, since, inputs = [] } = {}) 
     seen.add(disk);
     files.push(pathFrom(here, disk));
   }
-  return { files };
+  return warning ? { files, warning } : { files };
+}
+
+/**
+ * The paths `git diff --name-status -z` gives as added or changed: each one's own, or a rename's or
+ * copy's new one, less a pure rename's (R100), whose bytes were there under the old name.
+ */
+function changed(raw) {
+  const fields = raw.split("\0");
+  const names = [];
+  for (let i = 0; fields[i];) {
+    const status = fields[i];
+    if (status[0] === "R" || status[0] === "C") {
+      if (status !== "R100") names.push(fields[i + 2]);
+      i += 3;
+    } else {
+      names.push(fields[i + 1]);
+      i += 2;
+    }
+  }
+  return names;
 }
 
 /** Builds a predicate checking whether a resolved path falls under `inputs` (or `cwd` by default). */

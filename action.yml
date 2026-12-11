@@ -11,7 +11,7 @@ inputs:
     required: false
     default: ""
   since:
-    description: "Git ref or range to check changed images against. Defaults to origin/$GITHUB_BASE_REF on pull_request events; set 'all' to check every image."
+    description: "Git ref or range to check changed images against. Defaults to the pull request's changes (its merge commit against the base), a push's commits (github.event.before), or a merge group's (its base_sha); set 'all' to check every image."
     required: false
     default: ""
   config:
@@ -73,18 +73,55 @@ runs:
         INPUT_CACHE_DIR: ${{ inputs.cache-dir }}
         INPUT_JOBS: ${{ inputs.jobs }}
         INPUT_FAIL_ON_FINDINGS: ${{ inputs.fail-on-findings }}
+        EVENT_BEFORE: ${{ github.event.before }}
+        MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
       run: |
+        if ! command -v node >/dev/null 2>&1; then
+          echo "::error title=slimdeer::node isn't on this runner's PATH: add actions/setup-node before this step (GitHub-hosted runners have it; some containers and self-hosted runners don't)."
+          echo "code=2" >> "$GITHUB_OUTPUT"
+          exit 2
+        fi
         args=(--check --github)
         since="$INPUT_SINCE"
+        # whether the checkout has commit $1, and fetching that one commit if not: actions/checkout
+        # fetches a single commit by default
+        has() { git cat-file -e "$1^{commit}" 2>/dev/null; }
+        fetched() { has "$1" || git fetch -q --no-tags --depth=1 origin "$1" >/dev/null 2>&1; has "$1"; }
         if [ -z "$since" ] && [ -n "${GITHUB_BASE_REF:-}" ]; then
-          if ! git rev-parse --verify "origin/${GITHUB_BASE_REF}^{commit}" >/dev/null 2>&1; then
-            git fetch --no-tags --depth=50 origin "$GITHUB_BASE_REF" >/dev/null 2>&1 || true
+          # a pull request: actions/checkout gives its merge commit (GITHUB_SHA), whose first parent is
+          # the base branch it merges into, so HEAD^1..HEAD is what the PR changes, however far the
+          # base moved since the PR branched off
+          parents=$(git cat-file -p HEAD 2>/dev/null | grep -c '^parent ' || true)
+          if [ "$(git rev-parse HEAD 2>/dev/null)" = "${GITHUB_SHA:-}" ] && [ "$parents" = 2 ]; then
+            has HEAD^1 || git fetch -q --no-tags --deepen=1 origin "$GITHUB_SHA" >/dev/null 2>&1 || true
+            if has HEAD^1; then since="HEAD^1..HEAD"; fi
           fi
-          if git rev-parse --verify "origin/${GITHUB_BASE_REF}^{commit}" >/dev/null 2>&1; then
-            since="origin/$GITHUB_BASE_REF"
+          # another commit checked out (the PR's head): changes since the base branch, from where they part
+          if [ -z "$since" ]; then
+            if ! has "origin/$GITHUB_BASE_REF"; then
+              git fetch -q --no-tags --depth=50 origin "$GITHUB_BASE_REF" >/dev/null 2>&1 || true
+            fi
+            if has "origin/$GITHUB_BASE_REF"; then
+              since="origin/$GITHUB_BASE_REF"
+            else
+              echo "::warning title=slimdeer::Could not resolve origin/$GITHUB_BASE_REF (check out with fetch-depth: 0); checking all repository images instead."
+            fi
+          fi
+        elif [ -z "$since" ] && [ "${GITHUB_EVENT_NAME:-}" = push ]; then
+          # a new branch's push has no commit before it (all zeros)
+          if [[ "$EVENT_BEFORE" =~ ^[0-9a-f]+$ ]] && [[ ! "$EVENT_BEFORE" =~ ^0+$ ]] && fetched "$EVENT_BEFORE"; then
+            since="$EVENT_BEFORE..HEAD"
           else
-            echo "::warning title=slimdeer::Could not resolve origin/$GITHUB_BASE_REF (check out with fetch-depth: 0); checking all repository images instead."
+            echo "::notice title=slimdeer::No commit before this push to compare with (a new branch, or one fetching it failed); checking all repository images."
           fi
+        elif [ -z "$since" ] && [ "${GITHUB_EVENT_NAME:-}" = merge_group ]; then
+          if [[ "$MERGE_GROUP_BASE" =~ ^[0-9a-f]+$ ]] && fetched "$MERGE_GROUP_BASE"; then
+            since="$MERGE_GROUP_BASE..HEAD"
+          else
+            echo "::notice title=slimdeer::Could not fetch the merge group's base commit; checking all repository images."
+          fi
+        elif [ -z "$since" ]; then
+          echo "::notice title=slimdeer::No pull request, push or merge group to compare with; checking all repository images (set since: all to say so, or since: a ref)."
         fi
         if [ -n "$since" ] && [ "$since" != "all" ]; then
           args+=(--since "$since")

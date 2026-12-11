@@ -16,7 +16,8 @@ import { projectRoot } from "./project.js";
 import { offerRule } from "./setup.js";
 import { KEPT } from "./shrink.js";
 import { belowReview, checkCommand, count, LEGEND, looks, pathFrom, printable, reviewCommand, seeFirst, shrinkCommand, size, smaller } from "./text.js";
-import { VERSION } from "./version.js";
+import { SCHEMA, VERSION } from "./version.js";
+import { command, json } from "./workflow.js";
 
 // A target below FLOOR, to try the images the automatic target turned down at. It may list them, but
 // the engine searches anew at each target, so a check at it says which it still can't. The review
@@ -27,9 +28,6 @@ export const COMMAND_ROWS = 10;
 // The job summary has room for the rows a reader would scroll through; the step's log has the rest.
 const REPORT_ROWS = 200;
 const REPORT_ERRORS = 10;
-// The version of --json's contract (the rule's docs, JSON): raised only by a change that removes,
-// renames or retypes a field, or changes what one means; a new field leaves it.
-const SCHEMA = 1;
 // What images.js says of a file that isn't a PNG or JPEG.
 const NOT_IMAGE = "not a PNG or JPEG";
 // How the other reasons images.js's unsupported() gives start: a file a check finds again each time
@@ -82,11 +80,11 @@ export function print(inputs, result, options = {}) {
   const caution = () => cautionsOf(result, settings).forEach((line) => console.error(printable(line)));
   if (options.json) {
     caution();
-    console.log(JSON.stringify(report(shown, settings)));
+    console.log(json(report(shown, settings)));
   } else {
     const says = tell(inputs, shown, settings);
     if (settings.github) {
-      for (const annotation of githubAnnotations(shown, settings)) console.log(annotation);
+      for (const annotation of githubAnnotations(shown, settings)) command(annotation);
     }
     says.lines.forEach((line, i) => {
       console.log(printable(line));
