@@ -3,7 +3,7 @@
 // Vite+ app.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { cacheDir } from "../src/cache.js";
@@ -30,6 +30,41 @@ test("a printed command starts with vp exec only when Vite+ started the process"
   const quoted = shrinkCommand(["public/my hero.png"], undefined, "win32");
   assert.equal(quoted.shell, " in PowerShell");
   assert.match(quoted.text, /^& .+ 'public\/my hero\.png'$/);
+});
+
+test("a printed command names the package whose command the project has installed, never the bare slimdeer", () => {
+  const bin = (dir, ...names) => {
+    mkdirSync(join(dir, "node_modules", ".bin"), { recursive: true });
+    for (const name of names) writeFileSync(join(dir, "node_modules", ".bin", name), "");
+  };
+  // pnpm links only a project's own dependencies' commands: the ESLint wrapper's two
+  const wrapper = project({ images: [] });
+  bin(wrapper, "eslint-plugin-slimdeer", "slimdeer");
+  bin(join(wrapper, "packages", "app"), "oxlint-plugin-slimdeer");
+  mkdirSync(join(wrapper, "packages", "site"), { recursive: true });
+  assert.equal(runner({}, wrapper), "npx eslint-plugin-slimdeer");
+  // npx looks from the folder up, as in a package of a workspace whose root has the wrapper
+  assert.equal(runner({}, join(wrapper, "packages", "site")), "npx eslint-plugin-slimdeer");
+  assert.equal(runner({ VP_USER_AGENT: "vp/1.7.0" }, wrapper), "vp exec eslint-plugin-slimdeer");
+  // the plugin's own command first, nearest first
+  assert.equal(runner({}, join(wrapper, "packages", "app")), "npx oxlint-plugin-slimdeer");
+  const both = project({ images: [] });
+  bin(both, "eslint-plugin-slimdeer", "oxlint-plugin-slimdeer");
+  assert.equal(runner({}, both), "npx oxlint-plugin-slimdeer");
+  // npx slimdeer would fetch whatever package takes that name on npm
+  const bare = project({ images: [] });
+  bin(bare, "slimdeer");
+  assert.equal(runner({}, bare), "npx oxlint-plugin-slimdeer");
+
+  // what a lint in the wrapper's project prints
+  const files = { "src/App.jsx": 'export const a = <img src="/hero.png" />;\n' };
+  const dir = project({ files, images: ["public/hero.png"] });
+  bin(dir, "eslint-plugin-slimdeer", "slimdeer");
+  const lint = spawnSync(process.execPath, [join(plugin, "node_modules", "oxlint", "bin", "oxlint"), "--format", "unix"], { cwd: dir, encoding: "utf8", timeout: 300_000 });
+  assert.equal(lint.status, 0, lint.stderr);
+  assert.match(lint.stdout, /\. Run: npx eslint-plugin-slimdeer public\/hero\.png \[Warning/);
+  assert.match(lint.stderr, /, run: npx eslint-plugin-slimdeer --flagged$/m);
+  assert.doesNotMatch(lint.stdout + lint.stderr, /oxlint-plugin-slimdeer |npx slimdeer/);
 });
 
 test("a lint and the command run by Vite+ print commands that start with vp exec", () => {

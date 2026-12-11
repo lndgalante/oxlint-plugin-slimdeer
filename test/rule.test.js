@@ -373,15 +373,14 @@ test("editors are told apart by the linter's script, not by the project's folder
     "/Applications/WebStorm.app/Contents/plugins/javascript-plugin/jsLanguageServicesImpl/js-language-service.js",
     "C:\\Program Files\\JetBrains\\IntelliJ IDEA\\plugins\\JavaScriptLanguage\\jsLanguageServicesImpl\\js-language-service.js",
   ];
-  for (const script of editors) assert.equal(editor(["node", script], {}), true, script);
-  assert.equal(editor(["node", "/code/app/node_modules/oxlint/bin/oxlint", "--lsp"], {}), true);
-  assert.equal(editor(["node", "/code/app/node_modules/eslint/bin/eslint.js"], { ELECTRON_RUN_AS_NODE: "1" }), true);
+  for (const script of editors) assert.equal(editor(["node", script]), true, script);
+  assert.equal(editor(["node", "/code/app/node_modules/oxlint/bin/oxlint", "--lsp"]), true);
   const commands = [
     "/code/yaml-language-server/node_modules/.bin/oxlint",
     "/code/my-language-service/node_modules/eslint/bin/eslint.js",
     "C:\\code\\eslint_d\\node_modules\\oxlint\\bin\\oxlint",
   ];
-  for (const script of commands) assert.equal(editor(["node", script], {}), false, script);
+  for (const script of commands) assert.equal(editor(["node", script]), false, script);
 });
 
 test("ESLint's own command is told by its script, as its output never wraps a warning", () => {
@@ -420,15 +419,23 @@ test("an editor that waits for measuring still leaves a core to the editor", () 
     ].join("\n"),
   };
   const dir = project({ files, images: ["src/assets/crystal-ball.png"], options: { measure: "always" } });
-  const args = ["--import", pathToFileURL(join(dir, "spy.mjs")).href, join(plugin, "node_modules", "oxlint", "bin", "oxlint"), "--format", "json", "src"];
-  // ESLint's language server in VS Code, as editor() tells it
-  const run = spawnSync(process.execPath, args, { cwd: dir, encoding: "utf8", env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } });
+  // ESLint's language server in VS Code, as editor() tells it by its script's name: here a stand-in that loads oxlint
+  const server = join(dir, "server", "eslintServer.js");
+  mkdirSync(dirname(server), { recursive: true });
+  writeFileSync(server, `import(${JSON.stringify(pathToFileURL(join(plugin, "node_modules", "oxlint", "dist", "cli.js")).href)});\n`);
+  const spy = ["--import", pathToFileURL(join(dir, "spy.mjs")).href];
+  const lint = ["--format", "json", "src"];
+  const found = ({ stdout }) => names({ found: JSON.parse(stdout).diagnostics.filter((d) => d.code.includes("compressible-image")) });
+  const run = spawnSync(process.execPath, [...spy, server, ...lint], { cwd: dir, encoding: "utf8", env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } });
   assert.equal(run.status, 0, run.stderr);
-  assert.deepEqual(names({ found: JSON.parse(run.stdout).diagnostics.filter((d) => d.code.includes("compressible-image")) }), ["crystal-ball.png"]);
+  assert.deepEqual(found(run), ["crystal-ball.png"]);
   assert.deepEqual(run.stderr.match(/^spare .*$/gm), ["spare 1"]);
-  // the oxlint command, which has nothing else to do meanwhile, uses every core
+  // the oxlint command, which has nothing else to do meanwhile, uses every core: started by an
+  // extension in VS Code too, like a coding agent's lint, with ELECTRON_RUN_AS_NODE as the server has
   rmSync(join(dir, "node_modules"), { recursive: true, force: true });
-  const command = spawnSync(process.execPath, args, { cwd: dir, encoding: "utf8", env: { ...process.env, ELECTRON_RUN_AS_NODE: "" } });
+  const command = spawnSync(process.execPath, [...spy, join(plugin, "node_modules", "oxlint", "bin", "oxlint"), ...lint], { cwd: dir, encoding: "utf8", env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } });
+  assert.equal(command.status, 0, command.stderr);
+  assert.deepEqual(found(command), ["crystal-ball.png"]);
   assert.deepEqual(command.stderr.match(/^spare .*$/gm), ["spare 0"]);
 });
 

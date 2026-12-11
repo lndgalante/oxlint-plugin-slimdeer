@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { names, oxlint, project } from "./helpers.js";
+import { eslint, names, oxlint, project } from "./helpers.js";
 
 test("paths with spaces are found and quoted for the platform's shell", () => {
   const dir = project({ files: { "src/App.jsx": 'import shot from "./assets/My Shot, final.png";\n' }, images: ["src/assets/crystal-ball.png"] });
@@ -53,6 +53,36 @@ test("srcSet lists, public and static paths resolve, each image underlined on it
   assert.deepEqual([span("photo.jpg").column, span("photo.jpg").length], [61, 10]);
 });
 
+test("a template whose expressions are in the path's query or hash names the image, as a concatenation does", () => {
+  const files = {
+    "src/App.jsx": [
+      "const v = 3;",
+      "export const A = () => <img src={`/hero.png?v=${v}`} />;",
+      'export const B = () => <img src={"/photo.jpg?v=" + v} />;',
+      "export const C = `./assets/crystal-ball.png#${v}`;",
+      // built at runtime: the expression is in the path itself
+      "export const D = () => <img src={`${base}diagram.png?v=${v}`} />;",
+      "export const E = `/img/${v}.png?v=1`;",
+      "",
+    ].join("\n"),
+  };
+  const dir = project({ files, images: ["public/hero.png", "public/photo.jpg", "src/assets/crystal-ball.png"], options: { scan: "referenced" } });
+  cpSync(join(dir, "public/hero.png"), join(dir, "public/diagram.png"));
+  cpSync(join(dir, "public/hero.png"), join(dir, "public/img.png"));
+  const expected = ["crystal-ball.png", "hero.png", "photo.jpg"];
+  assert.deepEqual(names(oxlint(dir)), expected);
+  assert.deepEqual(names(eslint(dir, "src")), expected);
+});
+
+test("a folder whose package.json only sets its module type takes /x paths from the project's public dir", () => {
+  const files = {
+    "src/legacy/package.json": JSON.stringify({ type: "commonjs" }),
+    "src/legacy/c.jsx": 'export const C = () => <img src="/hero.png" />;\n',
+  };
+  const dir = project({ files, images: ["public/hero.png"] });
+  assert.deepEqual(names(oxlint(dir)), ["hero.png"]);
+});
+
 test("runs from a parent directory find the same images", () => {
   const files = { "src/App.jsx": 'import ball from "./assets/crystal-ball.png";\nexport const photo = "/photo.jpg";\n' };
   const dir = project({ files, images: ["src/assets/crystal-ball.png", "public/photo.jpg"] });
@@ -64,6 +94,10 @@ test("aliases resolve, including subpath imports that start with #", () => {
   const dir = project({ files, images: ["src/assets/crystal-ball.png", "public/photo.jpg"] });
   const config = JSON.parse(readFileSync(join(dir, ".oxlintrc.json"), "utf8"));
   config.settings = { slimdeer: { aliases: { "@/": "src/", "#img/": "public/" } } };
+  writeFileSync(join(dir, ".oxlintrc.json"), JSON.stringify(config));
+  assert.deepEqual(names(oxlint(dir)), ["crystal-ball.png", "photo.jpg"]);
+  // or absolute, as an ESLint config writes them with path.resolve(import.meta.dirname, "src")
+  config.settings = { slimdeer: { aliases: { "@/": join(dir, "src"), "#img/": [join(dir, "missing"), join(dir, "public")] } } };
   writeFileSync(join(dir, ".oxlintrc.json"), JSON.stringify(config));
   assert.deepEqual(names(oxlint(dir)), ["crystal-ball.png", "photo.jpg"]);
 });

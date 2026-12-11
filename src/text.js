@@ -1,4 +1,5 @@
-import { relative, sep } from "node:path";
+import { existsSync } from "node:fs";
+import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { THRESHOLDS } from "./options.js";
 
@@ -141,11 +142,39 @@ export function underVitePlus(env = process.env) {
 }
 
 /**
- * How a printed command starts. A new Vite+ app pins its package manager, and npm then refuses to run
- * npx in it (EBADDEVENGINES), so under Vite+ the commands go through `vp exec`.
+ * How a printed command starts, run from `cwd` (the current folder by default). A new Vite+ app pins
+ * its package manager, and npm then refuses to run npx in it (EBADDEVENGINES), so under Vite+ the
+ * commands go through `vp exec`.
  */
-export function runner(env = process.env) {
-  return `${underVitePlus(env) ? "vp exec" : "npx"} oxlint-plugin-slimdeer`;
+export function runner(env = process.env, cwd) {
+  return `${underVitePlus(env) ? "vp exec" : "npx"} ${commandName(cwd)}`;
+}
+
+// The names this package's command goes by, each a package of ours, so npx can't fetch someone
+// else's. pnpm links only a project's own dependencies' commands: with just the ESLint wrapper
+// installed, there is eslint-plugin-slimdeer's, and npx oxlint-plugin-slimdeer would fetch the
+// registry's latest. The wrapper's other name, slimdeer, is no npm package, so it is never printed.
+const NAMES = ["oxlint-plugin-slimdeer", "eslint-plugin-slimdeer"];
+const named = new Map(); // folder -> the name its commands go by
+
+/** The name of this package's command that npx finds installed from `cwd`, looking as it does: in node_modules/.bin from there up, nearest first. */
+function commandName(cwd) {
+  try {
+    cwd ??= process.cwd();
+  } catch {
+    // run in a folder deleted from under the shell: nothing is installed there
+    return NAMES[0];
+  }
+  if (!named.has(cwd)) {
+    let found;
+    for (let dir = cwd; !found; dir = dirname(dir)) {
+      found = NAMES.find((name) => existsSync(join(dir, "node_modules", ".bin", name)));
+      if (dirname(dir) === dir) break;
+    }
+    // none installed: npx fetches the plugin itself
+    named.set(cwd, found ?? NAMES[0]);
+  }
+  return named.get(cwd);
 }
 
 /**

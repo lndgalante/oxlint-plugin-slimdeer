@@ -77,7 +77,8 @@
   },
   "devDependencies": {
     "eslint": "10.14.0",
-    "oxlint": "1.90.0"
+    "oxlint": "1.90.0",
+    "vue-eslint-parser": "10.5.1"
   },
   "engines": {
     "node": "^20.19.0 || >=22.12.0"

@@ -21,7 +21,9 @@ const icons = { star: "/icons/star.png" }; // ⚠ any string that is an image's 
 export const Photo = () => <img src="/my%20photo.png" />; // ⚠ public/my photo.png, read as a browser reads it
 ```
 
-Commas inside filenames in `srcSet` stay with their URL (`srcSet="/spring,sale.jpg 1x, /spring,sale@2x.jpg 2x"`). Remote URLs, runtime template interpolations (`/images/${name}.png`), missing files, bare paths without `./`, `../`, `/` or an alias, and HTML inside strings (`innerHTML`) are not flagged (the summary lists HTML-only mentions separately).
+Under oxlint, the markup of `.vue`, `.svelte` and `.astro` files gets no warning: oxlint gives a JS plugin only the script block, so an image only the markup names (`<img src="/hero.png">`) shows in [the summary](#the-summary) instead, and `"unreferenced": "flag"` adds it to `--flagged` ([Frameworks](../frameworks.md)). Under ESLint with `vue-eslint-parser`, Vue templates get their warnings.
+
+Commas inside filenames in `srcSet` stay with their URL (`srcSet="/spring,sale.jpg 1x, /spring,sale@2x.jpg 2x"`). Remote URLs, runtime template interpolations in a path (`/images/${name}.png`, though one only in its query, `/hero.png?v=${version}`, still names the file), missing files, bare paths without `./`, `../`, `/` or an alias, and HTML inside strings (`innerHTML`) are not flagged (the summary lists HTML-only mentions separately).
 
 Each image warns once per file at its first mention, underlining only its own path. Outside an editor, repeated mentions across files get a shorter warning (`as warned where it's first used`). Quality is reported as a SSIMULACRA2 score out of 100 (`90+` identical, `80+` the same side by side, `70+` close with differences you might spot side by side, `< 70` visibly different). Below quality 80, the warning leads with `--review` before offering the shrink command (splitting long commands onto separate lines in oxlint's default format so they never wrap past 398 columns).
 
@@ -66,7 +68,7 @@ Check in order:
 | `target` | `"auto"` | `"auto"` (TinyPNG-like, never below 70) or an explicit SSIMULACRA2 score `0–100`. |
 | `measure` | `"auto"` | `"auto"` (background in editors, synchronous in CLI/CI), `"always"` (wait even in editors), or `"never"` (read cache only). |
 | `scan` | `"project"` | `"project"` batches all project images in parallel on the first file; `"referenced"` measures only images named in the linted files (ideal for `lint-staged`). |
-| `unreferenced` | `"summary"` | With `scan: "project"`, `"summary"` lists non-JS/TS images (CSS, HTML, Markdown) in the summary table only; `"flag"` also adds them to `--flagged`; `"error"` adds them to `--flagged` and fails the lint run. |
+| `unreferenced` | `"summary"` | With `scan: "project"`, `"summary"` lists non-JS/TS images (CSS, HTML, Markdown, and under oxlint the markup of `.vue`, `.svelte` and `.astro` files) in the summary table only; `"flag"` also adds them to `--flagged`; `"error"` adds them to `--flagged` and fails the lint run. |
 | `exclude` | `[]` | Root-relative paths or globs (`*`, `**`, `?`, using `/` separators; case-insensitive on macOS/Windows; matched against physical paths through symlinks). |
 
 ### Scan scope and exclusions
@@ -104,7 +106,7 @@ Shared across files under `settings.slimdeer` (in `.oxlintrc.json`, an ESLint co
 | Setting | Default | What it does |
 |---|---|---|
 | `publicDirs` | `["public", "static"]` (`["static"]` in Gatsby) | Folders checked for `/image.png` paths, nearest to the file first up to the project root. |
-| `aliases` | `tsconfig.json` / `jsconfig.json` `paths` (through `extends` & `references`) + `package.json` `"imports"` (`#...`), else `{ "@/": "src/", "~/": "src/" }` | Prefix-to-folder map relative to the project root (e.g., `"$lib/": "src/lib/"`, `"#assets/": "src/assets/"`). Setting it overrides automatic tsconfig/package.json reading. |
+| `aliases` | `tsconfig.json` / `jsconfig.json` `paths` (through `extends` & `references`) + `package.json` `"imports"` (`#...`), else `{ "@/": "src/", "~/": "src/" }` | Prefix-to-folder map, each folder relative to the project root or absolute (e.g., `"$lib/": "src/lib/"`, `"#assets/": "src/assets/"`). Setting it overrides automatic tsconfig/package.json reading. |
 | `cacheDir` | `node_modules/.cache/slimdeer` | Root-relative cache folder. Commit a custom folder like `.slimdeer` (Prettier-formatted JSON) to keep CI and fresh clones warm. |
 
 ## The cache
@@ -118,6 +120,7 @@ Shared across files under `settings.slimdeer` (in `.oxlintrc.json`, an ESLint co
 ## What it skips
 
 - Non-matching strings, remote URLs, and runtime expressions (silently).
+- In the project scan (`scan: "project"`) and the summary: hidden folders, `node_modules` and test snapshots, and build output, coverage and vendor folders (`dist`, `build`, `out`, `target`, `coverage`, `vendor`, `test-results`, `playwright-report`, `storybook-static`, `cypress`) in the project's own folder and its `public/`. Deeper, like `src/assets/vendor`, they are scanned.
 - Images over 40 MP (30 MP total across frames for APNG), CMYK JPEGs, grayscale PNGs with a color profile ([slimdeer#12](https://github.com/heydeer/slimdeer/issues/12)), non-PNG/JPEG files, and Git LFS pointers (reported on stderr in CLI runs; `--check` exits `2`).
 - Images the automatic quality floor (< 70) turns down.
 - Two known slimdeer 0.3.1 bugs (neither fails the lint or `--check`): flat-color JPEGs ([slimdeer#10](https://github.com/heydeer/slimdeer/pull/10)) and PNG fades to transparent at explicit targets ([slimdeer#9](https://github.com/heydeer/slimdeer/pull/9)). Each is printed once with its `exclude` escape hatch and cached cleanly.

@@ -2,15 +2,17 @@
 // ESLint's own command, its output format, and the options that change what the rule may say.
 
 /**
- * Whether an editor started this linter, from the process's arguments and environment. Only the
- * script's path inside the package that ships it (after the last node_modules) counts, or else its
- * file name: a project at ~/code/yaml-language-server, or CI's checkout of it, still lints as a
- * command. JetBrains IDEs run ESLint in their js-language-service.js.
+ * Whether an editor started this linter, from the process's arguments. Only the script's path inside
+ * the package that ships it (after the last node_modules) counts, or else its file name: a project at
+ * ~/code/yaml-language-server, or CI's checkout of it, still lints as a command. JetBrains IDEs run
+ * ESLint in their js-language-service.js. Not by ELECTRON_RUN_AS_NODE: VS Code's ESLint server has it
+ * (and its script's name), but so does a lint any extension starts, like a coding agent's, which
+ * then has to wait for its warnings as a command does.
  */
-export function editor(argv, env) {
+export function editor(argv) {
   const script = (argv[1] ?? "").split(/[\\/]node_modules[\\/]/);
   const path = script.length > 1 ? script.at(-1) : script[0].split(/[\\/]/).at(-1);
-  return argv.includes("--lsp") || /eslintServer|language-?serv(?:er|ice)|eslint_d/i.test(path) || env.ELECTRON_RUN_AS_NODE === "1";
+  return argv.includes("--lsp") || /eslintServer|language-?serv(?:er|ice)|eslint_d/i.test(path);
 }
 
 /**
@@ -48,7 +50,7 @@ export function eslintCache(args = process.argv) {
 // ESLint's Node API, like Nx or xo) would exit before a background batch finished. Neither linter
 // has an API for this: it's how oxlint's language server (--lsp), ESLint's (the one VS Code, Zed
 // and Neovim use, an Electron child in VS Code) and the eslint_d daemon that editors call start.
-export const EDITOR = editor(process.argv, process.env);
+export const EDITOR = editor(process.argv);
 
 // ESLint's --no-inline-config ignores disable comments, so they turn nothing off
 export const NO_INLINE_CONFIG = process.argv.includes("--no-inline-config");

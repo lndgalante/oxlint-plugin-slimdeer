@@ -2,18 +2,21 @@
 // (later references then find them cached), and the other files the summary searches for images no
 // linted code names. Folders are skipped by name, not by reading .gitignore: dot folders,
 // dependencies, build output, and test output such as visual-regression snapshots, which are images
-// too but never shipped. A folder with its own package.json is another project, with its own cache,
-// and is left to it, unless the caller walks every project below a folder (--check).
+// too but never shipped. A folder with its own package.json is another project (one that only says
+// how its files load is not: project.js), with its own cache, and is left to it, unless the caller
+// walks every project below a folder (--check).
 import { readdirSync, realpathSync, statSync } from "node:fs";
 import { extname, join, relative, sep } from "node:path";
 import { EXTENSIONS } from "./images.js";
 import { CASELESS, physical } from "./paths.js";
+import { ownProject } from "./project.js";
 
-const SKIP = new Set([
-  "node_modules", "dist", "build", "out", "coverage", "target", "vendor",
-  "__snapshots__", "__screenshots__", "__image_snapshots__", "__fixtures__",
-  "test-results", "playwright-report", "storybook-static", "cypress",
-]);
+// skipped wherever they are: dependencies, and the test output test runners keep beside each test
+const SKIP = new Set(["node_modules", "__snapshots__", "__screenshots__", "__image_snapshots__", "__fixtures__"]);
+// Skipped only in a project's own folder, where tools write their output and third-party code, or in
+// its public/, where Laravel and Symfony build into build/ and Laravel copies its packages' files into
+// vendor/. Deeper, like src/assets/vendor, they hold the project's own images.
+const OUTPUT = new Set(["dist", "build", "out", "coverage", "target", "vendor", "test-results", "playwright-report", "storybook-static", "cypress"]);
 const patterns = new Map();
 
 /** Whether a root-relative file or directory matches an exclusion, including its descendants. */
@@ -67,17 +70,18 @@ export function projectFiles(root, extensions, minSize = 0, maxSize = Infinity, 
       onError(dir, error);
       return;
     }
-    if (dir !== root && entries.some((entry) => entry.name === "package.json" && entry.isFile())) {
+    if (dir !== root && entries.some((entry) => entry.name === "package.json" && entry.isFile()) && ownProject(dir)) {
       if (!nested) return;
       from = dir;
     }
+    const top = dir === from || dir === join(from, "public");
     for (const entry of entries) {
       if (entry.name.startsWith(".")) continue;
       const path = join(dir, entry.name);
       if (out(from, path)) continue;
       if (entry.isDirectory()) {
         // Playwright keeps a test's snapshots in "<test file>-snapshots"
-        if (!SKIP.has(entry.name) && !entry.name.endsWith("-snapshots")) walk(path, from);
+        if (!SKIP.has(entry.name) && !(top && OUTPUT.has(entry.name)) && !entry.name.endsWith("-snapshots")) walk(path, from);
       } else if ((entry.isFile() || entry.isSymbolicLink()) && extensions.includes(extname(entry.name).toLowerCase())) {
         if (entry.isSymbolicLink() && leadsOut(from, path)) continue;
         const bytes = size(path, onError);

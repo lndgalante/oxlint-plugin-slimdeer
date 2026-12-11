@@ -133,11 +133,14 @@ const raw = "/hero.png";
       getScope: () => ({ set: new Map(), upper: null }),
       getDeclaredVariables: () => [],
       parserServices: {
-        defineTemplateBodyVisitor(templateVisitor, scriptVisitor) {
+        // as vue-eslint-parser does: the template is walked when the script's trigger node is, by
+        // default at its Program:exit, after the script's own handler (test/eslint.test.js runs the real one)
+        defineTemplateBodyVisitor(templateVisitor, scriptVisitor, { templateBodyTriggerSelector = "Program:exit" } = {}) {
           return {
             run() {
-              templateVisitor.VLiteral(vLit);
+              if (templateBodyTriggerSelector === "Program") templateVisitor.VLiteral(vLit);
               scriptVisitor["Program:exit"]();
+              if (templateBodyTriggerSelector === "Program:exit") templateVisitor.VLiteral(vLit);
             },
           };
         },
@@ -200,4 +203,49 @@ export { transformed, exactLogo };
   assert.equal(itWarns.length, 2);
   assert.match(itWarns.find((w) => w.message.startsWith("hero.png")).message, /Here vite-imagetools re-encodes it for visitors/);
   assert.doesNotMatch(itWarns.find((w) => w.message.startsWith("logo.png")).message, /re-encodes it for visitors/);
+});
+
+test("only what Vite imports goes through vite-imagetools: a public/ path with a query is served as it is", () => {
+  const dir = cachedProject({
+    files: {
+      "src/Public.jsx": 'export const A = () => <img src="/hero.png?w=800" />;\n',
+      "src/imports.js": [
+        'import a from "./assets/hero.png?w=800";',
+        'export const b = new URL("./assets/hero.png?w=400&format=webp", import.meta.url);',
+        'export const c = import("./assets/hero.png?w=200");',
+        "export { a };",
+        "",
+      ].join("\n"),
+    },
+    deps: { "vite-imagetools": "^7.0.0" },
+  });
+  const [served] = oxlint(dir, "src/Public.jsx").found;
+  assert.match(served.message, /^hero\.png could be/);
+  assert.doesNotMatch(served.message, /re-encodes/);
+  const imports = oxlint(dir, "src/imports.js").found;
+  assert.equal(imports.length, 1);
+  assert.match(imports[0].message, /Here vite-imagetools re-encodes it for visitors/);
+});
+
+test("a use the markup makes outside an optimizer, in a nested Vue <template> or beside the frontmatter's, drops the note", () => {
+  const vue = (inner) => `<script setup>\nimport hero from "./assets/hero.png";\n</script>\n\n<template>\n  <div>\n    <template v-if="wide">\n      <NuxtImg :src="hero" />\n    </template>\n    ${inner}\n  </div>\n</template>\n`;
+  const astro = (markup) => `---\nimport { Image, getImage } from "astro:assets";\nimport hero from "../assets/hero.png";\nconst og = await getImage({ src: hero });\n---\n<meta property="og:image" content={og.src} />\n${markup}\n`;
+  const dir = cachedProject({
+    files: {
+      "src/Raw.vue": vue('<img :src="hero" />'),
+      "src/Nuxt.vue": vue('<NuxtImg :src="hero" />'),
+      "src/pages/raw.astro": astro('<img src={hero.src} alt="" />'),
+      "src/pages/image.astro": astro('<Image src={hero} alt="" />'),
+    },
+    deps: { "@nuxt/image": "^1.0.0", astro: "^5.0.0" },
+  });
+  const note = (file) => {
+    const [found] = oxlint(dir, file).found;
+    assert.match(found.message, /^hero\.png could be/, file);
+    return /re-encodes it for visitors/.test(found.message);
+  };
+  assert.equal(note("src/Raw.vue"), false);
+  assert.equal(note("src/Nuxt.vue"), true);
+  assert.equal(note("src/pages/raw.astro"), false);
+  assert.equal(note("src/pages/image.astro"), true);
 });

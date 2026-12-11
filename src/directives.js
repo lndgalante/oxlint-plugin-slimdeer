@@ -35,11 +35,14 @@ export function disabledAt(source, id, ignores = NO_INLINE_CONFIG, also = []) {
 
 /** The comments in a file that turn rules off or on again, as { kind, rules, comment }: `rules` empty for all of them. */
 export function directives(source) {
-  const pattern = typeof source.getInlineConfigNodes === "function" ? ESLINT_DIRECTIVE : ANY_DIRECTIVE;
+  const eslint = typeof source.getInlineConfigNodes === "function";
+  const pattern = eslint ? ESLINT_DIRECTIVE : ANY_DIRECTIVE;
   return source.getAllComments().flatMap((comment) => {
     const directive = pattern.exec(comment.value);
     if (!directive) return [];
     const [, kind, rest] = directive;
+    // ESLint reads -disable and -enable in block comments only, oxlint in // comments too
+    if (eslint && comment.type === "Line" && (kind === "disable" || kind === "enable")) return [];
     return [{ kind, rules: rest.split("--")[0].split(",").map((rule) => rule.trim()).filter(Boolean), comment }];
   });
 }

@@ -26,6 +26,8 @@ const START = { line: 1, column: 0 };
 const ALIASES = { "@/": "src/", "~/": "src/" };
 // a file without these extensions or string escapes cannot name a PNG or JPEG
 const MAY_NAME_IMAGE = /\.(?:png|apng|jpe?g)|\\(?:x[0-9a-f]{2}|u[0-9a-f]{4}|u\{[0-9a-f]+\}|\r?\n)/i;
+// a template's start that is an image's path, then the start of its query or hash
+const QUERIED = /^\s*[^\s?#]+\.(?:png|apng|jpe?g)[?#]\S*$/i;
 // a warning's {{note}}, between its quality and its command, so it starts with the space between them
 const reencodedNote = (framework) => ` Here ${framework} re-encodes it for visitors, so shrinking it saves repository and build size.`;
 
@@ -269,7 +271,8 @@ const rule = {
         if (node.expressions.length === 0) check(node, text(node.quasis[0]));
         // A path that runs into an expression ("/img/" then a name) is built at runtime, but a CSS
         // url() that closes before one names a whole file: styled.div`background: url("/bg.png"); color: ${c};`
-        else for (const quasi of node.quasis) check(quasi, text(quasi), urlsIn);
+        // So does a path whose query or hash the expressions are in, `/ball.png?v=${v}`, as "/ball.png?v=" + v does.
+        else node.quasis.forEach((quasi, i) => check(quasi, text(quasi), i === 0 && QUERIED.test(text(quasi)) ? imagesIn : urlsIn));
       },
       ImportDeclaration: frameworks.ImportDeclaration,
       // In project mode, the first file also measures unnamed images in the same parallel batch.
@@ -319,6 +322,10 @@ const rule = {
           } else if (!failed.has(root)) measureNow(files, unmeasured);
         }
         const reencoded = frameworks.reencoded(found);
+        // a Vue template is walked before its script, wherever it sits in the file: the image's first
+        // mention, which gets its warning, is the first in the file
+        const start = ({ node, loc }) => loc?.start ?? node.loc.start;
+        found.sort((a, b) => start(a).line - start(b).line || start(a).column - start(b).column);
         const results = new Map();
         for (const ref of found) {
           // Identical bytes can live in packages with different cache folders.
@@ -343,6 +350,9 @@ const rule = {
           TemplateLiteral: scriptVisitors.TemplateLiteral,
         },
         scriptVisitors,
+        // vue-eslint-parser walks a Vue template at the script's Program:exit by default, after the
+        // one above reports: entering the script instead, the template's images are found by then
+        { templateBodyTriggerSelector: "Program" },
       );
     }
     return scriptVisitors;

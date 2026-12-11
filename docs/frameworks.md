@@ -2,13 +2,15 @@
 
 Different frameworks handle images differently: some re-encode imported assets at build or request time, while serving `public/` or `static/` files untouched byte-for-byte. This guide shows how to configure `oxlint-plugin-slimdeer` (or `eslint-plugin-slimdeer`) so it catches every unoptimized image visitors actually download without double-compressing assets your framework already converts.
 
+**`.astro`, `.vue` and `.svelte` files under oxlint:** oxlint gives a JS plugin only the file's script block (an Astro file's frontmatter), so an image that only the markup names, like `<img src="/hero.png">`, gets no warning in the editor or the lint output. The lint's summary still lists it, with the file that names it, and with `"unreferenced": "flag"`, `--flagged` and `--review --flagged` include it. Use `"unreferenced": "flag"` in these projects, as the configs below do. Under ESLint with `vue-eslint-parser`, Vue templates get their warnings.
+
 ---
 
 ## Astro & Starlight
 
 In Astro, images imported from `src/assets/` and rendered with `<Image>` or `<Picture>` (from `astro:assets`) or `getImage()` are re-encoded at build time unless `image.service.entrypoint` is `"astro/assets/services/noop"`. Images in **`public/`** (Open Graph cards, favicons, screenshots referenced as `/hero.png`, and plain `<img src="...">` tags) are **copied untouched to production**.
 
-- **Automatic detection:** The lint rule inspects both `.astro` frontmatter and template markup. When every use of an imported image goes through `astro:assets`, the warning notes that Astro re-encodes it for visitors. String paths into `public/` (`<Image src="/hero.png" />` or `<img src="/hero.png" />`) get the standard warning because Astro does not optimize `public/` files.
+- **Automatic detection:** The rule lints the frontmatter, and reads the template markup to tell how an imported image is used. When every use of an imported image goes through `astro:assets`, the warning notes that Astro re-encodes it for visitors. An image only the markup names, like a path into `public/` (`<Image src="/hero.png" />` or `<img src="/hero.png" />`), gets no warning under oxlint (see above): the summary lists it, and `"unreferenced": "flag"` adds it to `--flagged`. Astro doesn't optimize `public/` files, so these are the ones visitors download as committed.
 - **Recommended `.oxlintrc.json` (focus strictly on `public/` and unoptimized uses):**
 
 ```json
@@ -23,7 +25,7 @@ In Astro, images imported from `src/assets/` and rendered with `<Image>` or `<Pi
 }
 ```
 
-Setting `"unreferenced": "flag"` ensures images in `public/` that are only referenced from `.md` / `.mdx` docs (common in Starlight) are included in `npx slimdeer --flagged` and `--review --flagged`.
+Setting `"unreferenced": "flag"` ensures images in `public/` that are only referenced from `.astro` markup or `.md` / `.mdx` docs (common in Starlight) are included in `npx oxlint-plugin-slimdeer --flagged` and `--review --flagged`.
 
 ---
 
@@ -43,7 +45,7 @@ npx oxlint-plugin-slimdeer --init --write
 
 SvelteKit serves `static/` and standard imported PNG/JPEG files as committed unless you pass them through `@sveltejs/enhanced-img` (`<enhanced:img src={hero} />` or `import hero from "./hero.png?enhanced"`).
 
-- **Automatic detection:** In projects that depend on `@sveltejs/enhanced-img`, the rule recognizes both `?enhanced` query imports and `.svelte` `<enhanced:img>` template usage.
+- **Automatic detection:** In projects that depend on `@sveltejs/enhanced-img`, the rule recognizes both `?enhanced` query imports and `.svelte` `<enhanced:img>` template usage. An image only the markup names (`<img src="/hero.png">`) gets no warning under oxlint (see above), so `"unreferenced": "flag"` adds it to `--flagged`.
 - **Recommended `.oxlintrc.json`:**
 
 ```json
@@ -55,7 +57,7 @@ SvelteKit serves `static/` and standard imported PNG/JPEG files as committed unl
     }
   },
   "rules": {
-    "slimdeer/compressible-image": "warn"
+    "slimdeer/compressible-image": ["warn", { "unreferenced": "flag" }]
   }
 }
 ```
@@ -77,7 +79,17 @@ SvelteKit serves `static/` and standard imported PNG/JPEG files as committed unl
 
 In Vue 3 and Nuxt, standard `<img>` tags and `public/` files are served as committed, while `<NuxtImg>` and `<NuxtPicture>` from `@nuxt/image` re-encode images unless `provider="none"` is set on the tag or in `nuxt.config.*`.
 
-- **Automatic detection:** When `oxlint` lints `.vue` script blocks, the rule inspects `<template>` blocks (including Vue 3.4+ `:src` same-name shorthand) and `nuxt.config.*` (`image.provider: "none"`). With ESLint and `eslint-plugin-vue`, template literals and `VLiteral` attributes are linted directly too.
+- **Automatic detection:** When `oxlint` lints `.vue` script blocks, the rule reads the `<template>` block to tell how an imported image is used (including Vue 3.4+ `:src` same-name shorthand), and `nuxt.config.*` (`image.provider: "none"`). An image only the template names (`<img src="/hero.png">`) gets no warning under oxlint (see above), nor does any image of a `.vue` file without a `<script>` block. With ESLint and `vue-eslint-parser` (which `eslint-plugin-vue` sets up), template strings and attributes get their warnings too.
+- **Recommended `.oxlintrc.json`:**
+
+```json
+{
+  "jsPlugins": ["oxlint-plugin-slimdeer"],
+  "rules": {
+    "slimdeer/compressible-image": ["warn", { "unreferenced": "flag" }]
+  }
+}
+```
 
 ---
 

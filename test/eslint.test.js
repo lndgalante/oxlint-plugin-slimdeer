@@ -51,6 +51,28 @@ test("ESLint takes the rule's options", () => {
   assert.match(found.message, / \(quality 7\d\/100\)\. Lossy, so see it first: npx oxlint-plugin-slimdeer --review src\/assets\/crystal-ball\.png --min-saved-percent 50 --target 70; then, to shrink it, run: npx oxlint-plugin-slimdeer src\/assets\/crystal-ball\.png --target 70$/);
 });
 
+test("with vue-eslint-parser, an image a Vue template names gets its warning, once, where the file first names it", () => {
+  const vueParser = pathToFileURL(join(plugin, "node_modules", "vue-eslint-parser", "dist", "index.cjs")).href;
+  const files = {
+    "eslint.config.js": `import vueParser from ${JSON.stringify(vueParser)};
+import slimdeer from ${JSON.stringify(pathToFileURL(join(plugin, "src", "index.js")).href)};
+export default [{ files: ["**/*.vue"], languageOptions: { parser: vueParser } }, slimdeer.configs.recommended];
+`,
+    "src/Only.vue": '<script setup>\nconst x = 1;\n</script>\n\n<template>\n  <img src="/hero.png" />\n</template>\n',
+    "src/Both.vue": '<script setup>\nconst y = "/photo.jpg";\n</script>\n\n<template>\n  <img src="/photo.jpg" />\n</template>\n',
+  };
+  const dir = project({ files, images: ["public/hero.png", "public/photo.jpg"], options: { measure: "never" } });
+  for (const name of ["hero.png", "photo.jpg"]) {
+    const bytes = readFileSync(join(dir, "public", name));
+    write(cacheDir(dir), key(bytes), { original: bytes.length, compressed: 1000, outcome: "hit", score: 88 });
+  }
+  const run = spawnSync(process.execPath, [join(plugin, "node_modules", "eslint", "bin", "eslint.js"), "--format", "json", "src"], { cwd: dir, encoding: "utf8", timeout: 300_000 });
+  assert.equal(run.status, 0, run.stderr || run.stdout);
+  const found = Object.fromEntries(JSON.parse(run.stdout).map(({ filePath, messages }) => [basename(filePath), messages.map(({ message, line, column }) => [message.split(" ")[0], line, column])]));
+  // the template's image, which the parser walks after the script, and the script's mention, which comes first in the file
+  assert.deepEqual(found, { "Both.vue": [["photo.jpg", 2, 11]], "Only.vue": [["hero.png", 6, 12]] });
+});
+
 test("ESLint owns suppression so used disable comments are not reported as unused", () => {
   const dir = project({
     files: { "src/App.jsx": '// eslint-disable-next-line slimdeer/compressible-image\nexport const hero = "/hero.png";\n' },
@@ -83,6 +105,24 @@ test("block directives keep exactly the enabled references on their boundary lin
     assert.deepEqual(names(lint(dir, "src")), expected, lint.name);
     assert.deepEqual(readFlagged(dir).map(({ file }) => basename(file)).sort(), expected, lint.name);
   }
+});
+
+test("a // eslint-disable turns the rule off for oxlint, which honors it, and not for ESLint, which doesn't", () => {
+  const files = {
+    "src/off.js": '// eslint-disable slimdeer/compressible-image\nexport const hero = "/hero.png";\n',
+    // a -line comment counts in either kind of comment
+    "src/line.js": 'export const photo = "/photo.jpg"; /* eslint-disable-line slimdeer/compressible-image */\n',
+  };
+  const dir = project({ files, images: ["public/hero.png", "public/photo.jpg"], options: { measure: "never", scan: "referenced" } });
+  for (const name of ["hero.png", "photo.jpg"]) {
+    const bytes = readFileSync(join(dir, "public", name));
+    write(cacheDir(dir), key(bytes), { original: bytes.length, compressed: 1000, outcome: "hit", score: 88 });
+  }
+  assert.deepEqual(names(oxlint(dir, "src")), []);
+  assert.deepEqual(readFlagged(dir) ?? [], []);
+  assert.deepEqual(names(eslint(dir, "src")), ["hero.png"]);
+  // the warning ESLint shows is one --flagged shrinks
+  assert.deepEqual(readFlagged(dir).map(({ file }) => basename(file)), ["hero.png"]);
 });
 
 test("repeated references reuse a warm result for one lint of a file", () => {

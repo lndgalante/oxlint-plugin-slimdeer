@@ -120,9 +120,11 @@ export function optimizers(context, depends, folders, from = "") {
     }
     return null;
   };
+  // which plugin a query re-encodes `node` through: only what Vite imports goes through one, as a
+  // string ("/hero.png?w=800" from public/) reaches the browser as it is
   const queryOptimizer = (node) => {
     const raw = typeof node.value === "string" ? node.value : node.value?.cooked ?? node.value?.raw ?? "";
-    if (!raw.includes("?")) return null;
+    if (!raw.includes("?") || !imported(node)) return null;
     if (hasEnhancedImg && ENHANCED_QUERY.test(raw)) return "@sveltejs/enhanced-img";
     if (hasImagetools && IMAGETOOLS_QUERY.test(raw)) return "vite-imagetools";
     return null;
@@ -134,13 +136,14 @@ export function optimizers(context, depends, folders, from = "") {
     if (node.parent?.type !== "ImportDeclaration") return element(node, false);
     const variables = context.sourceCode.getDeclaredVariables(node.parent);
     const uses = variables.flatMap((variable) => variable.references);
-    if (uses.length === 0) {
-      if (!ext || variables.length !== 1) return null;
-      return sfcTemplateUse(from, ext, variables[0].name, bound, globals, hasEnhancedImg);
-    }
+    // the markup oxlint doesn't lint (.astro, .vue, .svelte) counts as much as the script does:
+    // undefined where it doesn't name the image
+    const markup = ext && variables.length === 1 ? sfcTemplateUse(from, ext, variables[0].name, bound, globals, hasEnhancedImg) : undefined;
+    if (uses.length === 0) return markup ?? null;
     const kindOf = (id) => element(id, true) ?? helperCall(id);
     const first = kindOf(uses[0].identifier);
-    return first && uses.every((use) => kindOf(use.identifier) === first) ? first : null;
+    const script = first && uses.every((use) => kindOf(use.identifier) === first) ? first : null;
+    return markup === undefined || markup === script ? script : null;
   };
 
   return {
@@ -185,6 +188,20 @@ function configMentions(folders, names, pattern) {
   return false;
 }
 
+/**
+ * Whether Vite imports the file the string `node` names, and so runs it through its plugins: an
+ * import's or export's source, import(), new URL(…, import.meta.url), or a relative src in a Vue
+ * template, which Vue's compiler turns into an import.
+ */
+function imported(node) {
+  const { parent } = node;
+  if (node.type === "VLiteral") return /^[.~@]/.test(node.value);
+  if (["ImportDeclaration", "ExportNamedDeclaration", "ExportAllDeclaration", "ImportExpression"].includes(parent?.type)) return parent.source === node;
+  if (parent?.type !== "NewExpression" || parent.callee.type !== "Identifier" || parent.callee.name !== "URL" || parent.arguments[0] !== node) return false;
+  const base = parent.arguments[1];
+  return base?.type === "MemberExpression" && base.object.type === "MetaProperty" && base.object.meta.name === "import" && base.property.name === "url";
+}
+
 /** Whether a JSX attribute's value is the literal false: unoptimized={false}. */
 function isFalse(value) {
   return value?.type === "JSXExpressionContainer" && value.expression.type === "Literal" && value.expression.value === false;
@@ -199,21 +216,26 @@ function isString(value, expected) {
 const TAG = /<([A-Za-z][\w$:-]*)\b((?:"[^"]*"|'[^']*'|`[^`]*`|\{[^{}]*\}|[^>])*)>/g;
 
 /**
- * When oxlint lints only the script/frontmatter block of an `.astro`, `.vue` or `.svelte` file, checks
- * the file's template body to see if every mention of `ident` is passed as `src` to an optimizer tag.
+ * When oxlint lints only the script/frontmatter block of an `.astro`, `.vue` or `.svelte` file, reads
+ * the file's markup for the mentions of `ident`: the optimizer whose tag takes every one as its `src`,
+ * null if one goes elsewhere, or undefined if the markup doesn't mention it.
  */
 function sfcTemplateUse(file, ext, ident, bound, globals, hasEnhancedImg = false) {
-  if (ext === ".svelte" && !hasEnhancedImg) return null;
+  if (ext === ".svelte" && !hasEnhancedImg) return undefined;
   const body = readProject(file, (text) => {
     if (text === null) return null;
     if (ext === ".astro") return text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "").replace(/<!--[\s\S]*?-->/g, "");
-    if (ext === ".svelte") return text.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "").replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, "").replace(/<!--[\s\S]*?-->/g, "");
-    return [...text.matchAll(/<template\b[^>]*>([\s\S]*?)<\/template>/gi)].map((m) => m[1]).join("\n").replace(/<!--[\s\S]*?-->/g, "");
+    const markup = text.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "").replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, "");
+    if (ext === ".svelte") return markup.replace(/<!--[\s\S]*?-->/g, "");
+    // a Vue file's <template> block, to its last </template>: the <template v-if> blocks inside it end earlier
+    const open = /<template\b[^>]*>/i.exec(markup);
+    const close = markup.toLowerCase().lastIndexOf("</template>");
+    return open && close > open.index ? markup.slice(open.index + open[0].length, close).replace(/<!--[\s\S]*?-->/g, "") : null;
   });
-  if (!body) return null;
+  if (!body) return undefined;
   const escaped = ident.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const total = [...body.matchAll(new RegExp(`(?<![.\\w$])${escaped}(?![\\w$])`, "g"))].length;
-  if (total === 0) return null;
+  if (total === 0) return undefined;
 
   let matched = 0;
   let foundName = null;

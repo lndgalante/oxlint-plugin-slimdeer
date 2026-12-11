@@ -38,7 +38,7 @@ Option values accept spaces or `=` (`--target 80` or `--target=80`). Run bare, t
 
 ### Packages, exclusions and odd files
 
-Without `--config`, `--check` does not load linter configuration. It walks nested packages (folders with their own `package.json`), using each package's own cache and lock, and skips dependency, build, hidden, and test-output folders. Gatsby `public/` build output is left out unless named explicitly. Files inside slimdeer's cache folder (including kept originals) are skipped and listed in `leftOut[]`.
+Without `--config`, `--check` does not load linter configuration. It walks nested packages (folders with their own `package.json`, unless it only sets `type` or `sideEffects`), using each package's own cache and lock. It skips hidden folders, `node_modules` and test snapshots everywhere, and build output, coverage and vendor folders (`dist`, `build`, `out`, `target`, `coverage`, `vendor`, `test-results`, `playwright-report`, `storybook-static`, `cypress`) in each package's own folder and its `public/` (Laravel's `public/build`); deeper, like `src/assets/vendor`, they are checked. Name a skipped folder to check it. Gatsby `public/` build output is left out unless named explicitly. Files inside slimdeer's cache folder (including kept originals) are skipped and listed in `leftOut[]`.
 
 slimdeer 0.3.1's two known bugs (flat-color JPEGs, [slimdeer#10](https://github.com/heydeer/slimdeer/pull/10); PNG fades to transparent at explicit targets, [slimdeer#9](https://github.com/heydeer/slimdeer/pull/9)) are printed once on stderr with their `--exclude` escape hatch and do not cause exit `2`.
 

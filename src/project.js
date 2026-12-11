@@ -4,26 +4,48 @@
 import { readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 
-const roots = new Map(); // `${dir}\0${fallback}` -> its project's folder
+const roots = new Map(); // dir -> its project's folder, or null for none
 const reads = new Map(); // project file -> { mtimeMs, value }
 const names = new WeakMap(); // a package.json read -> the names it depends on
 // Next.js serves these from app/ by file name alone
 const NEXT_METADATA = /^(?:src[\\/])?app[\\/](?:.+[\\/])?(?:opengraph-image|twitter-image|icon|apple-icon)\d*\.(?:png|jpe?g)$/i;
+// the fields of a package.json that only says how the files in its folder load, like {"type": "commonjs"}
+const LOADING = new Set(["type", "sideEffects"]);
 
-/** The nearest directory with a package.json, from `dir` up; `fallback` if none has one. */
+/**
+ * The nearest directory with a package.json, from `dir` up; `fallback` if none has one. One that only
+ * says how the files in its folder load ({"type": "commonjs"} in src/legacy) is no project of its own,
+ * unless no folder above it has a package.json.
+ */
 export function projectRoot(dir, fallback) {
-  const key = `${dir}\0${fallback}`;
-  if (!roots.has(key)) {
+  return nearestProject(dir) ?? fallback;
+}
+
+/** Whether `dir` is a project's own folder, as projectRoot() finds them. */
+export function ownProject(dir) {
+  return nearestProject(dir) === dir;
+}
+
+function nearestProject(dir) {
+  if (!roots.has(dir)) {
     const parent = dirname(dir);
-    let packageHere = false;
-    try {
-      packageHere = statSync(join(dir, "package.json")).isFile();
-    } catch {
-      // A folder without a readable package.json belongs to its parent's project.
-    }
-    roots.set(key, packageHere ? dir : parent === dir ? fallback : projectRoot(parent, fallback));
+    const kind = packageKind(dir);
+    if (kind === "project") roots.set(dir, dir);
+    else roots.set(dir, (parent === dir ? null : nearestProject(parent)) ?? (kind ? dir : null));
   }
-  return roots.get(key);
+  return roots.get(dir);
+}
+
+/** "project" for a folder with a package.json, "loading" for one whose package.json only says how its files load, else null. */
+function packageKind(dir) {
+  try {
+    if (!statSync(join(dir, "package.json")).isFile()) return null;
+  } catch {
+    // A folder without a readable package.json belongs to its parent's project.
+    return null;
+  }
+  const fields = Object.keys(manifest(dir) ?? {});
+  return fields.length > 0 && fields.every((field) => LOADING.has(field)) ? "loading" : "project";
 }
 
 /** What `parse` makes of a project file's text (null if there's none), read again when it changes. */

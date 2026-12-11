@@ -38,7 +38,7 @@ export interface SlimdeerSettings {
    * ["static"] in a project that depends on gatsby.
    */
   publicDirs?: string[];
-  /** Path prefixes and the folders they stand for. Default: the project's tsconfig/jsconfig paths, else { "@/": "src/", "~/": "src/" }. */
+  /** Path prefixes and the folders they stand for, from the project root or absolute. Default: the project's tsconfig/jsconfig paths, else { "@/": "src/", "~/": "src/" }. */
   aliases?: Record<string, string | string[]>;
   /** Where results are kept, relative to the project root: a folder you can commit. Default node_modules/.cache/slimdeer. */
   cacheDir?: string;

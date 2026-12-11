@@ -99,7 +99,8 @@ function locate(path, { from, root, servedDirs, aliases, variants }) {
   else {
     const prefix = Object.keys(aliases).filter((prefix) => path.startsWith(prefix)).sort((a, b) => b.length - a.length)[0];
     if (prefix !== undefined) {
-      for (const target of [].concat(aliases[prefix])) tries.push(join(root, target, path.slice(prefix.length)));
+      // a folder from the root, or an absolute one, as an ESLint config may resolve it
+      for (const target of [].concat(aliases[prefix])) tries.push(join(resolve(root, target), path.slice(prefix.length)));
     }
   }
   for (const file of tries) {

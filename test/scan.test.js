@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { symlinkSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { test } from "node:test";
+import { projectRoot } from "../src/project.js";
 import { excluded, projectImages } from "../src/scan.js";
 import { project } from "./helpers.js";
 
@@ -22,6 +23,53 @@ test("the project scan skips test output, nested packages and files too small to
   const dir = project({ files, images: [] });
   const found = projectImages(dir, 4096).map((file) => relative(dir, file).split(sep).join("/")).sort();
   assert.deepEqual(found, ["public/b.jpg", "src/a.png"]);
+});
+
+test("build output and vendor folders are skipped in a project's folder and its public/, not deeper", () => {
+  const png = "x".repeat(5000);
+  const files = {
+    "dist/a.png": png,
+    "vendor/b.png": png,
+    "coverage/c.png": png,
+    "public/build/assets/d.png": png,
+    "public/vendor/telescope/e.png": png,
+    "public/f.png": png,
+    "src/assets/vendor/partner.png": png,
+    "src/assets/build/icon.png": png,
+    "src/cypress/g.png": png,
+    "src/components/__snapshots__/h.png": png,
+    "src/node_modules/i.png": png,
+  };
+  const dir = project({ files, images: [] });
+  const found = (root, options) => projectImages(root, 0, [], options).map((file) => relative(dir, file).split(sep).join("/")).sort();
+  assert.deepEqual(found(dir), ["public/f.png", "src/assets/build/icon.png", "src/assets/vendor/partner.png", "src/cypress/g.png"]);
+  // a walk from a folder inside the project (--check src/assets) skips by the project's folder too
+  assert.deepEqual(found(join(dir, "src/assets"), { base: dir }), ["src/assets/build/icon.png", "src/assets/vendor/partner.png"]);
+  // and a folder named is walked
+  assert.deepEqual(found(join(dir, "dist"), { base: dir }), ["dist/a.png"]);
+});
+
+test("a package.json that only says how its folder's files load makes no project of its own", () => {
+  const png = "x".repeat(5000);
+  const files = {
+    "package.json": JSON.stringify({ name: "app" }),
+    "src/legacy/package.json": JSON.stringify({ type: "commonjs" }),
+    "src/legacy/a.png": png,
+    "src/pure/package.json": JSON.stringify({ sideEffects: false }),
+    "src/pure/b.png": png,
+    // one that depends on something is a project, named or not
+    "docs/package.json": JSON.stringify({ private: true, devDependencies: { vitepress: "1.0.0" } }),
+    "docs/c.png": png,
+  };
+  const dir = project({ files, images: [] });
+  assert.equal(projectRoot(join(dir, "src", "legacy"), "fallback"), dir);
+  assert.equal(projectRoot(join(dir, "src", "pure"), "fallback"), dir);
+  assert.equal(projectRoot(join(dir, "docs"), "fallback"), join(dir, "docs"));
+  const found = projectImages(dir).map((file) => relative(dir, file).split(sep).join("/")).sort();
+  assert.deepEqual(found, ["src/legacy/a.png", "src/pure/b.png"]);
+  // with no package.json above it, it is the project's own
+  const alone = project({ files: { "package.json": JSON.stringify({ type: "module" }), "src/d.png": png }, images: [] });
+  assert.equal(projectRoot(join(alone, "src"), "fallback"), alone);
 });
 
 test("a nested walk enters nested packages, with exclusions from each package's folder or from the top", () => {
