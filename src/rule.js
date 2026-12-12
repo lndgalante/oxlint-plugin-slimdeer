@@ -204,7 +204,7 @@ const rule = {
       // image's own package's local one: the settings name another, or the image is another package's
       const home = projectRoot(dirname(file), context.cwd);
       const measuredIn = dir === cacheDir(home) ? undefined : dir;
-      if (!kept(at)) run.flag(file, from, { original: result.original, compressed: result.compressed, outcome: result.outcome, score: result.score, target, key: k, cacheDir: measuredIn });
+      if (!kept(at)) run.flag(file, from, { original: result.original, compressed: result.compressed, outcome: result.outcome, score: result.score, target, key: k, cacheDir: measuredIn }, id);
       // one a comment keeps: the run can't end saying no image saves enough for a warning (summary.js)
       else run.keep();
       // the review reads a --cache-dir from the image's own package: the settings' folder as typed, or

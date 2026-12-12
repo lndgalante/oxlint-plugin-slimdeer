@@ -9,12 +9,15 @@
 // - shrinking everything flagged
 //
 //   node bench/run.js [--size small|medium|large] [--scope-comparison] [--json results.json]
+import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { cpus, platform, release, tmpdir, totalmem } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
+import { readFlagged } from "../src/flagged.js";
+import { marked } from "../src/marker.js";
 import { count } from "../src/text.js";
 import { fetchImages } from "./fetch.js";
 
@@ -38,7 +41,9 @@ if (!SIZES[size]) throw new Error(`--size is small, medium or large, not ${size}
 const images = await fetchImages();
 // outside this repo, whose .gitignore oxlint would follow
 const compareScopes = args.includes("--scope-comparison");
-const work = join(tmpdir(), "oxlint-plugin-slimdeer-bench", `${size}${compareScopes ? "-scopes" : ""}`);
+const scratch = mkdtempSync(join(tmpdir(), "slimdeer-bench-"));
+process.once("exit", () => rmSync(scratch, { recursive: true, force: true }));
+const work = join(scratch, size);
 const app = build(work, images, SIZES[size]);
 const results = [];
 
@@ -59,21 +64,27 @@ if (json) writeFileSync(json, `${JSON.stringify({ size, scopeComparison: compare
 /** Exercise the usual lint, editor and compression workflows. */
 function standard() {
   uncache();
-  record("oxlint + the plugin, first run", run(OXLINT, ["-f", "unix"]));
-  record("oxlint + the plugin, later runs (median of 3)", median([1, 2, 3].map(() => run(OXLINT, ["-f", "unix"]))));
+  lintPair("oxlint + the plugin, first run", "oxlint + the plugin, later runs (median of 3)", ["-f", "unix"], app.measurable);
   copyFileSync(app.replacement, app.changed);
-  record("oxlint + the plugin, after one image changed", run(OXLINT, ["-f", "unix"]));
+  const changed = run(OXLINT, ["-f", "unix"]);
+  assert.equal(measured(changed), 1, "one changed image must be measured");
+  record("oxlint + the plugin, after one image changed", changed);
   const eslint = run(ESLINT, ["src"]);
+  assert.ok(warnings(eslint) > 0, "the ESLint run must report savings");
+  assert.equal(measured(eslint), 0, "ESLint must use the cache");
   record("ESLint + the plugin, later run (.jsx files)", eslint);
   uncache();
   editor(warnings(eslint));
-  // --flagged holds absolute paths, so lint the copy before compressing its images.
-  const copy = `${work}-flagged`;
-  rmSync(copy, { recursive: true, force: true });
+  // Lint the copy to create a manifest scoped to its own project.
+  const copy = join(scratch, "flagged");
   cpSync(work, copy, { recursive: true });
-  run(OXLINT, ["-f", "unix"], copy);
-  record("npx oxlint-plugin-slimdeer --flagged", run(COMMAND, ["--flagged"], copy));
-  rmSync(copy, { recursive: true, force: true });
+  const lint = run(OXLINT, ["-f", "unix"], copy);
+  assert.equal(warnings(lint), warnings(changed), "the copy must reproduce the lint");
+  const flags = readFlagged(copy);
+  assert.ok(flags?.length, "expected flagged images to shrink");
+  const written = run(COMMAND, ["--flagged"], copy);
+  for (const { file } of flags) assert.ok(marked(readFileSync(file)), `expected a completed shrink of ${file}`);
+  record("npx oxlint-plugin-slimdeer --flagged", written, `shrank ${count(flags.length, "image")}`);
 }
 
 /** Compare scopes on the same corpus, with a fresh cache before each full or single-file lint. */
@@ -86,10 +97,26 @@ function scopes() {
     for (const [label, files] of [["full lint", []], ["one file", ["src/components/Card0.jsx"]]]) {
       const args = ["-c", path, "-f", "unix", ...files];
       uncache();
-      record(`${scan}, ${label}, cold`, run(OXLINT, args));
-      record(`${scan}, ${label}, cached (median of 3)`, median([1, 2, 3].map(() => run(OXLINT, args))));
+      const expected = scan === "project" ? app.measurable : files.length ? 2 : app.referenced;
+      lintPair(`${scan}, ${label}, cold`, `${scan}, ${label}, cached (median of 3)`, args, expected);
     }
   }
+}
+
+/** Only compare runs that did the same work, including every sample behind a median. */
+function lintPair(first, later, args, expected) {
+  const cold = run(OXLINT, args);
+  assert.equal(measured(cold), expected, `${first} skipped measurements`);
+  const found = warnings(cold);
+  assert.ok(found > 0, `${first} had no findings`);
+  record(first, cold);
+  const warm = Array.from({ length: 3 }, () => {
+    const result = run(OXLINT, args);
+    assert.equal(measured(result), 0, `${later} missed the cache`);
+    assert.equal(warnings(result), found, `${later} changed the number of warnings`);
+    return result;
+  });
+  record(later, median(warm));
 }
 
 /** Runs `script` with Node in the app (or `cwd`): { ms, rss, stdout, stderr }, rss null where it can't be read. */
@@ -101,7 +128,8 @@ function run(script, scriptArgs, cwd = work) {
   const start = performance.now();
   const result = spawnSync(command, commandArgs, { cwd, encoding: "utf8", maxBuffer: 256e6, timeout: 15 * 60 * 1000 });
   const ms = performance.now() - start;
-  if (result.status !== 0 && result.status !== 1) throw new Error(`bench: ${basename(script)} exited ${result.status}\n${result.stderr}`);
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw new Error(`bench: ${basename(script)} exited ${result.status}\n${result.stderr}`);
   let rss = null;
   const darwin = /(\d+)\s+maximum resident set size/.exec(result.stderr);
   const linux = /Maximum resident set size \(kbytes\): (\d+)/.exec(result.stderr);
@@ -120,15 +148,19 @@ function record(what, result, about = said(result)) {
 /** An editor's first lint with nothing cached: how long it takes, and how long until all `expected` warnings show. */
 function editor(expected) {
   const result = run(join(work, "eslintServer.mjs"), [work, `${expected}`]);
-  const { first, warnings, ready } = JSON.parse(result.stdout);
+  const { first, warnings, ready, last } = JSON.parse(result.stdout);
+  assert.equal(last, expected, "editor did not reach the CLI's count");
   record("ESLint's language server, first lint, nothing cached", { ...result, ms: first }, `${warnings} warnings at once, all ${expected} after ${seconds(ready)} (measured in the background)`);
 }
 
+function measured(result) {
+  return [...result.stderr.matchAll(/measured (\d+) images? in/g)].reduce((sum, match) => sum + Number(match[1]), 0);
+}
+
 function said(result) {
-  const measured = [...result.stderr.matchAll(/measured (\d+) images? in/g)].reduce((sum, match) => sum + Number(match[1]), 0);
+  const checked = measured(result);
   const found = warnings(result);
-  const shrunk = /slimdeer: (\d+) images?, .* smaller\)/.exec(result.stderr)?.[1];
-  return [measured && `measured ${count(measured, "image")}`, found && count(found, "warning"), shrunk && `shrank ${count(Number(shrunk), "image")}`].filter(Boolean).join(", ");
+  return [checked && `measured ${count(checked, "image")}`, found && count(found, "warning")].filter(Boolean).join(", ");
 }
 
 function warnings({ stdout, stderr }) {
@@ -150,7 +182,6 @@ function median(runs) {
  * images only CSS names, unused ones, and tiny icons below the rule's threshold.
  */
 function build(dir, all, { files, take }) {
-  rmSync(dir, { recursive: true, force: true });
   const write = (path, text) => {
     mkdirSync(join(dir, path, ".."), { recursive: true });
     writeFileSync(join(dir, path), text);
@@ -211,13 +242,17 @@ const count = async () => (await eslint.lintFiles(["src"])).flatMap((r) => r.mes
 const start = performance.now();
 const warnings = await count();
 const first = performance.now() - start;
-for (let now = warnings; now < Number(expected) && performance.now() - start < 600e3; now = await count()) {
+let last = warnings;
+while (last < Number(expected) && performance.now() - start < 600e3) {
   await new Promise((resolve) => setTimeout(resolve, 1000));
+  last = await count();
 }
-console.log(JSON.stringify({ first, warnings, ready: performance.now() - start }));
+console.log(JSON.stringify({ first, warnings, last, ready: performance.now() - start }));
 `);
   const changed = refs.find((ref) => ref.how === "import" && ref.path.includes("/icons/")) ?? refs[0];
-  return { files, tsx, images: placed.length, bytes, replacement: replacement.path, changed: join(dir, changed.path) };
+  const measurable = placed.length - 4; // four generated dots below the threshold
+  const referenced = measurable - css.length - 2; // two unused icons
+  return { files, tsx, images: placed.length, measurable, referenced, bytes, replacement: replacement.path, changed: join(dir, changed.path) };
 }
 
 /** A component naming `refs` (and the logo, if `logo`), with enough plain code around them to lint. */

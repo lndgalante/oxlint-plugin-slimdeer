@@ -15,11 +15,12 @@
 // skip-worktree, one its stat cache gets wrong, or one a filter or an end-of-line rule rewrites.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { closeSync, existsSync, lstatSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import { closeSync, lstatSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
+import { dirname, extname, join, resolve } from "node:path";
 import { EXTENSIONS, pointer } from "./images.js";
 import { CASELESS, inside, physical, within } from "./paths.js";
+import { excluded, inputGlob } from "./scan.js";
 import { pathFrom } from "./text.js";
 
 // A git that hangs (a network drive, a filter waiting on a server) mustn't hold the command: past
@@ -222,7 +223,7 @@ function ask(folder, images) {
  * (relative to the merge-base with HEAD for a single ref, untracked files .gitignore doesn't leave out
  * included, else the range as typed, commits only). A pure rename is no change: its bytes were there
  * before. Scoped to `inputs` when given, else to `cwd`. Returns `{ files }`, with an `index` reader
- * for staged blobs or a `warning` to print, or `{ error }`. Close the reader after use.
+ * for staged or range-end blobs or a `warning` to print, or `{ error }`. Close the reader after use.
  */
 export function changedImages(cwd, { staged = false, since, inputs = [] } = {}) {
   cwd = resolve(cwd);
@@ -231,12 +232,11 @@ export function changedImages(cwd, { staged = false, since, inputs = [] } = {}) 
   const top = run(cwd, ["rev-parse", "--show-toplevel"]);
   if (top.error) return { error: top.error };
   const root = physical(resolve(top.stdout.replace(/\r?\n$/, "")));
-  const inScope = scopeMatcher(cwd, inputs);
   if (staged) {
     // Without rename detection each new name gets one record, including rename destinations.
     const diff = run(root, ["diff", "--cached", "--ita-invisible-in-index", "--raw", "--no-abbrev", "--no-renames", "--diff-filter=AMT", "-z", "--"]);
     if (diff.error) return diff;
-    return stagedImages(diff.stdout, root, cwd, inScope);
+    return snapshot(diff.stdout, root, cwd, inputs);
   }
   if (!since || since.startsWith("-")) return { error: `invalid git revision ${since ?? ""}`.trim() };
   // -M whatever diff.renames says, so that a pure rename comes as one R100 record, left out
@@ -245,8 +245,16 @@ export function changedImages(cwd, { staged = false, since, inputs = [] } = {}) 
   let warning;
   let untracked = "";
   if (since.includes("..")) {
-    diff = run(root, [...changes, since, "--"]);
+    // Pin both ends, even when B isn't the current branch or has local edits. Use B's tree
+    // for sibling copies too. Three dots still mean git's merge-base comparison.
+    const [left, dots, right, ...extra] = since.split(/(\.{2,3})/);
+    const commit = (ref) => run(root, ["rev-parse", "--verify", "--end-of-options", `${ref || "HEAD"}^{commit}`]).stdout?.trim();
+    const from = commit(left);
+    const to = commit(right);
+    if (!from || !to || extra.length) return { error: `unknown git revision ${since}` };
+    diff = run(root, ["diff", "--raw", "--no-abbrev", "-z", "-M", "--diff-filter=ACMRT", `${from}${dots}${to}`, "--"]);
     if (diff.error) return { error: `unknown git revision ${since}` };
+    return snapshot(diff.stdout, root, cwd, inputs, to);
   } else {
     const verified = run(root, ["rev-parse", "--verify", "--end-of-options", `${since}^{commit}`]);
     if (verified.error) return { error: `unknown git revision ${since}` };
@@ -268,6 +276,7 @@ export function changedImages(cwd, { staged = false, since, inputs = [] } = {}) 
   const seen = new Set();
   const files = [];
   const here = physical(cwd);
+  const inScope = scopeMatcher(cwd, inputs);
   for (const name of [...changed(diff.stdout), ...untracked.split("\0")]) {
     if (!name || !EXTENSIONS.includes(extname(name).toLowerCase())) continue;
     const full = join(root, name);
@@ -304,33 +313,47 @@ function changed(raw) {
   return names;
 }
 
-/** Builds a predicate checking whether a resolved path falls under `inputs` (or `cwd` by default). */
-function scopeMatcher(cwd, inputs) {
+/** A working-tree link must not move an indexed or committed name out of its Git scope. */
+function scopeMatcher(cwd, inputs, pinned) {
   const here = physical(cwd);
   const fold = (p) => (CASELESS ? p.toLowerCase() : p);
-  const targets = (inputs.length ? inputs : ["."]).map((input) => {
-    const spelled = isAbsolute(input) ? resolve(input) : resolve(here, input);
-    const real = existsSync(spelled) ? physical(spelled) : spelled;
-    return fold(real);
+  const absolute = (input) => {
+    const path = resolve(here, input);
+    if (!pinned) return fold(physical(path));
+    return fold(within(cwd, path) ? resolve(here, pathFrom(cwd, path)) : path);
+  };
+  const filters = (inputs.length ? inputs : ["."]).map((input) => {
+    const path = absolute(input);
+    const glob = pinned && inputGlob(input);
+    // A changed image or folder with a literal * or ? in its name takes precedence.
+    if (!glob || pinned.some(({ full }) => within(path, fold(full)))) return (file) => within(path, file);
+    const base = absolute(glob.folder);
+    return (file) => within(base, file) && excluded(base, file, [glob.pattern]);
   });
   return (candidate) => {
-    const real = existsSync(candidate) ? physical(candidate) : join(physical(dirname(candidate)), basename(candidate));
-    const folded = fold(real);
-    return targets.some((target) => within(target, folded));
+    const file = fold(candidate);
+    return filters.some((matches) => matches(file));
   };
 }
 
-/** Pins each regular image to the blob in the active index, including a commit hook's alternate index. */
-function stagedImages(raw, root, cwd, inScope) {
+/** Pin each regular image to its blob in a commit, or the active index (including a hook's alternate index). */
+function snapshot(raw, root, cwd, inputs, revision) {
   const fields = raw.split("\0");
   const here = physical(cwd);
-  const blobs = new Map();
-  const byFull = new Map();
+  const candidates = [];
   for (let i = 0; i + 1 < fields.length; i += 2) {
-    const [, mode, , oid] = fields[i].split(" ");
+    const [, mode, , oid, status] = fields[i].split(" ");
+    // A rename or copy has two names. Its destination is the blob at the right end.
+    if (status.startsWith("R") || status.startsWith("C")) i++;
+    if (status === "R100") continue;
     const name = fields[i + 1];
     if (!mode.startsWith("100") || !EXTENSIONS.includes(extname(name).toLowerCase())) continue;
-    const full = resolve(root, name);
+    candidates.push({ full: resolve(root, name), oid });
+  }
+  const inScope = scopeMatcher(cwd, inputs, candidates);
+  const blobs = new Map();
+  const byFull = new Map();
+  for (const { full, oid } of candidates) {
     if (inScope(full)) {
       blobs.set(pathFrom(here, full), oid);
       byFull.set(CASELESS ? full.toLowerCase() : full, oid);
@@ -341,7 +364,7 @@ function stagedImages(raw, root, cwd, inScope) {
   let emptyTree;
   function readGit(args, stdout) {
     const result = git(root, args, undefined, [0], true, stdout);
-    if (result.error) throw new Error(`couldn't read the Git index: ${result.error}`);
+    if (result.error) throw new Error(`couldn't read ${revision ? "the Git revision" : "the Git index"}: ${result.error}`);
     return result.stdout;
   }
   const lookupOid = (file) =>
@@ -360,7 +383,7 @@ function stagedImages(raw, root, cwd, inScope) {
       if (disk && matchesBlob(disk, oid)) return { input: file, bytes: disk };
 
       // Workers read paths. Git streams the blob into a private file without changing the worktree.
-      folder ??= mkdtempSync(join(tmpdir(), "slimdeer-staged-"));
+      folder ??= mkdtempSync(join(tmpdir(), "slimdeer-snapshot-"));
       const input = join(folder, String(next++));
       const fd = openSync(input, "wx");
       try {
@@ -372,12 +395,13 @@ function stagedImages(raw, root, cwd, inScope) {
       if (disk && matchesPointer(bytes, disk)) {
         return { input: file, bytes: disk };
       }
-      if (review) throw new Error("working copy differs from the staged image; match the two versions before reviewing");
+      if (review) throw new Error(`working copy differs from the ${revision ? "committed" : "staged"} image; match the two versions before reviewing`);
       return { input, bytes };
     },
     has(file) {
-      const target = within(cwd, file) ? resolve(here, pathFrom(cwd, file)) : physical(file);
+      const target = within(cwd, file) ? resolve(here, pathFrom(cwd, file)) : file;
       const name = pathFrom(root, target);
+      if (revision) return Boolean(readGit(["ls-tree", "--name-only", "-z", revision, "--", `:(literal)${name}`]));
       // The empty tree also works before the first commit. This diff lists a real empty file
       // but omits a path reserved by git add -N, which ls-files reports for both.
       emptyTree ??= readGit(["hash-object", "-t", "tree", "--stdin"]).trim();

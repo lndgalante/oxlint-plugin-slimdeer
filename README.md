@@ -4,28 +4,40 @@
 
 <h1 align="center">oxlint-plugin-slimdeer</h1>
 
-<p align="center"><strong>Catch heavy PNGs and JPEGs on the line of code that uses them.</strong></p>
+<p align="center"><strong>Catch oversized screenshots in pull requests and in your editor.</strong></p>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/oxlint-plugin-slimdeer"><img src="https://img.shields.io/npm/v/oxlint-plugin-slimdeer" alt="npm version"></a>
   <a href="https://github.com/lndgalante/oxlint-plugin-slimdeer/actions/workflows/ci.yml"><img src="https://github.com/lndgalante/oxlint-plugin-slimdeer/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
 </p>
 
-An image lint rule for [oxlint](https://oxc.rs/docs/guide/usage/linter) and ESLint. It measures your project's PNGs and JPEGs on your machine with [slimdeer](https://github.com/heydeer/slimdeer), HeyDeer's open-source lossy compressor, and warns where your JS or TS code uses one that could be at least 4 KiB and 10% smaller at about the same visual quality. It only reports: it uploads nothing and changes no image, and a separate command shrinks the ones you choose. This plugin isn't made by HeyDeer; it runs their MIT-licensed engine.
+Slimdeer measures how much smaller a PNG or JPEG could be and shows you the result before you decide what to keep. The [GitHub Action](#ci) reports savings on pull requests in any repository. The [oxlint](https://oxc.rs/docs/guide/usage/linter) and [ESLint](#quick-start-with-eslint) plugins point to the line of code that uses the image. Checks run locally with [HeyDeer's open-source WebAssembly engine](https://github.com/heydeer/slimdeer). They upload nothing and leave images unchanged.
+
+**[Add a read-only PR check](#ci)** · [Compare five example images](https://imagelint.dev/demo/) · [Set up editor warnings](#quick-start-with-oxlint)
 
 ## Try it on your images
+
+Run this from your project folder. You can add a folder like `public` to start small.
+
+```bash
+npx oxlint-plugin-slimdeer --check
+```
+
+By default, Slimdeer flags images that could be at least 4 KiB and 10% smaller at about the same visual quality. Exit **0** means no image met both thresholds. **1** means the check found savings. **2** means it couldn't complete.
+
+Open the local review page to compare the proposed files with the originals.
 
 ```bash
 npx oxlint-plugin-slimdeer --review --open
 ```
 
-Run it from your project's folder to compare originals and previews before changing any images (add `--serve` for one-click shrinking and live quality switching right in the browser). To catch the next heavy image in your editor, run `npx oxlint-plugin-slimdeer --init --write` to configure your linter automatically (or `--init` to preview the snippet). To check only the images a pull request changes with zero `npm install`, use the [GitHub Action](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/ci.md#0-zero-install-github-action).
+Add `--serve` to change the quality and apply selected changes in the browser. For editor warnings, preview the setup with `npx oxlint-plugin-slimdeer --init`. Add `--write` when you're ready to configure the linter. This independent project uses HeyDeer's MIT-licensed engine.
 
 ![The command's review page in a browser: public/hero.png, an arcade stick, split by a divider into before (509 kB) and after (151 kB), with "Quality 87/100: looks the same side by side" and Fit, 100% and 200% buttons. The bar at the bottom says "5 of 5 images ticked: could save 723 kB (1.0 MB → 317 kB, 70% smaller)" above the command that shrinks them and a Copy button](https://raw.githubusercontent.com/lndgalante/oxlint-plugin-slimdeer/main/docs/images/review.png)
 
 [**imagelint.dev →**](https://imagelint.dev) · [**Try the full 5-image interactive review page →**](https://imagelint.dev/demo/) (drag the divider, zoom to 200%, or hold `Space` to flicker on this repository's example images).
 
-`npx oxlint-plugin-slimdeer --check` prints the same list in the terminal ([more](#check-without-a-linter)). On this repository's example app (shortened):
+Here’s part of the [terminal report](#check-without-a-linter) for the example app.
 
 ```
 …
@@ -35,16 +47,18 @@ public/hero.png: could be 70% smaller (509 kB → 151 kB, quality 87/100: looks 
 slimdeer: 5 images could be 723 kB smaller (1.0 MB → 317 kB, 70% smaller). Images unchanged.
 ```
 
+**Maintain a documentation site?** [Try the read-only check for 30 days](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/showcase.md#try-the-check-for-30-days) and tell us which screenshots you actually changed.
+
 The score is [SSIMULACRA2](https://github.com/cloudinary/ssimulacra2), a perceptual metric out of 100; the words after it are how the tool reads it. JPEG photos often land in the 70s, like `photo.jpg` here: look at those first, or review them alone at a higher target, as in `--review public/photo.jpg --target 90`.
 
 - **Where it pays:** images served as committed (plain `<img>`, CSS backgrounds, share images, `public/` in Vite and Astro). Behind `next/image`, Astro's `<Image>` or an image CDN, shrinking mostly saves repository and build size and adds a second lossy pass: leave those folders out with [`exclude`](#options).
 - **Using ESLint?** ESLint 9 and 10 run the same rule, without oxlint ([quick start](#quick-start-with-eslint)).
 - **Shrinking is lossy, so commit first.** An image git can't restore is copied to `node_modules/.cache/slimdeer/originals` first, with a line that says how to put it back. File names and formats stay the same, so no code changes.
-- **On the page**, drag the divider or hold `Space` / **Hold for before** to flicker, untick any image to keep as it is (unticked images get a ready-to-paste `--target 90` retry command and `exclude` snippet), then run the command it gives. Shrinking reuses the verified preview bytes immediately instead of compressing a second time.
+- **On your local review page**, drag the divider or hold `Space` / **Hold for before** to flicker, untick any image to keep as it is (unticked images get a ready-to-paste `--target 90` retry command and `exclude` snippet), then run the command it gives. Shrinking reuses the verified preview bytes immediately instead of compressing a second time.
 - **The first run** takes a few seconds per image (a full-size camera photo can take a minute or two), and later runs read the cache. In a big project, start with one folder, like `--review public`. The cache and the page go in `node_modules/.cache/slimdeer`. It needs Node 20.19+ or 22.12+.
 - **WebP or AVIF?** The command also writes copies in those formats, compared at the same quality scores ([WebP and AVIF](#webp-and-avif)).
 
-**Working through a coding agent?** Paste this, or install [the skill](#for-coding-agents), which also sets up the lint rule:
+**Working through a coding agent?** Install [the project skill](#for-coding-agents) or paste this prompt for a read-only review.
 
 ```text
 Check this project's images with oxlint-plugin-slimdeer (lossy, runs on this machine,
@@ -115,17 +129,17 @@ Then run `npx oxlint`. It warns on each heavy image, then sums them up. A new ap
 
 If your project already lints with ESLint 9 or 10, ESLint runs the same rule and shares oxlint's cache. Needs Node 20.19+ or 22.12+ (22.13+ for ESLint 10).
 
+If you already have `oxlint-plugin-slimdeer`, use `import slimdeer from "oxlint-plugin-slimdeer";` and skip installation. For an ESLint-only project, install the wrapper and import it directly.
+
 ```bash
-npm install --save-dev oxlint-plugin-slimdeer
-# Or install the ESLint-named wrapper package:
 npm install --save-dev eslint-plugin-slimdeer
 ```
 
-Add the recommended config. It turns the rule on for the files the rest of your config lints:
+The recommended config turns the rule on for the files the rest of your config lints.
 
 ```js
-// eslint.config.js
-import slimdeer from "oxlint-plugin-slimdeer";
+// eslint.config.mjs
+import slimdeer from "eslint-plugin-slimdeer";
 
 export default [
   // ...your config, which parses your JSX or TypeScript
@@ -224,7 +238,9 @@ npx skills add lndgalante/oxlint-plugin-slimdeer
 npx oxlint-plugin-slimdeer --init --skill
 ```
 
-The installer, [skills](https://github.com/vercel-labs/skills), needs Node 22.20 or later. Without a skill, paste [the prompt above](#try-it-on-your-images): the agent measures, gives you the review page's address, and shrinks only what you keep ticked.
+`--init --skill` copies the skill into the project. Preview linter setup separately with `--init`. Adding `--write` can change your linter configuration.
+
+The installer, [skills](https://github.com/vercel-labs/skills), needs Node 22.20 or later. Without a skill, paste [the prompt above](#try-it-on-your-images): the agent measures your images and reports the address of the review page.
 
 ## What gets flagged
 
@@ -240,11 +256,11 @@ The editor never waits for the rule, which measures images in the background: a 
 
 ## CI
 
-The [GitHub Action](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/ci.md#0-zero-install-github-action) checks only the images a pull request adds or changes, with no install, and writes a table of savings to the job summary:
+Save this workflow as `.github/workflows/images.yml`. It checks PNGs and JPEGs changed in a pull request, with no project dependencies. It adds annotations and a savings table to the job summary. It cannot edit the branch or post a comment.
 
 ```yaml
 # .github/workflows/images.yml
-name: Images
+name: Image review
 on: pull_request
 permissions:
   contents: read
@@ -252,19 +268,23 @@ jobs:
   images:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: lndgalante/oxlint-plugin-slimdeer@v0
+        with:
+          target: "90"
+          fail-on-findings: "false"
 ```
 
-The step fails when it finds an image to shrink; set `fail-on-findings: "false"` to only report.
+Start with a quality target of 90 for screenshots. Findings leave the check green. An incomplete check still fails. To enforce your image budget, set `fail-on-findings: "true"`. The [CI guide](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/ci.md#0-zero-install-github-action) covers Git LFS, quality targets and optional PR comments.
 
 Or lint each pull request, with an annotation on the line that names a heavy image ([see it live](https://github.com/lndgalante/slimdeer-demo/pull/1/files)): run `npx oxlint --format github` after `npm ci`, `npx eslint .` with ESLint, or `vp lint --format github` with Vite+.
 
 ![A GitHub pull request's Files changed tab: under the added line that uses /hero.png, a check warning from slimdeer(compressible-image) says hero.png could be 70% smaller (509 kB → 151 kB) and gives the command that shrinks it](https://raw.githubusercontent.com/lndgalante/oxlint-plugin-slimdeer/main/docs/images/pull-request.png)
 
-Without a cache, CI measures every image on every run. To skip that, commit one: set `"settings": { "slimdeer": { "cacheDir": ".slimdeer" } }`, run `npx oxlint-plugin-slimdeer --check --cache-dir .slimdeer`, and commit the folder. To block only new heavy images, set the rule's severity to `"error"` and list the existing ones in `exclude`. PR comments, `lint-staged` hooks and `actions/cache`: [docs/ci.md](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/ci.md)
+For a full project lint, a cold cache means CI measures every image. To skip that, commit one: set `"settings": { "slimdeer": { "cacheDir": ".slimdeer" } }`, run `npx oxlint-plugin-slimdeer --check --cache-dir .slimdeer`, and commit the folder. To block only new heavy images, set the rule's severity to `"error"` and list the existing ones in `exclude`. PR comments, `lint-staged` hooks and `actions/cache`: [docs/ci.md](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/ci.md)
 
 ## Options
 
@@ -292,7 +312,7 @@ With ESLint's recommended config, set the rule again in a config object after it
 
 - [Rule reference](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/rules/compressible-image.md): options, settings, ESLint setup, caching and exclusions.
 - [CLI reference](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/cli.md): `--check`, `--review`, `--staged`, `--since`, `--init`, undo, and the JSON.
-- [API](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/api.md): call the engine from a script or build step.
+- [Programmatic API](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/api.md) for scripts and build steps requires 0.6.10 or later.
 - [CI and pull requests](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/ci.md), [frameworks](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/frameworks.md), [WebP and AVIF](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/webp-avif.md), [questions](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/faq.md) and the [roadmap to 1.0.0](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/roadmap.md).
 - Also: [CHANGELOG.md](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/CHANGELOG.md), [FINDINGS.md](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/FINDINGS.md) (design notes) and [CONTRIBUTING.md](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/CONTRIBUTING.md).
 

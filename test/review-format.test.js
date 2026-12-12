@@ -94,18 +94,22 @@ let made = 0;
 /**
  * An image at `path` in `dir`, different from every other one made here (the crystal ball with zeros
  * after), measured already in its cache at `target`: in its own format as `own` says, and as WebP at
- * its equal target as `copy` says ({ compressed or saved, outcome, score }). Returns its size and the
- * name of its copy's preview.
+ * its equal target as `copy` says ({ compressed or saved, outcome, score }). Return its size and
+ * optionally seed the previous review's copy.
  */
-function measured(dir, path, { own, copy: { saved, ...copy }, target }) {
+function measured(dir, path, { own, copy: { saved, ...copy }, target, preview }) {
   const image = Buffer.concat([readFileSync(join(plugin, "example", BALL)), Buffer.alloc(++made)]);
   mkdirSync(dirname(join(dir, path)), { recursive: true });
   writeFileSync(join(dir, path), image);
   const original = image.length;
   write(cacheDir(dir), key(image, target), { original, compressed: original - own.saved, outcome: "hit", score: own.score });
   const equal = target ?? own.score;
-  write(cacheDir(dir), convertKey(image, equal, "webp"), { format: "webp", original, outcome: "hit", target: equal, ...(saved === undefined ? {} : { compressed: original - saved }), ...copy });
-  return { original, preview: `${convertKey(image, equal, "webp")}.webp` };
+  write(cacheDir(dir), convertKey(image, equal, "webp"), { format: "webp", original, outcome: "hit", target: equal, ...(preview && { previewHash: createHash("sha256").update(preview).digest("hex") }), ...(saved === undefined ? {} : { compressed: original - saved }), ...copy });
+  if (preview) {
+    mkdirSync(reviewFolder(dir), { recursive: true });
+    writeFileSync(join(reviewFolder(dir), `${convertKey(image, equal, "webp")}.webp`), preview);
+  }
+  return { original };
 }
 
 test("--review --format webp writes a page of the copies that beat their own shrink, and says where it is and what it leaves out", () => {
@@ -439,8 +443,7 @@ test("a flagged review catches conflicting copy names across different quality t
   const images = [{ file: "poster.png", target: 75 }, { file: "poster.jpg", target: 80 }, { file: "other/poster.png", target: 75 }];
   mkdirSync(reviewFolder(dir), { recursive: true });
   for (const { file, target } of images) {
-    const { preview } = measured(dir, file, { target, own: { saved: 5000, score: target }, copy: { compressed: 3000, score: target } });
-    writeFileSync(join(reviewFolder(dir), preview), Buffer.alloc(3000));
+    measured(dir, file, { target, own: { saved: 5000, score: target }, copy: { compressed: 3000, score: target }, preview: Buffer.alloc(3000) });
   }
   writeFileSync(flaggedList(dir), JSON.stringify({ cwd: realpathSync.native(dir), images }));
   const shown = review(dir, "--flagged", "--format", "webp");
@@ -458,10 +461,7 @@ test("--review --flagged --format names what it leaves out at each target the li
   // no smaller than its shrink, at 70; missing 80; and one that beats its shrink at 80
   const a = measured(dir, "public/a.png", { target: 70, own: { saved: 20000, score: 72 }, copy: { saved: 19000, score: 75 } }).original;
   measured(dir, "public/b.png", { target: 80, own: { saved: 20000, score: 82 }, copy: { compressed: 2000, outcome: "miss", score: 78.4 } });
-  const { original, preview } = measured(dir, "public/c.png", { target: 80, own: { saved: 5000, score: 81 }, copy: { compressed: 3000, score: 83 } });
-  // the copy's preview, of the size measured, as an earlier review leaves it
-  mkdirSync(reviewFolder(dir), { recursive: true });
-  writeFileSync(join(reviewFolder(dir), preview), Buffer.alloc(3000));
+  const { original } = measured(dir, "public/c.png", { target: 80, own: { saved: 5000, score: 81 }, copy: { compressed: 3000, score: 83 }, preview: Buffer.alloc(3000) });
   writeFileSync(flaggedList(dir), JSON.stringify({ cwd: realpathSync.native(dir), images: [{ file: "public/a.png", target: 70 }, { file: "public/b.png", target: 80 }, { file: "public/c.png", target: 80 }] }));
   const astro = "slimdeer: this project depends on astro, which can serve images as WebP by itself; convert only images it doesn't serve, or they go through a second lossy pass";
 

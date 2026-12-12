@@ -9,7 +9,7 @@ import { LFS } from "./images.js";
 import { knownLine, reportOf } from "./known.js";
 import { appendJobSummary, block, capital, code, inCheckout, prose, table } from "./markdown.js";
 import { measureAll, shortened } from "./measure.js";
-import { mentions } from "./mentions.js";
+import { documentationUses, mentions } from "./mentions.js";
 import { THRESHOLDS } from "./options.js";
 import { physical, within } from "./paths.js";
 import { projectRoot } from "./project.js";
@@ -42,12 +42,13 @@ export async function check(inputs, options = {}) {
   // each as it's found: a mistyped path shouldn't wait for minutes of measuring
   const onError = ({ path, message }) => console.error(printable(`${path}: ${shortened(message)}`));
   // an error that may clear on its own names the run to repeat, as typed
-  const again = `--check${options.index ? " --staged" : options.since ? ` --since ${options.since}` : ""}${options.format ? ` --format ${options.format}` : ""}`;
+  const staged = Boolean(options.index) && options.since === undefined;
+  const again = `--check${staged ? " --staged" : options.since ? ` --since ${options.since}` : ""}${options.format ? ` --format ${options.format}` : ""}`;
   const result = await measureAll(inputs, { ...settingsOf(options), onError, again, index: options.index });
   // on stderr as the errors are, though none is one: the exit code goes by the rest (print())
   for (const line of knownLines(result.known)) console.error(printable(line));
   if (options.format) checkCopyNames([result], onError);
-  return print(inputs, result, { ...options, staged: Boolean(options.index) });
+  return print(inputs, result, { ...options, staged });
 }
 
 /**
@@ -259,13 +260,19 @@ function tell(inputs, result, settings, { review = false, platform = process.pla
     const one = rows.length === 1;
     // the page, for one image too, as it shows what the next line's command writes; with how many score
     // below quality 80, the ones to look at first
-    const them = one ? "it before and after" : `${view.all(rows)} before and after on one page`;
-    says.preview = part(() => `to see ${them} first${belowReview(rows.filter(seeFirst).length, rows.length)}`, reviewCommand(args, settings, platform));
-    // the biggest saving, beyond the image's own shrink with a format, first
-    const biggest = rows.slice(-COMMAND_ROWS).reverse().map(({ path }) => path);
     const which = rows.length > COMMAND_ROWS ? `the ${COMMAND_ROWS} biggest of ${rows.length}` : one ? "it" : "them";
-    // The working copy may differ from the index. A staged review verifies it before offering a fix.
-    if (!settings.staged) says.shrink = part(() => view.shrink(which, one), shrinkCommand(biggest, target, platform, format));
+    const selected = rows.slice(-COMMAND_ROWS).reverse();
+    const biggest = selected.map(({ path }) => path);
+    // A contributor's HEAD^1 is rarely the CI merge's first parent. Name the actual images so
+    // they can review them on their branch, even after several commits.
+    const range = settings.since?.includes("..");
+    const portable = settings.github && range;
+    const preview = portable ? selected : rows;
+    const them = one ? "it before and after" : `${portable && rows.length > COMMAND_ROWS ? which : view.all(rows)} before and after on one page`;
+    const command = portable ? reviewCommand(biggest, { ...settings, since: undefined }, platform) : reviewCommand(args, settings, platform);
+    says.preview = part(() => `to see ${them} first${belowReview(preview.filter(seeFirst).length, preview.length)}`, command);
+    // Review verifies the working copy before offering to write a snapshot's images.
+    if (!settings.staged && !range) says.shrink = part(() => view.shrink(which, one), shrinkCommand(biggest, target, platform, format));
   } else if (errors.length) says.lines.push("slimdeer: check incomplete. Images unchanged.");
   else if (counts.checked === 0) {
     // after the Gatsby line, "no images" would contradict it; and --exclude may be why there are none
@@ -438,12 +445,12 @@ function copyNotes({ format, notWorthIt, existing, leftOut }, settings, { note, 
  * "them", "1 of them", "the 10 biggest of 12"); when any of those scores below quality 80 shrunk in
  * place, the `review` to run first: its `command`, and how many are `below` (belowReview()).
  */
-export function shortfall(notWorthIt, { target, minSavedBytes = THRESHOLDS.minSavedBytes, minSavedPercent = THRESHOLDS.minSavedPercent, cacheDir, staged }, platform = process.platform) {
+export function shortfall(notWorthIt, { target, minSavedBytes = THRESHOLDS.minSavedBytes, minSavedPercent = THRESHOLDS.minSavedPercent, cacheDir, staged, since }, platform = process.platform) {
   const images = bySize(notWorthIt);
   const worth = images.filter(({ original, sameFormat }) => reportable({ ...sameFormat, original }, { minSavedBytes, minSavedPercent }));
   const biggest = worth.slice(0, COMMAND_ROWS);
   const paths = biggest.map(({ path }) => path);
-  const command = worth.length && !staged ? shrinkCommand(paths, target, platform) : undefined;
+  const command = worth.length && !staged && !since?.includes("..") ? shrinkCommand(paths, target, platform) : undefined;
   // below quality 80 shrunk in place, the page that shows that shrink comes first, as in a warning
   const low = biggest.filter(({ sameFormat }) => seeFirst(sameFormat)).length;
   const review = command && low ? { command: reviewCommand(paths, { target, minSavedBytes, minSavedPercent, cacheDir }, platform), below: belowReview(low, paths.length) } : undefined;
@@ -559,7 +566,7 @@ function byReason(items) {
  * format, each copy's size next to what the image's own shrink would leave, and the `cautions`
  * (cautionsOf()) among the notes.
  */
-function markdown({ rows, known = [], errors, format }, { cwd }, says, cautions = []) {
+function markdown({ rows, known = [], errors, format }, { cwd, github }, says, cautions = []) {
   // a monorepo's packages may each be checked in their own folder, where their commands run
   const folder = inCheckout(cwd);
   // a path in a sentence as code, as in the table: Markdown would read __tests__ as bold "tests". The
@@ -576,7 +583,15 @@ function markdown({ rows, known = [], errors, format }, { cwd }, says, cautions 
   if (rows.length) {
     const { header, cells } = viewOf(format);
     const sorted = bySaving(rows);
-    blocks.push(`${capital(says.total)}:`, table(header, sorted.slice(0, REPORT_ROWS).map(cells)));
+    const listed = sorted.slice(0, REPORT_ROWS);
+    const uses = github ? documentationUses(listed.map(({ file }) => file), cwd) : null;
+    const references = uses?.size > 0;
+    const columns = references ? [...header, "Where"] : header;
+    const data = listed.map((row) => {
+      const use = uses?.get(row.file);
+      return references ? [...cells(row), use ? location(use, cwd) : ""] : cells(row);
+    });
+    blocks.push(`${capital(says.total)}:`, table(columns, data));
     if (rows.length > REPORT_ROWS) {
       const { original, compressed } = totals(sorted.slice(REPORT_ROWS));
       blocks.push(`…and ${count(rows.length - REPORT_ROWS, "more image")}, which could save ${size(original - compressed)} more.`);
@@ -600,6 +615,18 @@ function markdown({ rows, known = [], errors, format }, { cwd }, says, cautions 
   return `\n${blocks.join("\n\n")}\n`;
 }
 
+/** Link a source location to this checkout. Without a runner origin and revision, show plain code. */
+function location({ file, line }, cwd) {
+  const label = code(`${pathFrom(cwd, file)}:${line}`);
+  const { GITHUB_WORKSPACE: workspace, GITHUB_SERVER_URL: server, GITHUB_REPOSITORY: repo, GITHUB_SHA: sha } = process.env;
+  if (!workspace || !/^https:\/\/[a-z\d.-]+(?::\d+)?$/i.test(server) || !/^[\w.-]+\/[\w.-]+$/.test(repo) || !/^[a-f0-9]{40}$/i.test(sha)) return label;
+  const root = physical(workspace);
+  const disk = physical(file);
+  if (!within(root, disk)) return label;
+  const path = pathFrom(root, disk).split("/").map((part) => encodeURIComponent(part).replaceAll("(", "%28").replaceAll(")", "%29")).join("/");
+  return `[${label}](${server}/${repo}/blob/${sha}/${path}#L${line})`;
+}
+
 /** GitHub Actions workflow commands (`::warning` / `::error`) on image files themselves (`--github`). */
 function githubAnnotations(shown, settings) {
   const workspace = process.env.GITHUB_WORKSPACE ? physical(process.env.GITHUB_WORKSPACE) : null;
@@ -612,7 +639,10 @@ function githubAnnotations(shown, settings) {
   const view = viewOf(shown.format);
   const lines = [];
   for (const row of bySaving(shown.rows)) {
-    const cmd = settings.staged ? "" : ` Run: ${shrinkCommand([row.path], settings.target, "linux", shown.format).text}`;
+    const next = settings.since?.includes("..")
+      ? reviewCommand([row.path], { ...settings, since: undefined }, "linux")
+      : shrinkCommand([row.path], settings.target, "linux", shown.format);
+    const cmd = settings.staged ? "" : ` Run: ${next.text}`;
     const body = view.row(row).slice(row.path.length + 2) + cmd;
     lines.push(`::warning file=${fileAttr(row.file, row.path)},title=slimdeer::${dataText(`${basename(row.file)}: ${body}`)}`);
   }

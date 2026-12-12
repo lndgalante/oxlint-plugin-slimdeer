@@ -1,6 +1,6 @@
 // What the command does with the images it's given, or with --flagged: makes each smaller in place
-// (shrink.js), or with -o writes the one image to OUT, one image in this thread and several on the
-// pool's engines; keeps a copy of each original git can't give back, and says how to put it back;
+// (shrink.js), or with -o writes the one image to OUT on the worker pool. Keeps a copy of each
+// original git can't give back and says how to put it back,
 // then what it all saved. --format writes copies instead (copies.js).
 import { existsSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
@@ -10,7 +10,6 @@ import { restorable } from "./git.js";
 import { knownLine } from "./known.js";
 import { physical } from "./paths.js";
 import { offerRule } from "./setup.js";
-import { shrink } from "./shrink.js";
 import { count, pathFrom, plain, printable, restoreCommand, size } from "./text.js";
 import { json as toJson } from "./workflow.js";
 import { SCHEMA, VERSION } from "./version.js";
@@ -50,7 +49,7 @@ export async function shrinkImages(jobs, { output, workers, fromLint, status = 0
     say(printable(`slimdeer: git can't restore ${image} (${reason}), so ${what} is kept; to put it back, run${shell}: ${text}`));
   };
 
-  // one image runs here; several run on a pool of engines, one per core, each line printed as it lands
+  // Show progress for batches, with each line printed as its reply lands.
   const several = jobs.length > 1;
   if (several) console.error(`slimdeer: shrinking ${count(jobs.length, "image")} in place (lossy; git can undo committed images, and any other is copied first)`);
   let finished = 0;
@@ -77,8 +76,8 @@ export async function shrinkImages(jobs, { output, workers, fromLint, status = 0
       compressed += result.written;
     }
   };
-  const work = jobs.map(({ input, target, lint }) => ({ input, target, file: input, message: { file: input, target, out: input, lint, committed: committed(output ?? input) } }));
-  const died = await eachImage(work, { here: ({ input, target, message }) => shrink(input, output ?? input, target, message.lint, message.committed), done, workers });
+  const work = jobs.map(({ input, target, lint }) => ({ input, target, file: input, message: { file: input, target, out: output ?? input, lint, committed: committed(output ?? input) } }));
+  const died = await eachImage(work, { done, workers });
   if (died) {
     console.error(printable(`oxlint-plugin-slimdeer: ${plain(died)}`));
     return 1;

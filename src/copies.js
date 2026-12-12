@@ -1,11 +1,11 @@
 // What the command does with --format, and with -o OUT.webp or OUT.avif: writes each image's copy
-// (convert.js), one image in this thread and several on the pool's engines; says how each copy
+// (convert.js) on the worker pool, says how each copy
 // compares with the image's own shrink; then lists the lines of code that still name each original
 // (mentions.js), as the copies help only once the code uses them. Nothing already there is replaced.
 import { readdirSync } from "node:fs";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { eachImage } from "./batch.js";
-import { cautions, convertImage, FORMATS, inPlace, rootOf, sibling } from "./convert.js";
+import { cautions, FORMATS, inPlace, rootOf, sibling } from "./convert.js";
 import { mentions, ORDER } from "./mentions.js";
 import { CASELESS, physical } from "./paths.js";
 import { SLOW } from "./progress.js";
@@ -88,7 +88,7 @@ export async function writeCopies(images, { format, target, output, jobs: maxWor
     const out = several || output === undefined ? copyOf(image, format) : output;
     return { image, out, file: image, message: { file: image, target, format, out, mode } };
   });
-  const died = await eachImage(jobs, { here: ({ image, out }) => convertImage(image, out, { format, target, mode }), done: (job, result) => report(job.image, job.out, result), format, workers: maxWorkers });
+  const died = await eachImage(jobs, { done: (job, result) => report(job.image, job.out, result), format, workers: maxWorkers });
   if (died) {
     // an engine died: the copies written before are there all the same, and still need the code changed
     console.error(printable(`oxlint-plugin-slimdeer: ${plain(died)}`));

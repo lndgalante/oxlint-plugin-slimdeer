@@ -185,6 +185,11 @@ export function fileKey(file, target) {
 }
 
 export function write(dir, k, entry) {
+  // A review digest belongs to the local preview. Never copy it into a shared measurement cache.
+  if (entry.previewHash && !localCache(dir)) {
+    entry = { ...entry };
+    delete entry.previewHash;
+  }
   makeDir(dir);
   // written whole and renamed, so a reader never sees half an entry; formatted the way Prettier
   // would, so a committed cache folder passes `prettier --check`

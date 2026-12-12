@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -42,8 +42,25 @@ try {
   // both at once, so the wrapper's exact pin is met by this package rather than fetched
   run(npm, [...npmArgs, "install", "--legacy-peer-deps", "--package-lock=false", source, wrapperSource]);
   const installed = join(app, "node_modules", name);
+  const template = readFileSync(join(root, "src/images.yml"), "utf8").replaceAll("\r\n", "\n");
+  assert.equal(command("--init", "--ci").replaceAll("\r\n", "\n"), template, "the installed CLI previews the complete workflow");
+  assert.ok(!readdirSync(app).includes(".github"), "preview creates no workflow");
+  command("--init", "--ci", "--write");
+  assert.equal(readFileSync(join(app, ".github/workflows/images.yml"), "utf8"), template, "the installed workflow matches the preview");
   assert.ok(statSync(join(installed, "src/index.d.ts")).isFile(), "the package includes its types");
   assert.ok(statSync(join(installed, "src/api.d.ts")).isFile(), "the package includes its API's types");
+  // A consumer may disable automatic ambient types. Resolve declarations through the tarball's
+  // exports and supply only the development toolchain from the checkout.
+  writeFileSync(join(app, "tsconfig.json"), JSON.stringify({
+    compilerOptions: { module: "NodeNext", target: "ES2022", strict: true, noEmit: true, types: [], typeRoots: [join(root, "node_modules/@types")] },
+    files: ["check.ts"],
+  }));
+  writeFileSync(join(app, "check.ts"), `import { compress, marked, close, type CompressResult } from "${name}/api";
+const result: CompressResult = await compress(new Uint8Array(), { target: 85 });
+const bytes: import("node:buffer").Buffer = result.output;
+const recognized: boolean = marked(bytes);
+await close();`);
+  run(join(root, "node_modules/typescript/bin/tsc"), ["--project", "tsconfig.json"]);
   assert.deepEqual(readdirSync(join(installed, "engine")).sort(), ["README.md", "THIRD_PARTY_LICENSES.txt", "provenance.json", "slimdeer_wasm.js", "slimdeer_wasm_bg.wasm"], "the engine folder holds exactly its five files");
   assert.deepEqual(readdirSync(join(installed, "skills"), { recursive: true }).sort(), ["oxlint-plugin-slimdeer", join("oxlint-plugin-slimdeer", "SKILL.md")], "the skills folder holds exactly the agent skill");
   assert.match(readFileSync(join(installed, "skills", "oxlint-plugin-slimdeer", "SKILL.md"), "utf8"), /^---\r?\nname: oxlint-plugin-slimdeer\r?\n/, "the agent skill starts with its name");
@@ -109,7 +126,16 @@ export default [slimdeer.configs.recommended, { rules: { "slimdeer/compressible-
   checkImages(0);
   assert.equal(oxlintWarnings(), 0, "oxlint recognizes the compressed image");
   assert.equal(eslintWarnings(), 0, "ESLint recognizes the compressed image");
-  console.log(`${published ? "Published package" : "Package"} check passed: ${name}@${version} and ${wrapper.name}@${version}, import, API, CLI, WASM, agent skill, WebP copy, oxlint, ESLint and the wrapper.`);
+  // Simulate an isolated install. Only the wrapper can resolve its private dependency.
+  const wrapperPath = join(app, "node_modules", wrapper.name);
+  mkdirSync(join(wrapperPath, "node_modules"), { recursive: true });
+  renameSync(installed, join(wrapperPath, "node_modules", name));
+  renameSync(join(app, "eslint.config.js"), join(app, "old.config.js"));
+  writeFileSync(join(app, "package.json"), JSON.stringify({ private: true, type: "module", devDependencies: { eslint: "*", [wrapper.name]: version } }));
+  run(join(wrapperPath, "bin.js"), ["--init", "--write"]);
+  assert.match(readFileSync(join(app, "eslint.config.mjs"), "utf8"), /from "eslint-plugin-slimdeer"/);
+  assert.equal(eslintWarnings(), 0, "generated config runs with only the ESLint wrapper available");
+  console.log(`${published ? "Published package" : "Package"} check passed: ${name}@${version} and ${wrapper.name}@${version}, import, typed API, CLI, PR workflow, WASM, agent skill, WebP copy, oxlint, ESLint and the isolated wrapper.`);
 } finally {
   rmSync(work, { recursive: true, force: true });
 }

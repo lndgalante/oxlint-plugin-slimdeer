@@ -13,8 +13,8 @@ import { convertKey, key, reportable } from "./cache.js";
 import { convertImage } from "./convert.js";
 import { compress, convert, setWasmModule, trapped } from "./engine.js";
 import { kind, refuse } from "./images.js";
-import { keepMetadata, mark, marked } from "./marker.js";
-import { previewName } from "./previews.js";
+import { finalBytes, marked } from "./marker.js";
+import { digest, previewName } from "./previews.js";
 import { save, shrink } from "./shrink.js";
 import { plain } from "./text.js";
 
@@ -27,12 +27,12 @@ parentPort.on("message", (message) => {
   parentPort.postMessage(trapped() ? { ...reply, trapped: true } : reply);
 });
 
-function answer({ file, bytes: sent, target, format, out, mode, lint, committed, preview, mark: marking }) {
+function answer({ file, bytes: sent, target, format, out, mode, lint, committed, reviewed, preview, mark: marking }) {
   if (sent !== undefined) return compressBytes(Buffer.from(sent.buffer, sent.byteOffset, sent.byteLength), target, marking);
-  if (format !== undefined) return mode === undefined ? measureCopy(file, target, format, out) : writeCopy(file, out, { format, target, mode });
+  if (format !== undefined) return mode === undefined ? measureCopy(file, target, format, out) : writeCopy(file, out, { format, target, mode, reviewed });
   if (out !== undefined) {
     try {
-      return shrink(file, out, target, lint, committed);
+      return shrink(file, out, target, lint, committed, reviewed);
     } catch (error) {
       return failed({}, error);
     }
@@ -47,12 +47,13 @@ function answer({ file, bytes: sent, target, format, out, mode, lint, committed,
   try {
     const { output, outcome, score } = compress(bytes, target);
     // the size the command will write, mark included, so the warning and the command agree
-    const final = outcome === "original" ? null : mark(keepMetadata(bytes, output));
-    const compressed = final ? final.length : bytes.length;
+    const final = finalBytes(bytes, { output, outcome });
+    const compressed = final.length;
     const result = { input, original: bytes.length, compressed, outcome, score, output: key(output, target) };
     if (preview && reportable(result, preview)) {
       try {
         save(join(preview.dir, previewName(input, kind(bytes))), final);
+        result.previewHash = digest(final);
       } catch {
         // the measurement still stands; review() writes any preview that couldn't be saved here
       }
@@ -78,8 +79,7 @@ function compressBytes(bytes, target, marking) {
     // the image itself, which scores 100 against itself
     const original = { output: bytes, outcome: "original", score: 100 };
     if (outcome === "original") return original;
-    const kept = keepMetadata(bytes, output);
-    const file = marking ? mark(kept) : kept;
+    const file = finalBytes(bytes, { output, outcome }, marking);
     // a miss is the caller's to judge, whatever its size
     return outcome !== "miss" && file.length >= bytes.length ? original : { output: file, outcome, score };
   } catch (error) {
@@ -116,6 +116,7 @@ function measureCopy(file, target, format, out) {
   if (out === undefined || copy.outcome !== "hit") return reply;
   try {
     save(out, copy.output);
+    reply.previewHash = digest(copy.output);
   } catch (error) {
     reply.error = plain(error);
   }

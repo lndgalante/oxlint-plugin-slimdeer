@@ -178,6 +178,7 @@ async function measure(requests, progress, onStart) {
       counts[result.known ? "computed" : "failed"]++;
       return 0;
     }
+    if (result.previewHash) request.rendered?.set(k, result.previewHash);
     counts.computed++;
     // only what slimdeer computes, the same on every machine, so a committed cache folder changes
     // only when a result does
@@ -237,7 +238,7 @@ async function convertAll(requests, progress, onStart) {
   }
   if (todo.length) onStart(todo.length);
 
-  const record = ({ request: { failures, format }, k, size }, result) => {
+  const record = ({ request: { failures, format, rendered }, k, size }, result) => {
     // the file changed or went away after it was queued: cache nothing, the next run measures it again
     if (result.input !== k) {
       counts.failed++;
@@ -246,6 +247,7 @@ async function convertAll(requests, progress, onStart) {
     // measured, though writing a preview may have failed (worker.js): the review writes it again
     if (result.outcome !== undefined) {
       const { original, compressed, outcome, score, target } = result;
+      if (result.previewHash) rendered?.set(k, result.previewHash);
       write(failures, k, { format, original, compressed, outcome, score, target });
       counts.computed++;
     } else if (result.refused) {
@@ -394,25 +396,16 @@ export async function pool(jobs, { done, skip = () => false, spare = 0, workers 
 }
 
 /**
- * Runs `jobs` ({ file, message }), each an image the engine answers `message` for (worker.js): one in
- * this thread by `here(job)`, several on the pool, by file size, with their expected memory written as
- * `format` if given. Each answer goes to `done(job, answer)` as it lands, or { error } (and `known`, a
- * known bug of the engine) for one `here` threw on or a file that can't be read. Resolves why the pool
- * stopped (an engine died), or null.
+ * Run image writes through the same retry and worker lifecycle as measurements. A single job
+ * needs no scheduling estimate, so only its worker reads the image. Return a pool failure or null.
  */
-export async function eachImage(jobs, { here, done, format, workers }) {
-  if (jobs.length === 1) {
-    let answer;
-    try {
-      answer = here(jobs[0]);
-    } catch (error) {
-      answer = { error: plain(error), ...(error?.known && { known: error.known }) };
-    }
-    done(jobs[0], answer);
-    return null;
-  }
+export async function eachImage(jobs, { done, format, workers }) {
   const work = [];
   for (const job of jobs) {
+    if (jobs.length === 1) {
+      work.push({ ...job, peak: Infinity });
+      break;
+    }
     let bytes;
     try {
       bytes = readFileSync(job.file);

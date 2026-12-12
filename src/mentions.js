@@ -2,8 +2,8 @@
 // lint's summary points at for an image no warning does (summary.js), the lines the command lists once
 // it has written a copy, so each can be pointed at the new file (copies.js), and what --check --json
 // gives agents.
-import { readFileSync } from "node:fs";
-import { basename, dirname, extname, join } from "node:path";
+import { existsSync, lstatSync, readFileSync } from "node:fs";
+import { basename, dirname, extname, join, resolve } from "node:path";
 import { CASELESS, within } from "./paths.js";
 import { mtimeOf, projectRoot } from "./project.js";
 import { projectFiles } from "./scan.js";
@@ -154,4 +154,105 @@ function pagesIn(folder, nested) {
 function cut(text) {
   const chars = Array.from(text);
   return chars.length > WIDTH ? `${chars.slice(0, WIDTH - 1).join("")}…` : text;
+}
+
+/**
+ * First explicit documentation or stylesheet reference to each reported image in this checkout.
+ * A PR link needs a resolved path. The basename fallback used by mentions() could point reviewers
+ * to another package. Scan the source files once for the entire table, with a bounded read budget.
+ */
+export function documentationUses(files, cwd) {
+  const found = new Map();
+  if (!files.length) return found;
+  const fold = (path) => CASELESS ? path.toLowerCase() : path;
+  const wanted = new Map(files.filter((file) => file && within(cwd, file)).map((file) => [fold(file), file]));
+  if (!wanted.size) return found;
+  const sources = projectFiles(cwd, [".md", ".mdx", ".css"], 0, PAGE_BYTES, [], { nested: true }).sort();
+  let remaining = 24 * 1024 * 1024;
+  for (const file of sources) {
+    if (found.size === wanted.size || remaining <= 0) break;
+    let text;
+    try {
+      const stat = lstatSync(file);
+      if (!stat.isFile() || stat.size > remaining) continue;
+      remaining -= stat.size;
+      text = readFileSync(file, "utf8");
+    } catch {
+      continue;
+    }
+    const folder = dirname(file);
+    const project = projectRoot(folder, cwd);
+    const root = within(cwd, project) ? project : cwd;
+    const type = extname(file).toLowerCase();
+    for (const { url, line } of references(text, type)) {
+      let path;
+      try {
+        path = decodeURIComponent(url.split(/[?#]/, 1)[0]);
+      } catch {
+        continue;
+      }
+      if (!/\.(?:png|apng|jpe?g)$/i.test(path) || /^(?:\/\/|[a-z][\w+.-]*:)|[\\\0]/i.test(path)) continue;
+      const candidates = path.startsWith("/")
+        ? [root, join(root, "public"), join(root, "static")].map((base) => join(base, path)).filter((candidate) => within(root, candidate))
+        : [resolve(folder, path)];
+      const image = candidates.map((candidate) => wanted.get(fold(candidate))).find(Boolean);
+      if (!image || found.has(image)) continue;
+      // A root URL might point to a file from more than one public directory.
+      if (candidates.some((candidate) => fold(candidate) !== fold(image) && existsSync(candidate))) continue;
+      found.set(image, { file, line });
+    }
+  }
+  return found;
+}
+
+/** Static local URLs only. Skip examples in code fences and dynamic MDX expressions. */
+function* references(text, type) {
+  const lines = text.split("\n");
+  let fence;
+  let endComment;
+  for (const [i, raw] of lines.entries()) {
+    if (!endComment && type !== ".css") {
+      const marker = /^ {0,3}(`{3,}|~{3,})/.exec(raw)?.[1];
+      if (marker && !fence) fence = marker;
+      else if (fence && marker?.startsWith(fence)) fence = undefined;
+      if (fence || marker) continue;
+    }
+    // Keep line numbers stable through multiline comments. Skip static examples in an
+    // HTML comment, an MDX expression comment, or an inactive CSS declaration.
+    let start = 0;
+    let visible = "";
+    for (;;) {
+      if (endComment) {
+        const close = raw.indexOf(endComment, start);
+        if (close < 0) break;
+        start = close + endComment.length;
+        endComment = undefined;
+      }
+      const open = (type === ".css" ? /\/\*/ : /<!--|\{\/\*/).exec(raw.slice(start));
+      if (!open) {
+        visible += raw.slice(start);
+        break;
+      }
+      visible += raw.slice(start, start + open.index);
+      start += open.index + open[0].length;
+      endComment = open[0] === "<!--" ? "-->" : type === ".css" ? "*/" : "*/}";
+    }
+    if (!/\.(?:png|apng|jpe?g)/i.test(visible)) continue;
+    const line = i + 1;
+    if (type === ".css") {
+      for (const match of visible.matchAll(/\burl\(\s*(?:"([^"]+)"|'([^']+)'|([^\s)"']+))\s*\)/gi)) {
+        yield { url: match[1] ?? match[2] ?? match[3], line };
+      }
+      continue;
+    }
+    const source = visible.replace(/`[^`]*`/g, "");
+    for (const match of source.matchAll(/!\[[^[\]]*\]\(\s*(?:<([^>]+)>|([^\s()]*(?:\([^\s()]*\)[^\s()]*)*))(?:\s+["'][^"']*["'])?\s*\)/g)) {
+      yield { url: match[1] ?? match[2], line };
+    }
+    for (const match of source.matchAll(/<(?:img|Image)\b[^<>]*?\ssrc\s*=\s*["']([^"']+)["']/g)) yield { url: match[1], line };
+    if (type === ".mdx") {
+      const imported = /^\s*import\s+\w+\s+from\s+["'](\.{1,2}\/[^"']+)["']/.exec(source);
+      if (imported) yield { url: imported[1], line };
+    }
+  }
 }

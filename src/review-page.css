@@ -131,6 +131,10 @@ input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var
 .bar { position: sticky; bottom: 0; z-index: 2; background: var(--surface); border-top: 1px solid var(--line); box-shadow: 0 -6px 18px rgb(0 0 0 / 0.06); }
 @media screen and (min-height: 481px) { .bar { max-height: 48vh; overflow-y: auto; } }
 .bar-in { padding-top: 12px; padding-bottom: 14px; }
+.demo-next { display: flex; align-items: baseline; gap: 4px 20px; flex-wrap: wrap; }
+.demo-next h2 { margin: 0; font-size: 16px; font-weight: 650; }
+.demo-next a { font-weight: 550; font-size: 14px; text-underline-offset: 3px; }
+.bar:has(.demo-next) #command { white-space: pre-wrap; overflow-wrap: anywhere; flex-basis: 180px; }
 #tally { margin: 0; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .say { margin: 4px 0 8px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .say code { color: var(--text); }

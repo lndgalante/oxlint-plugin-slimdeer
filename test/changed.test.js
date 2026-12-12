@@ -124,10 +124,10 @@ test("mixed staged reviews preserve the index for repeat measurements and the se
   const review = slimdeer(dir, "--review", "--staged");
   assert.equal(review.status, 2, review.stderr);
   assert.match(review.stderr, /edited\.png: working copy differs/);
-  assert.match(review.stdout, /--check --staged --target 60/);
+  assert.match(review.stdout, /--check --staged declined\.png --target 60/);
   const html = readFileSync(join(cacheDir(dir), "review/index.html"), "utf8");
   assert.match(html, /--review --staged --format webp<\/code>/);
-  assert.match(html, /--check --staged --target 60<\/pre>/);
+  assert.match(html, /--check --staged declined\.png --target 60<\/pre>/);
   assert.match(html, /aria-label="Command">npx oxlint-plugin-slimdeer ready\.png<\/pre>/);
 });
 
@@ -276,6 +276,8 @@ test("--staged and --since scope to cwd by default in monorepos and accept optio
   const stagedFiltered = slimdeer(dir, "--check", "--staged", "--json", "packages/b");
   assert.equal(stagedFiltered.status, 1, stagedFiltered.stderr);
   assert.deepEqual(JSON.parse(stagedFiltered.stdout).images.map(({ file }) => file), ["packages/b/b.png"]);
+  const hint = slimdeer(dir, "--check", "--staged", "packages/b");
+  assert.match(hint.stdout, /--review --staged packages\/b/);
 
   git(dir, "commit", "-m", "add package images");
 
@@ -417,4 +419,115 @@ test("in GitHub Actions, no path the check prints makes a line the runner reads 
   const github = run("--github", "::warning::x");
   assert.match(github.stdout, /^::warning file=%3A%3Awarning%3A%3Ax\/hero\.png,title=slimdeer::hero\.png: could be /m);
   assert.match(github.stdout, /^\.\/::warning::x\/hero\.png: could be /m);
+});
+
+test("fixed --since ranges read the right commit for edited, removed and renamed images", () => {
+  const dir = project({ images: [], files: { "before.png": board(2) } });
+  initRepo(dir);
+  git(dir, "mv", "before.png", "after.png");
+  writeFileSync(join(dir, "after.png"), Buffer.concat([board(2), Buffer.from("edited")]));
+  writeFileSync(join(dir, "shot [1].png"), board(1));
+  git(dir, "add", "after.png", "shot [1].png");
+  git(dir, "commit", "-m", "add and move");
+  git(dir, "tag", "images");
+  const check = (range) => {
+    const result = slimdeer(dir, "--check", "--since", range, "--json");
+    assert.equal(result.status, 1, result.stderr);
+    return JSON.parse(result.stdout).images;
+  };
+  const clean = check("HEAD^..HEAD");
+  assert.deepEqual(clean.map(({ file }) => file).sort(), ["after.png", "shot [1].png"]);
+  writeFileSync(join(dir, "shot [1].png"), checker());
+  unlinkSync(join(dir, "after.png"));
+  assert.deepEqual(check("HEAD^...HEAD"), clean);
+  const review = slimdeer(dir, "--review", "--since", "HEAD^..HEAD");
+  assert.equal(review.status, 2);
+  assert.match(review.stderr, /working copy differs from the committed image/);
+  git(dir, "commit", "-am", "change the working versions");
+  assert.deepEqual(check("images^..images"), clean);
+  const local = slimdeer(dir, "--check", "--since", "images^..images");
+  assert.match(local.stdout, /--review --since 'images\^\.\.images'/);
+  assert.doesNotMatch(local.stdout, /to shrink/);
+  assert.equal(slimdeer(dir, "--check", "--since", "HEAD..missing").status, 2);
+});
+
+test("quoted globs match staged and committed paths even when working files disappear", () => {
+  const dir = project({ images: [], files: { "docs/intro.md": "" } });
+  initRepo(dir);
+  mkdirSync(join(dir, "docs/sub"));
+  writeFileSync(join(dir, "docs/a.png"), board(1));
+  writeFileSync(join(dir, "docs/sub/b.png"), board(2));
+  writeFileSync(join(dir, "docs/long.png"), board(3));
+  writeFileSync(join(dir, "c.png"), board(4));
+  git(dir, "add", "docs", "c.png");
+  unlinkSync(join(dir, "docs/sub/b.png"));
+  const scope = (...args) => {
+    const run = slimdeer(dir, "--check", "--json", ...args, "docs/**/?.png");
+    assert.equal(run.status, 1, run.stderr);
+    assert.deepEqual(JSON.parse(run.stdout).images.map(({ file }) => file).sort(), ["docs/a.png", "docs/sub/b.png"]);
+  };
+  scope("--staged");
+  git(dir, "commit", "-m", "screenshots");
+  scope("--since", "HEAD^..HEAD");
+  unlinkSync(join(dir, "docs/a.png"));
+  scope("--since", "HEAD^...HEAD");
+  assert.equal(slimdeer(dir, "--review", "--since", "HEAD^..HEAD", "docs/**/*.png").status, 2);
+});
+
+test("a literal wildcard in a changed image name does not select other images", { skip: process.platform === "win32" }, () => {
+  const dir = project({ images: [] });
+  initRepo(dir);
+  writeFileSync(join(dir, "?.png"), board(1));
+  writeFileSync(join(dir, "x.png"), board(2));
+  git(dir, "add", "-A");
+  unlinkSync(join(dir, "?.png"));
+  const run = slimdeer(dir, "--check", "--json", "--staged", "?.png");
+  assert.equal(run.status, 1, run.stderr);
+  assert.deepEqual(JSON.parse(run.stdout).images.map(({ file }) => file), ["?.png"]);
+});
+
+test("a range looks for WebP siblings in the same commit and the GitHub review command names the files", () => {
+  const dir = project({ images: [] });
+  initRepo(dir);
+  const bytes = board();
+  write(cacheDir(dir), key(bytes), { original: bytes.length, compressed: 8000, outcome: "hit", score: 90 });
+  write(cacheDir(dir), convertKey(bytes, 90, "webp"), { format: "webp", target: 90, original: bytes.length, compressed: 2000, outcome: "hit", score: 90 });
+  writeFileSync(join(dir, "shot [1].png"), bytes);
+  git(dir, "add", "shot [1].png");
+  git(dir, "commit", "-m", "png");
+  writeFileSync(join(dir, "shot [1].webp"), "");
+  const check = (range) => slimdeer(dir, "--check", "--since", range, "--format", "webp", "--json");
+  assert.equal(check("HEAD^..HEAD").status, 1);
+  const github = slimdeer(dir, "--check", "--github", "--since", "HEAD^1..HEAD", "--format", "webp");
+  assert.equal(github.status, 1, github.stderr);
+  assert.match(github.stdout, /--review 'shot \[1\]\.png' --format webp/);
+  assert.doesNotMatch(github.stdout, /--since HEAD/);
+  git(dir, "add", "shot [1].webp");
+  git(dir, "commit", "-m", "webp");
+  unlinkSync(join(dir, "shot [1].webp"));
+  const present = check("HEAD~2..HEAD");
+  assert.equal(present.status, 0, present.stderr);
+  assert.deepEqual(JSON.parse(present.stdout).existing.map(({ output }) => output), ["shot [1].webp"]);
+});
+
+test("a working-tree link cannot hide a regular image from a staged or fixed range check", () => {
+  const dir = project({ images: [] });
+  const outside = project({ images: [] });
+  initRepo(dir);
+  const file = join(dir, "shot.png");
+  writeFileSync(file, board());
+  git(dir, "add", "shot.png");
+  unlinkSync(file);
+  symlinkSync(outside, file, "junction");
+  const check = (...scope) => {
+    const result = slimdeer(dir, "--check", "--json", ...scope);
+    assert.equal(result.status, 1, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout).images.map((item) => item.file), ["shot.png"]);
+  };
+  check("--staged");
+  check("--staged", "shot.png");
+  git(dir, "commit", "-m", "Add shot");
+  check("--since", "HEAD^..HEAD");
+  check("--since", "HEAD^..HEAD", "shot.png");
+  assert.equal(slimdeer(dir, "--review", "--since", "HEAD^..HEAD").status, 2);
 });

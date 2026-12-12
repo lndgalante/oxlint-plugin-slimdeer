@@ -76,6 +76,17 @@ This runs both `"scan": "project"` and `"scan": "referenced"` over the same gene
 
 The comparison matters because referenced mode does less work for a targeted lint, but discovers images one source file at a time during a full lint. Project mode can measure more images faster by batching them in parallel. Use the result for the workflow you run most often; cached timings matter after the first measurement too.
 
+**Which scan to use.** Keep `"project"` for a full lint. Use `"referenced"` for focused lints like `lint-staged` when only the files being linted matter. A referenced scan cannot report images missing from those references. For image-only changes on a PR, use the [changed-image check](../docs/ci.md#0-zero-install-github-action).
+
+The December 12 audit follow-up used the `medium` app with 200 files and 39 images. Both modes produced the same warning counts here. The focused run linted one component that names two images. On this Apple M3 Max (16 cores, 52 GB, Darwin 25.6.0), Node 26.15.0 and oxlint 1.90.0 gave these results on the patched checkout. Cold measurements are single runs and memory is peak RSS.
+
+| Scope and lint | Cold | Peak memory, cold | Cached (median of 3) | Images measured cold | Warnings |
+|---|---:|---:|---:|---:|---:|
+| Project, full lint | 17.4 s | 2.5 GB | 183 ms | 35 | 78 |
+| Referenced, full lint | 96.2 s | 591 MB | 172 ms | 30 | 78 |
+| Project, one file | 16.8 s | 2.6 GB | 121 ms | 35 | 2 |
+| Referenced, one file | 937 ms | 173 MB | 113 ms | 2 | 2 |
+
 Measured on November 1, 2026, with the development build adding scan controls: `small`, 20 components and 16 images (3 MB), Apple M3 Max (16 cores, 52 GB), Darwin 25.6.0, Node 26.12.0, oxlint 1.90.0 and ESLint 10.14.0:
 
 | Scope and lint | Cold | Peak memory, cold | Cached (median of 3) | Images measured cold | Warnings |
@@ -89,7 +100,7 @@ The full lint without the plugin took 63 ms and peaked at 80 MB. These are one c
 
 ## Images
 
-[images.json](images.json) lists each file's URL, SHA-256, size and license. If a download's bytes no longer match the manifest (Wikimedia renders its thumbnails again now and then), the benchmark says so and carries on, but its times then won't compare with earlier runs.
+[images.json](images.json) lists each file's URL, SHA-256, size and license. Each run checks the SHA-256 of every cached or downloaded file before timing. A mismatch stops the run. Restore the pinned image, or review and commit an updated manifest and establish a new baseline. Every timed command must succeed. The runner also checks measurement counts, warm-cache warnings, editor readiness and the images written by `--flagged`.
 
 | Files | Source | License |
 |---|---|---|

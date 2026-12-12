@@ -3,8 +3,9 @@
 // written once), one engine run at a time for previews, the original shown once an image is shrunk,
 // and the server stopping by itself.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { once } from "node:events";
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { connect } from "node:net";
@@ -15,7 +16,7 @@ import { cacheDir, key } from "../src/cache.js";
 import { marked } from "../src/marker.js";
 import { linked } from "../src/previews.js";
 import { startReviewServer } from "../src/review-server.js";
-import { board, project, slimdeer } from "./helpers.js";
+import { board, plugin, project, slimdeer } from "./helpers.js";
 
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
@@ -33,10 +34,11 @@ function cardOf({ dir, folder }, path) {
   const file = join(dir, path);
   const bytes = readFileSync(file);
   const after = `${key(bytes)}.png`;
-  const compressed = readFileSync(join(folder, after)).length;
+  const preview = readFileSync(join(folder, after));
+  const compressed = preview.length;
   const link = linked(file, dir);
   return {
-    paths: [path], excludes: [path], files: [file], links: link ? [{ path, outside: link.outside }] : [], before: path, after,
+    ownKey: key(bytes), previewHash: sha(preview), paths: [path], excludes: [path], files: [file], links: link ? [{ path, outside: link.outside }] : [], before: path, after,
     width: 64, height: 64, alpha: false, original: bytes.length, compressed, outcome: "hit", score: 90, type: "png", target: undefined,
     total: { original: bytes.length, compressed },
   };
@@ -229,7 +231,7 @@ test("previews run one at a time across requests, once for the same card and tar
     most = Math.max(most, ++running);
     await held;
     running--;
-    return { input: key(bytes, target), original: bytes.length, compressed: bytes.length - 100, outcome: "hit", score: 85 };
+    return { input: key(bytes, target), original: bytes.length, compressed: bytes.length - 100, outcome: "hit", score: 85, previewHash: sha(bytes.subarray(100)) };
   };
   const reviewedProject = reviewed({ "public/d.png": board(6), "public/e.png": board(7), "public/f.png": board(8) });
   const srv = await serve(t, reviewedProject, ["public/d.png", "public/e.png", "public/f.png"], { engine });
@@ -263,3 +265,50 @@ test("the server stops by itself after its idle time, and says it did", { skip }
   await assert.rejects(ask(srv, "/"));
 });
 
+
+test("the CLI serves the selected WebP bytes and applies them only to the reviewed source", { skip, timeout: 180_000 }, async (t) => {
+  const path = "src/assets/crystal-ball.png";
+  const dir = project({ images: [path] });
+  const file = join(dir, path);
+  const copy = join(dir, "src/assets/crystal-ball.webp");
+  const original = readFileSync(file);
+  const child = spawn(process.execPath, [join(plugin, "bin/slimdeer.js"), "--review", "--serve", "--format", "webp", "--target", "85", "--jobs", "1"], { cwd: dir });
+  t.after(() => { if (child.exitCode === null) child.kill(); });
+  let log = "";
+  child.stderr.on("data", (chunk) => { log += chunk; });
+  const exited = once(child, "exit");
+  const port = await new Promise((resolve, reject) => {
+    let output = "";
+    child.stdout.on("data", (chunk) => {
+      output += chunk;
+      const match = /127\.0\.0\.1:(\d+)\//.exec(output);
+      if (match) resolve(Number(match[1]));
+    });
+    exited.then(() => reject(new Error(output + log)), reject);
+  });
+  const srv = { port };
+  const html = (await ask(srv, "/")).body.toString();
+  srv.token = data(html).serve.token;
+  assert.equal(data(html).images[0].target, 85);
+  const changed = await post(srv, "/api/target", { index: 0, target: "auto" });
+  assert.equal(changed.status, 200, changed.body.toString());
+  const { after, compressed } = json(changed);
+  const preview = await ask(srv, after);
+  assert.equal(preview.headers["content-type"], "image/webp");
+  assert.equal(preview.body.length, compressed);
+  const reload = (await ask(srv, "/")).body.toString();
+  assert.equal(data(reload).images[0].target, "auto");
+  assert.doesNotMatch(reload, /NaN kB/);
+
+  const apply = async () => json(await post(srv, "/api/apply", { picks: [{ index: 0 }] })).results[0];
+  writeFileSync(file, board(2));
+  assert.match((await apply()).text, /changed since review/);
+  assert.equal(existsSync(copy), false);
+  writeFileSync(file, original);
+  const result = await apply();
+  assert.equal(result.status, "written", result.text);
+  assert.deepEqual(readFileSync(file), original);
+  assert.deepEqual(readFileSync(copy), preview.body);
+  assert.equal((await post(srv, "/api/close")).status, 200);
+  assert.equal((await exited)[0], 0, log);
+});

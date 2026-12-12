@@ -1,5 +1,5 @@
 name: "Slimdeer Image Check"
-description: "Check PNG and JPEG images locally in WebAssembly (no upload, no npm install), annotate PR diffs, and post PR summaries."
+description: "Catch oversized screenshots in pull requests. See PNG and JPEG savings on the diff without uploads or npm install."
 author: "Leonardo Galante"
 branding:
   icon: "image"

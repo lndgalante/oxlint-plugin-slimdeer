@@ -1,15 +1,13 @@
-// Making one image smaller on disk: what the command does to each image it's given, in its own
-// thread for one image or on the pool's engines for several (worker.js).
-import { createHash } from "node:crypto";
+// Make one image smaller on disk. The CLI sends each write through the worker pool (worker.js).
 import { accessSync, chmodSync, closeSync, constants, fsyncSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { cacheDir, floored, key, localCache, makeDir, readFirst, saves, valid } from "./cache.js";
 import { compress } from "./engine.js";
 import { dimensions, kind, refuse } from "./images.js";
-import { keepMetadata, mark, marked } from "./marker.js";
+import { finalBytes, marked } from "./marker.js";
 import { inside, physical } from "./paths.js";
 import { projectRoot } from "./project.js";
-import { findPreview, previewName } from "./previews.js";
+import { assertPreview, assertReviewed, digest, findPreview, previewName } from "./previews.js";
 import { looks, pathFrom, plain, size, smaller } from "./text.js";
 
 /**
@@ -23,7 +21,7 @@ import { looks, pathFrom, plain, size, smaller } from "./text.js";
  * gives its bytes back (their SHA-256 is `committed`; git.js) or, at OUT, it's the command's own
  * output or holds the image's or the new bytes: { kept } is that copy's path.
  */
-export function shrink(input, output, target, lint, committed) {
+export function shrink(input, output, target, lint, committed, reviewed) {
   const originals = join(home(input), "originals");
   const refused = cached(input);
   input = realpathSync(input);
@@ -36,7 +34,9 @@ export function shrink(input, output, target, lint, committed) {
   }
   const inPlace = output === input;
   if (inPlace && refused) return { text: `${refused}; left as is` };
+  if (!inPlace) protectOriginal(named);
   const bytes = readFileSync(input);
+  assertReviewed(bytes, reviewed);
   // -o's file that can't be written is named, or the line would blame the image, which is never written
   const put = (data) => {
     try {
@@ -81,16 +81,28 @@ export function shrink(input, output, target, lint, committed) {
       return unchanged(`no smaller file reaches ${wanted} (${best})`, outcome, score);
     }
     // the mark costs a few dozen bytes, more than slimdeer saves on some tiny files
-    result = outcome === "original" ? null : mark(keepMetadata(bytes, measured.output));
+    result = finalBytes(bytes, measured);
   }
   if (!result || result.length >= bytes.length) return unchanged("slimdeer can't make it smaller", "original");
   // Compressing took seconds, and the image may have changed meanwhile (a re-export, a branch
   // switch): written in place, the old picture made smaller would replace the new one.
   if (inPlace && !readFileSync(input).equals(bytes)) throw new Error("changed while shrinking; left as is");
+  assertPreview(result, reviewed);
   const kept = put(result);
+  let before;
+  if (inPlace && reviewed?.before && !kept) {
+    // Git has this original. Keep it for the served page in the worker that already read it.
+    const path = join(reviewed.before, `before-${previewName(digest(bytes), kind(bytes))}`);
+    try {
+      save(path, bytes);
+      before = path;
+    } catch {
+      // The saved image stands. The server will refuse to show it as the original.
+    }
+  }
   const quality = outcome === "hit" ? `quality ${Math.round(score)}/100: looks ${looks(score)}` : "lossless: looks identical";
   const text = `${size(bytes.length)} → ${size(result.length)} (${smaller(bytes.length, result.length)}% smaller, ${quality})`;
-  return { text, outcome, score, original: bytes.length, written: result.length, ...(kept && { kept }) };
+  return { text, outcome, score, original: bytes.length, written: result.length, ...(before && { before }), ...(!inPlace && { previewHash: digest(result) }), ...(kept && { kept }) };
 }
 
 /**
@@ -110,6 +122,15 @@ export function cached(path, followLinks = true) {
 /** What cached() says of a kept original. */
 export const KEPT = "a copy of an original this command kept";
 
+/** A named output must never replace the recovery copy, even through a link. */
+export function protectOriginal(path) {
+  const absolute = resolve(path);
+  const destination = join(physical(dirname(absolute)), basename(absolute));
+  if (cached(absolute, false) === KEPT || cached(destination) === KEPT) {
+    throw new Error(`can't write ${path}: ${KEPT}`);
+  }
+}
+
 /**
  * The local cache folder of the package the image at `path` is in, found as the lint finds it: never a
  * cacheDir or --cache-dir, which teams commit.
@@ -125,10 +146,11 @@ function home(path) {
  * Throws, so the file stays as it is, when it can't; `what` names the file then.
  */
 function keepOriginal(bytes, file, dir, committed, what = "the original") {
-  const hash = createHash("sha256").update(bytes).digest("hex");
+  const hash = digest(bytes);
   if (hash === committed) return undefined;
   // named as the disk spells the file (Logo.png typed for logo.png)
   const path = join(dir, hash.slice(0, 16), basename(physical(file)));
+  if (physical(path) === physical(resolve(file))) throw new Error(`can't keep a copy of ${what}: the backup is the destination itself`);
   let there = false;
   try {
     there = readFileSync(path).equals(bytes);
@@ -158,8 +180,9 @@ function keepReplaced(output, named, spared, committed) {
   let bytes;
   try {
     bytes = readFileSync(output);
-  } catch {
-    // nothing there, or nothing that can be read, which save() then names
+  } catch (error) {
+    // Atomic rename only needs a writable directory, so an unreadable file still needs protection.
+    if (error.code !== "ENOENT") throw error;
     return undefined;
   }
   if (marked(bytes) || spared.some((each) => each.equals(bytes))) return undefined;
@@ -307,6 +330,6 @@ function cachedPreview(bytes, target, folders, output) {
     return f1 === f2 && ((w1 === w2 && h1 === h2) || (w1 === h2 && h1 === w2));
   };
   // none: compress anew
-  const result = findPreview(folders, previewName(k, type), entry.compressed, fits, output);
-  return result && { result, outcome: entry.outcome, score: entry.score };
+  const result = findPreview(folders, k, type, entry.compressed, output);
+  return result && fits(result) ? { result, outcome: entry.outcome, score: entry.score } : null;
 }

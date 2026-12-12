@@ -622,3 +622,35 @@ test("git is asked about the file on disk: its letter case, its own repository, 
   const digest = createHash("sha256").update(board(1)).digest("hex");
   assert.equal(answers.get(join(dir, "clean.png")).committed, digest);
 });
+
+test("-o refuses a writable destination it cannot read for backup", (t) => {
+  if (WINDOWS || process.getuid?.() === 0) return t.skip("requires non-root POSIX permissions");
+  const dir = project({ images: ["src/assets/heart.png"], files: { "unreadable.png": board(1) } });
+  const file = join(dir, "unreadable.png");
+  chmodSync(file, 0o200);
+  const run = slimdeer(dir, "src/assets/heart.png", "-o", "unreadable.png", "--json");
+  chmodSync(file, 0o600);
+  assert.equal(run.status, 1);
+  assert.match(JSON.parse(run.stdout).error, /permission denied/);
+  assert.deepEqual(readFileSync(file), board(1));
+});
+
+test("-o cannot write over a kept original, directly or by an alias", (t) => {
+  const dir = project({ images: ["src/assets/heart.png"], files: { "team.png": board(1) } });
+  assert.equal(slimdeer(dir, "team.png").status, 0);
+  const copy = keptAt(board(1), "team.png");
+  const check = (out) => {
+    const run = slimdeer(dir, "src/assets/heart.png", "-o", out, "--json");
+    assert.equal(run.status, 1, run.stdout);
+    assert.match(JSON.parse(run.stdout).error, /a copy of an original/);
+    assert.deepEqual(readFileSync(join(dir, copy)), board(1));
+  };
+  check(copy);
+  try {
+    symlinkSync(join(dir, copy), join(dir, "alias.png"));
+  } catch (error) {
+    if (WINDOWS && error.code === "EPERM") return t.diagnostic("no file symlink privileges");
+    throw error;
+  }
+  check("alias.png");
+});

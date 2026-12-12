@@ -7,12 +7,12 @@ import { cacheDir, convertKey, FLOOR, key, readFirst, reportable, saves, valid }
 import { compress, convert } from "./engine.js";
 import { dimensions, kind, refuse } from "./images.js";
 import { knownFailure, knownLine } from "./known.js";
-import { keepMetadata, mark, marked, turned } from "./marker.js";
+import { finalBytes, marked, turned } from "./marker.js";
 import { THRESHOLDS } from "./options.js";
 import { physical, within } from "./paths.js";
 import { dependencies, nextMetadata, projectRoot } from "./project.js";
-import { findPreview, previewName } from "./previews.js";
-import { cached, save, sweep } from "./shrink.js";
+import { assertPreview, assertReviewed, findPreview } from "./previews.js";
+import { cached, protectOriginal, save, sweep } from "./shrink.js";
 import { apart, belowReview, looks, pathFrom, plain, quote, reviewCommand, seeFirst, shrinkCommand, size, smaller } from "./text.js";
 
 // each with the article a line puts before its name ("a WebP file", "an AVIF file")
@@ -103,9 +103,10 @@ export function rootOf(image) {
  * Throws why slimdeer can't take the image (images.js refuse()), an engine bug, or why `output`
  * can't be written, naming it.
  */
-export function convertImage(input, output, { format, target, mode }) {
+export function convertImage(input, output, { format, target, mode, reviewed }) {
   const { name, extension } = FORMATS[format];
   const bytes = readFileSync(input);
+  assertReviewed(bytes, reviewed);
   // the first run's copies, which a second run over public/* finds: left out, not failed. The reason
   // says only what it knows, the name: an empty file or a Git LFS pointer can have one like a copy's
   const ending = extname(input);
@@ -139,7 +140,7 @@ export function convertImage(input, output, { format, target, mode }) {
         if (error.known) return { status: "left", reason: knownLine(error.known, target, { writes: true }) };
         throw error;
       }
-      sameFormat = { compressed: shrunk.outcome === "original" ? bytes.length : mark(keepMetadata(bytes, shrunk.output)).length, outcome: shrunk.outcome, score: shrunk.score };
+      sameFormat = { compressed: finalBytes(bytes, shrunk).length, outcome: shrunk.outcome, score: shrunk.score };
     }
     equal = equalTarget(target, sameFormat);
     if (equal === null) {
@@ -171,8 +172,13 @@ export function convertImage(input, output, { format, target, mode }) {
     return { status: "left", reason: `as ${name} it would be ${size(written)}, no smaller than shrinking it as ${own(type)} at the same quality (${size(base)}); ${next}` };
   }
 
+  if (reviewed) {
+    assertReviewed(readFileSync(input), reviewed);
+    assertPreview(copy.output, reviewed);
+  }
   if (mode === "named") {
     // through a link to its file, as -o does (shrink.js); the image itself only by a caller's mistake
+    protectOriginal(output);
     const file = physical(output);
     if (file === physical(input)) throw new Error(`can't write ${output}: it is the image itself`);
     try {
@@ -290,8 +296,8 @@ function cachedCopyPreview(bytes, format, target, sameFormat, folders, output) {
   const copyEntry = readFirst(ck, ...folders);
   if (!copyEntry || copyEntry.format !== format || copyEntry.original !== bytes.length || copyEntry.outcome !== "hit" || !Number.isFinite(copyEntry.compressed) || copyEntry.compressed <= 0 || !Number.isFinite(copyEntry.score)) return null;
   // none: convert anew
-  const preview = findPreview(folders, previewName(ck, format), copyEntry.compressed, (bytes) => isFormat(bytes, format), output);
-  return preview && { equal, copy: { output: preview, outcome: "hit", score: copyEntry.score } };
+  const preview = findPreview(folders, ck, format, copyEntry.compressed, output);
+  return preview && isFormat(preview, format) ? { equal, copy: { output: preview, outcome: "hit", score: copyEntry.score } } : null;
 }
 
 /** Whether `bytes` start with the magic header of `format` ("webp" or "avif"). */

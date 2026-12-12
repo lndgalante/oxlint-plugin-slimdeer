@@ -2,7 +2,7 @@
 
 `oxlint-plugin-slimdeer/api` compresses PNG and JPEG bytes in memory with the command's engine, targets and output ([CLI Reference](cli.md)), for build steps and scripts that write images themselves. It reads and writes no file, keeps no cache, and asks git nothing.
 
-**New in 0.6.10.** See [Stability](#stability) for what may change.
+**Requires 0.6.10 or later.** Earlier packages support the [CLI](cli.md#how-to-fix-it). See [Stability](#stability) for what may change.
 
 ```js
 import { readFile, writeFile } from "node:fs/promises";
@@ -18,7 +18,9 @@ if (["hit", "lossless", "exact"].includes(result.outcome)) {
 }
 ```
 
-Every call in a process goes to one engine in a worker thread of its own: the WebAssembly is compiled and warmed once, not once per call or per process, and a call never blocks the event loop. Calls run one at a time, in the order they're made. An idle engine doesn't keep the process running, but it keeps the memory its biggest image needed (WebAssembly memory never shrinks) until [`close()`](#close).
+TypeScript projects need Node declarations for the returned `Buffer`. Install them with `npm install --save-dev @types/node` if your project doesn't have them yet.
+
+The API copies the input synchronously, so you can reuse or transfer your buffer immediately. The first call also loads and compiles the WebAssembly module on the calling thread. A shared worker handles compression one call at a time, in submission order. An idle engine doesn't keep the process running, but it keeps the memory its biggest image needed (WebAssembly memory never shrinks) until [`close()`](#close).
 
 ## `compress(input, options?)`
 
@@ -47,15 +49,15 @@ Resolves the file slimdeer would write for `input` (a `Uint8Array` or `Buffer` h
 
 The file keeps what the command's shrink keeps, and drops the rest ([How to fix it](cli.md#how-to-fix-it)): for a PNG, its ICC profile (unless an `sRGB` chunk says the same), its `sRGB`, `gAMA`, `cHRM`, `cICP` and `pHYs` chunks, and its `eXIf` orientation; for a JPEG, its ICC profile (unless it is sRGB), its EXIF orientation and its pixel density.
 
-`compress()` rejects with a `TypeError` for an argument it can't take, and with an `Error` whose `message` says why for an image slimdeer turns down (not a PNG or JPEG, a CMYK JPEG, over 40 MP, a grayscale PNG with a color profile) or fails on. On an image one of the engine's [two known bugs](rules/compressible-image.md#what-it-doesnt-check) stops, the error's `known` is `"flat"` or `"fade"`. When the engine stops on an image (out of memory or a bug), the engine is replaced and the image tried once more on a fresh one before `compress()` rejects.
+`compress()` rejects with a `TypeError` for an argument it can't take, and with an `Error` whose `message` says why for an image slimdeer turns down (not a PNG or JPEG, a CMYK JPEG, over 40 MP, a grayscale PNG with a color profile) or fails on. On an image one of the engine's [two known bugs](rules/compressible-image.md#what-it-skips) stops, the error's `known` is `"flat"` or `"fade"`. When the engine stops on an image (out of memory or a bug), the engine is replaced and the image tried once more on a fresh one before `compress()` rejects.
 
 ## `marked(bytes)`
 
-Whether `bytes` carry slimdeer's mark, unchanged since it was written: the command's output, or `compress()`'s with `mark`. Synchronous.
+Synchronously checks for slimdeer's mark and the recorded file size. A same-length edit can leave the mark intact. Compare a digest of the full file to verify exact contents.
 
 ## `close()`
 
-Stops the engine's thread and gives back its memory. A call still waiting for the engine rejects; the next `compress()` starts a new engine. A script needn't call it before it exits.
+Stops the worker and gives back its memory. Active and queued calls reject. The next `compress()` starts a new worker. A script needn't call it before it exits.
 
 ## Stability
 

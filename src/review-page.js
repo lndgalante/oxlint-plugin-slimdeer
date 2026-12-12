@@ -13,7 +13,7 @@ import { FORMATS, own, sameText, SUGGESTED } from "./convert.js";
 import { capital } from "./markdown.js";
 import { THRESHOLDS } from "./options.js";
 import { within } from "./paths.js";
-import { commands, copy, follow, instruction, serveControls, start, tally, unbroken, unshown, unticked, viewer } from "./review-client.js";
+import { commands, copy, follow, instruction, serveControls, start, startDemo, startViews, tally, unbroken, unshown, unticked, viewer } from "./review-client.js";
 import { apart, checkCommand, count, literal, looks, pathFrom, quote, REVIEW, seeFirst as low, shrinkCommand, size, smaller } from "./text.js";
 
 // A command longer than this is split in two, and so on: cmd.exe takes at most 8191 characters, and
@@ -48,13 +48,13 @@ const COPIES_STYLE = readFileSync(new URL("./review-page-copies.css", import.met
  * shown, and `cautions(show)` what to keep in mind before converting (check.js cautionsOf()). Without
  * one, `hint` ({ text, shell }) is the command that reviews the images as WebP, if the page offers it.
  */
-export function page({ cwd, date, target, cards, declined = [], missed = [], known = [], errors = [], settings = {}, format, notWorthIt = [], leftOut = [], existing = [], cautions = () => [], hint = null, serve = null }, platform = process.platform) {
+export function page({ cwd, date, target, cards, declined = [], missed = [], known = [], errors = [], settings = {}, format, notWorthIt = [], leftOut = [], existing = [], cautions = () => [], hint = null, serve = null, demo = false }, platform = process.platform) {
   const targetOf = (item) => (Object.hasOwn(item, "target") ? item.target : target);
   // a lint's list may name images at several targets: each card says its own, and each gets a command
   const targets = [...new Set(cards.map(targetOf))];
   const mixed = targets.length > 1;
   const as = format ? FORMATS[format] : null;
-  const data = scriptData(cards, targetOf, format, settings, serve, platform);
+  const data = demo ? { images: cards.map(({ paths, total }) => ({ count: paths.length, ...total })) } : scriptData(cards, targetOf, format, settings, serve, platform);
   const { images } = data;
   // a card written from the served page is done, and never ticked again (review-server.js)
   const on = images.map((image) => !image.done);
@@ -66,10 +66,11 @@ export function page({ cwd, date, target, cards, declined = [], missed = [], kno
   const sum = `${size(original)} → ${size(compressed)}, ${smaller(original, compressed)}% smaller`;
   const style = `${STYLE}${as ? COPIES_STYLE : ""}${cards.map((card, i) => `#image-${i} { --w: ${card.width}; --h: ${card.height}; --z: ${zoom(card).first || 1}; }`).join("\n")}\n`;
   // an AVIF page says where a browser can't show the copy
-  const run = format === "avif" ? `{\n  start();\n  unshown(${JSON.stringify(UNSHOWN)});\n}` : "start();";
-  const fns = [size, smaller, count, looks, commands, unticked, tally, instruction, unbroken, start, viewer, follow, copy, ...(serve ? [serveControls] : []), ...(format === "avif" ? [unshown] : [])];
+  const run = demo ? "startDemo();" : format === "avif" ? `{\n  start();\n  unshown(${JSON.stringify(UNSHOWN)});\n}` : "start();";
+  const views = [startViews, viewer, follow, copy];
+  const fns = demo ? [startDemo, ...views] : [size, smaller, count, looks, commands, unticked, tally, instruction, unbroken, start, ...views, ...(serve ? [serveControls] : []), ...(format === "avif" ? [unshown] : [])];
   const script = `"use strict";\n${fns.map((fn) => String(fn).replace(/\r\n/g, "\n")).join("\n\n")}\n\nif (typeof document === "object") ${run}\n`;
-  const { lines, shell } = commands(data, on);
+  const { lines, shell } = demo ? { lines: ["npx oxlint-plugin-slimdeer --check"] } : commands(data, on);
   const lows = cards.filter(low).length;
   const several = cards.length > 1;
   const show = lows > 0 && lows < cards.length ? choice("show", "Show", [["all", "All"], ["low", `Quality below ${REVIEW} (${lows})`]]) : "";
@@ -95,7 +96,7 @@ export function page({ cwd, date, target, cards, declined = [], missed = [], kno
 <a class="skip" href="#command">Skip to the command</a>
 <header class="top">
 <div class="lead">
-<p class="tool">slimdeer review</p>
+<p class="tool">${demo ? "Slimdeer demo · Example images" : "slimdeer review"}</p>
 <h1>${escape(unbroken(capital(headline)))}</h1>
 <p class="sum">${escape(unbroken(as ? `${sum}; shrunk in place at the same quality, ${files === 1 ? "it" : "they"} would be ${size(cards.reduce((total, card) => total + card.base * card.paths.length, 0))}` : sum))}</p>
 <dl class="meta">
@@ -107,30 +108,31 @@ ${as ? cautioned(cautions) : ""}</div>
 <div class="notes">
 <details class="about" id="about" open><summary>What the numbers mean</summary>
 <p>Quality is SSIMULACRA2, out of 100: 90+ looks identical, 80+ the same side by side, 70+ close, with differences you might spot side by side, below 70 visibly different.</p>
-<p>${as ? about(as, files) : "Each “after” is the file the command writes, byte for byte. Nothing was uploaded, and no image file was changed."}</p>
+<p>${demo ? "These examples come from the Slimdeer repository. Try the same comparison in your project with <code>npx oxlint-plugin-slimdeer --review --open</code>. Your images stay on your computer." : as ? about(as, files) : "Each “after” is the file the command writes, byte for byte. Nothing was uploaded, and no image file was changed."}</p>
 ${hint ? `<p>As WebP or AVIF? <code>${escape(hint.text)}</code>${hint.shell ? ", run in PowerShell," : ""} compares each image as WebP at the same quality as the file above. A new format means a new file name, so the code that uses the image has to change.</p>\n` : ""}</details>
-${unlisted({ declined, missed, known, errors, notWorthIt, leftOut, existing, as, cwd, targetOf, settings }, platform)}
+${demo ? "" : unlisted({ declined, missed, known, errors, notWorthIt, leftOut, existing, as, cwd, targetOf, settings }, platform)}
 </div>
 </header>
 <main id="main">
 <div class="tools">
 <p class="how">Drag the divider to compare, hold Space or “Hold for before” to flicker, or focus the divider and use the arrow keys. Fit can hide differences: 100% and 200% show the pixels.</p>
 <div class="views">${show}${backgrounds}</div>
-${several ? `<div class="bulk"><label class="all"><input ${UNSAVED} type="checkbox" id="all" checked> Tick all</label><button type="button" id="low"${lows ? "" : " disabled"}>Untick quality below ${REVIEW}</button></div>` : ""}
+${several && !demo ? `<div class="bulk"><label class="all"><input ${UNSAVED} type="checkbox" id="all" checked> Tick all</label><button type="button" id="low"${lows ? "" : " disabled"}>Untick quality below ${REVIEW}</button></div>` : ""}
 </div>
 ${cards.length >= LIST ? index(cards) : ""}
-${cards.map((image, i) => card(image, i, targetOf(image), mixed, as, Boolean(serve))).join("\n")}
+${cards.map((image, i) => card(image, i, targetOf(image), mixed, as, Boolean(serve), demo)).join("\n")}
 </main>
-<section class="bar" aria-label="${as ? `Write the ticked images as ${as.name}` : "Shrink the ticked images"}">
+<section class="bar" aria-label="${demo ? "Check my project" : as ? `Write the ticked images as ${as.name}` : "Shrink the ticked images"}">
 <div class="bar-in">
-<p id="tally" aria-live="polite">${escape(tally(data, on))}</p>
-<p class="say"><span id="say">${escape(instruction(data, ticked, lines.length, shell))}</span><span class="where"> in <code>${folder}</code></span><span class="colon">:</span></p>
+${demo ? `<div class="demo-next"><h2>Check my project</h2><a href="https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/ci.md#0-zero-install-github-action">Add the PR check</a></div>
+<p class="say">Run in your project folder. No images change. Exit 1 means savings found. Exit 2 means the check was incomplete.</p>` : `<p id="tally" aria-live="polite">${escape(tally(data, on))}</p>
+<p class="say"><span id="say">${escape(instruction(data, ticked, lines.length, shell))}</span><span class="where"> in <code>${folder}</code></span><span class="colon">:</span></p>`}
 <div class="cmd"><pre id="command" tabindex="0" role="region" aria-label="Command">${escape(lines.join("\n"))}</pre><button type="button" id="copy">Copy</button>${applyButton}</div>
 ${as ? `<p class="writes">${escape(writes(as, files, lines.length))}</p>\n` : ""}<p id="status" class="hidden" aria-live="polite"></p>
-<details id="skipped" class="skipped hidden"><summary id="skipped-summary"></summary><div class="skipped-body"><div id="retry-wrap"><p>Try higher quality (90/100):</p><pre id="retry"></pre></div><p>Or keep as is in <code>exclude</code>:</p><pre id="exclude"></pre><p>CLI flags:</p><pre id="exclude-flags"></pre></div></details>
+${demo ? "" : `<details id="skipped" class="skipped hidden"><summary id="skipped-summary"></summary><div class="skipped-body"><div id="retry-wrap"><p>Try higher quality (90/100):</p><pre id="retry"></pre></div><p>Or keep as is in <code>exclude</code>:</p><pre id="exclude"></pre><p>CLI flags:</p><pre id="exclude-flags"></pre></div></details>`}
 </div>
 </section>
-<script type="application/json" id="data">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>
+${demo ? "" : `<script type="application/json" id="data">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>`}
 <script>${script}</script>
 </body>
 </html>
@@ -238,7 +240,7 @@ function zoom({ width, height }) {
  * names when the page is `mixed`; with `as` ({ name }), its "after" is the image's copy in that
  * format, set beside what the image's own shrink would do.
  */
-function card(image, i, target, mixed, as, served = false) {
+function card(image, i, target, mixed, as, served = false, demo = false) {
   const { paths: [path, ...copies], before, after, width, height, original, compressed, outcome, score } = image;
   const quality = outcome === "hit" ? `Quality ${Math.round(score)}/100: looks ${looks(score)}` : "Lossless: looks identical";
   const dot = ` <span class="dot" aria-hidden="true">·</span> `;
@@ -263,7 +265,7 @@ function card(image, i, target, mixed, as, served = false) {
   return `<article class="image${low(image) ? " low-card" : ""}${done ? " done" : ""}" id="image-${i}" aria-labelledby="path-${i}">
 <div class="head">
 <h2 class="path" id="path-${i}">${escape(path)}</h2>
-<label class="pick"><input ${UNSAVED} type="checkbox"${done ? " disabled" : " checked"} aria-describedby="path-${i}"> ${pick}</label>
+${demo ? "" : `<label class="pick"><input ${UNSAVED} type="checkbox"${done ? " disabled" : " checked"} aria-describedby="path-${i}"> ${pick}</label>`}
 </div>
 ${done ? `<p class="done-note">${escape(done.text)}</p>\n` : ""}${copies.length ? `<p class="also">Also at ${copies.map((copy) => `<code>${escape(copy)}</code>`).join(", ")}</p>\n` : ""}${links(image.links, as, served)}<div class="facts">
 <p>${escape(unbroken(`${smaller(original, compressed)}% smaller, ${size(original)} → ${size(compressed)}${each}`))}${dot}<span class="quality${low(image) ? " low" : ""}">${escape(quality)}</span>${at}${shrink}</p>
@@ -279,7 +281,7 @@ ${levels.map(([value, label]) => `<label><input ${UNSAVED} type="radio" name="zo
 <div class="view">
 <div class="pan" role="group" aria-label="${escape(path)}, before and after"><div class="canvas">
 ${img("before", before, `${path}, before`)}
-${img("after", after, `${path}, after: the ${as ? `${as.name} ` : ""}file the command writes`)}
+${img("after", after, demo ? `${path}, after compression` : `${path}, after: the ${as ? `${as.name} ` : ""}file the command writes`)}
 </div></div>
 <input ${UNSAVED} class="slider" type="range" min="0" max="100" step="1" value="50" aria-label="Divider for ${escape(path)}: before on its left, after on its right" aria-valuetext="50%">
 <div class="divider" aria-hidden="true"><span class="grip"></span></div>

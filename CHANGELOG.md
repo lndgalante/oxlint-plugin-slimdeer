@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Live review checks every selected path against the reviewed original and verifies the previewed quality and output before writing. It respects `--jobs` and queues file information without retaining all the original images. PNG, JPEG, WebP and AVIF previews now carry a local SHA-256 digest. Older or changed previews are regenerated.
+- A named output cannot overwrite a kept original. A PNG or JPEG destination that cannot be read for backup is left alone. Single-image writes get the same fresh-worker retry as batches.
+- `--check --since A..B` and `A...B` measure the image blobs in B. Review requires matching working copies. Quoted globs match Git paths even when the files are absent locally. Staged review commands retain path filters, and GitHub reports give contributors review commands with the actual image paths.
+- `--init --ci` prints a [read-only PR workflow](docs/ci.md#0-zero-install-github-action). Add `--write` to create it. The example reports savings at target 90 and leaves the Action's existing default unchanged. GitHub summaries can link to the first matching Markdown, MDX or CSS source line. The hosted demo now offers a read-only check on the visitor's own project.
+- Setup respects Oxlint plugin aliases and ESLint wrapper-only installations. Missing relative parents and circular `extends` in `--config` now produce an error. Overlapping lint settings apply the strictest qualifying `unreferenced` policy, and the ESLint CLI uses bulk suppression counts when building `--flagged`.
+- The byte API records the input length at submission. `close()` cancels active and queued requests and leaves later calls free to start a new worker. Packaging tests compile the API with Node declarations and no automatic ambient types.
+- The maintainer PR helper uses a fresh directory, compares unrounded scores and leaves visual sign-off to the reviewer. Benchmarks verify asset hashes and phase outcomes. Release reruns guard against moving the major Action tag backwards.
+
 ## 0.6.10 (2026-12-11)
 
 - `--review` deletes only the page and previews reviews wrote, and refuses a review folder reached through a link: a repository that linked `node_modules/.cache/slimdeer` elsewhere could make a review delete files outside the project. `--review --serve` can't be framed by another site, serves its images only to its own page, never writes through a link out of the project, reports each card on its own, runs one preview at a time, and stops after 30 idle minutes.

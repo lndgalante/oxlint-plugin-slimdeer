@@ -12,9 +12,8 @@ import { cautionsOf, checkCopyNames, knownLines, knownText, listing, notes, prin
 import { measureAll, shortened } from "./measure.js";
 import { cautions, FORMATS } from "./convert.js";
 import { dimensions, kind, transparent } from "./images.js";
-import { marked } from "./marker.js";
 import { physical, within } from "./paths.js";
-import { firstLink, linked, ours, previewName, reviewFolder } from "./previews.js";
+import { firstLink, linked, ours, previewName, readPreview, reviewFolder } from "./previews.js";
 import { counter, firstLine } from "./progress.js";
 import { projectRoot } from "./project.js";
 import { commandCount, page } from "./review-page.js";
@@ -37,10 +36,11 @@ const SETTLE = 2000;
  * written or there's nothing to review, 2 when an image couldn't be measured or previewed (the page
  * still shows the rest); an image a known bug of the engine keeps from being measured is neither.
  */
-export async function review(inputs, { cwd = process.cwd(), target, minSavedBytes, minSavedPercent, exclude, cacheDir: customCacheDir, open = false, serve = false, flagged, format, jobs, source, since, filterPaths, index: stagedIndex } = {}) {
+export async function review(inputs, { cwd = process.cwd(), target, minSavedBytes, minSavedPercent, exclude, cacheDir: customCacheDir, open = false, serve = false, flagged, format, jobs, source, since, filterPaths, index: snapshot } = {}) {
   cwd = resolve(cwd);
   // what an error that may clear on its own says to run again: this review, not --check
-  const again = `--review${flagged ? " --flagged" : stagedIndex ? " --staged" : since ? ` --since ${since}` : ""}${format ? ` --format ${format}` : ""}`;
+  const staged = Boolean(snapshot) && since === undefined;
+  const again = `--review${flagged ? " --flagged" : staged ? " --staged" : since ? ` --since ${since}` : ""}${format ? ` --format ${format}` : ""}`;
   // the local cache, never a --cache-dir that may be committed: a review writes and deletes files
   // only in the project's own node_modules/.cache/slimdeer/review
   const root = projectRoot(cwd, cwd);
@@ -54,10 +54,10 @@ export async function review(inputs, { cwd = process.cwd(), target, minSavedByte
     if (format || cause.link) throw cause;
     previewDir = undefined;
   }
-  const options = { cwd, target, minSavedBytes, minSavedPercent, exclude, cacheDir: customCacheDir, again, staged: Boolean(stagedIndex), ...(since !== undefined && { since }), ...(filterPaths !== undefined && { filterPaths }), ...(previewDir && { previewDir }), ...(format && { format }), ...(jobs !== undefined && { jobs }), ...(source !== undefined && { source }) };
+  const options = { cwd, target, minSavedBytes, minSavedPercent, exclude, cacheDir: customCacheDir, again, staged, ...(since !== undefined && { since }), ...(filterPaths !== undefined && { filterPaths }), ...(previewDir && { previewDir }), ...(format && { format }), ...(jobs !== undefined && { jobs }), ...(source !== undefined && { source }) };
   // an image changed since the lint isn't the one it flagged (flagged.js): neither measured nor shown
   const changed = (flagged ?? []).filter((image) => image.changed).map(({ file }) => ({ file, path: pathFrom(cwd, file), message: "changed since the last lint here; lint again to check it" }));
-  const lists = flagged ? await measureFlagged(flagged.filter((image) => !image.changed), options) : [{ inputs, settings: options, result: await measureAll(inputs, { ...options, index: stagedIndex, review: true }) }];
+  const lists = flagged ? await measureFlagged(flagged.filter((image) => !image.changed), options) : [{ inputs, settings: options, result: await measureAll(inputs, { ...options, index: snapshot, review: true }) }];
   if (format) checkCopyNames(lists.map(({ result }) => result));
   for (const list of lists) list.result = listing(list.result);
   const all = (part) => lists.flatMap(({ result }) => result[part] ?? []);
@@ -132,7 +132,7 @@ export async function review(inputs, { cwd = process.cwd(), target, minSavedByte
   for (const line of caution()) console.error(printable(line));
   if (serve) {
     const { startReviewServer } = await import("./review-server.js");
-    const srv = await startReviewServer({ folder, root, cards, format, pageModel });
+    const srv = await startReviewServer({ folder, root, cards, format, pageModel, workers: jobs });
     console.log(`slimdeer: interactive review server (loopback only): ${srv.url}`);
     const failure = open ? await launch(srv.url) : null;
     if (failure) console.error(printable(`slimdeer: couldn't open a browser: ${failure}`));
@@ -313,6 +313,7 @@ function empty(folder, root, cwd, again) {
  */
 async function previews(rows, folder, root, cwd, again, format, error, maxWorkers) {
   if (!format) prepare(folder, root, cwd, again);
+  const local = dirname(folder);
   const cards = new Map(); // preview name -> its card
   const jobs = new Map(); // preview name -> what writes it, for its card
   // biggest saving first; copies, which save alike, by path, so the first named is the same each time
@@ -334,7 +335,8 @@ async function previews(rows, folder, root, cwd, again, format, error, maxWorker
         // a copy listed reached its target
         const { original, compressed, outcome = "hit", score, sameFormat, base } = row;
         const ownKey = format ? key(bytes, target) : k;
-        const card = { paths: [], excludes: [], files: [], links: [], rows: [], k, ownKey, before: href(folder, row.file), after: name, width, height, alpha: transparent(bytes, type), original, compressed, outcome, score, equal: row.equal, target, type, sameFormat, base, total: { original: 0, compressed: 0 } };
+        const previewHash = row.previewHash ?? read(local, k)?.previewHash;
+        const card = { previewHash, paths: [], excludes: [], files: [], links: [], rows: [], k, ownKey, before: href(folder, row.file), after: name, width, height, alpha: transparent(bytes, type), original, compressed, outcome, score, equal: row.equal, target, type, sameFormat, base, total: { original: 0, compressed: 0 } };
         cards.set(name, card);
         const message = format
           ? { file: row.file, target: row.equal, format, out: row.preview }
@@ -359,7 +361,8 @@ async function previews(rows, folder, root, cwd, again, format, error, maxWorker
     // the old page first, so it never links a preview that's gone
     rmSync(join(folder, "index.html"), { force: true });
     clear(folder, (entry) => {
-      if (!jobs.has(entry) || !preview(join(folder, entry), cards.get(entry), format)) return false;
+      const card = cards.get(entry);
+      if (!card || !readPreview(join(folder, entry), card.compressed, card.previewHash)) return false;
       jobs.delete(entry);
       return true;
     });
@@ -390,6 +393,8 @@ async function previews(rows, folder, root, cwd, again, format, error, maxWorker
         else if (!written) fail(job, `no preview: ${format ? `as ${FORMATS[format].name}, no file reaches quality ${Math.round(job.message.target)}/100 now; please report this at ${ISSUES}` : reply.text}`);
         // the page shows what was measured, so a preview of another size can't go on it
         else if (written !== job.card.compressed) fail(job, changed(job.message, job.k) ? `changed while reviewing; run ${again} again` : `its preview is ${written} bytes, but measuring said ${job.card.compressed}; please report this at ${ISSUES}`);
+        else if (!reply.previewHash) fail(job, `missing preview digest; run ${again} again`);
+        else job.card.previewHash = reply.previewHash;
       },
     });
   } catch (cause) {
@@ -402,15 +407,13 @@ async function previews(rows, folder, root, cwd, again, format, error, maxWorker
   const ready = [...cards.values()].filter((card) => !failed.has(card));
   // Mirror each preview's measurement into the local cache next to review/, so shrinking or writing
   // copies reuses the preview even when the review read from a custom cacheDir or --cache-dir.
-  const local = dirname(folder);
   for (const card of ready) {
     try {
-      if (format) {
-        if (!read(local, card.ownKey)) write(local, card.ownKey, { original: card.original, ...card.sameFormat });
-        if (!read(local, card.k)) write(local, card.k, { format, original: card.original, compressed: card.compressed, outcome: "hit", score: card.score, target: card.equal });
-      } else if (!read(local, card.k)) {
-        write(local, card.k, { original: card.original, compressed: card.compressed, outcome: card.outcome, score: card.score });
-      }
+      if (format && !read(local, card.ownKey)) write(local, card.ownKey, { original: card.original, ...card.sameFormat });
+      const previous = read(local, card.k);
+      if (previous && previous.previewHash === card.previewHash) continue;
+      const { original, compressed, outcome, score, previewHash } = card;
+      write(local, card.k, { original, compressed, outcome, score, previewHash, ...(format && { format, target: card.equal }) });
     } catch {
       // the preview page itself still works
     }
@@ -430,23 +433,6 @@ function writable(cwd, folder, write) {
 /** Why a folder couldn't be changed: a child that couldn't go leaves its folder "not empty". */
 function denied(cause) {
   return cause?.code === "ENOTEMPTY" ? "permission denied" : plain(cause);
-}
-
-/**
- * Whether `out` holds the preview of `card`: slimdeer's file, of the size measured; with `format`, a
- * file of its own (not a link) of the size measured, as a copy has no mark to tell it by.
- */
-function preview(out, { compressed }, format) {
-  try {
-    if (format) {
-      const stat = lstatSync(out);
-      return stat.isFile() && stat.size === compressed;
-    }
-    const bytes = readFileSync(out);
-    return bytes.length === compressed && marked(bytes);
-  } catch {
-    return false;
-  }
 }
 
 /**

@@ -71,6 +71,8 @@ Check in order:
 | `unreferenced` | `"summary"` | With `scan: "project"`, `"summary"` lists non-JS/TS images (CSS, HTML, Markdown, and under oxlint the markup of `.vue`, `.svelte` and `.astro` files) in the summary table only; `"flag"` also adds them to `--flagged`; `"error"` adds them to `--flagged` and fails the lint run. |
 | `exclude` | `[]` | Root-relative paths or globs (`*`, `**`, `?`, using `/` separators; case-insensitive on macOS/Windows; matched against physical paths through symlinks). |
 
+When more than one project scan finds the same image over its thresholds, the strictest applicable `unreferenced` setting wins. In order, `"error"` takes precedence over `"flag"`, then `"summary"`. The strictest qualifying quality target is selected independently, so changing file or worker order cannot weaken the gate.
+
 ### Scan scope and exclusions
 
 Use `"scan": "referenced"` for single-file or `lint-staged` runs to avoid measuring unrelated assets; keep `"scan": "project"` for full lints so all images batch in parallel. Patterns are rooted at the project folder (`*.png` matches root files; `**/*.png` matches at any depth).
@@ -92,6 +94,8 @@ export default [
 ```
 
 For TypeScript, pass `languageOptions: { parser: tseslint.parser }` from `typescript-eslint` on `**/*.{ts,tsx}`. Run ESLint without `--cache` so warnings stay fresh and the summary prints. CommonJS configs load the plugin with `require("oxlint-plugin-slimdeer").default`.
+
+If the project installs only the ESLint wrapper, use `import slimdeer from "eslint-plugin-slimdeer";` or `require("eslint-plugin-slimdeer").default`. Both packages expose the same recommended config.
 
 ## Settings
 
@@ -129,8 +133,12 @@ Shared across files under `settings.slimdeer` (in `.oxlintrc.json`, an ESLint co
 ## Turning it off
 
 - **Keep specific folders/files untouched:** add them to the rule's `exclude` option (`["warn", { "exclude": ["test", "e2e", "public/originals"] }]`).
-- **One-off inline suppression:** `// oxlint-disable-next-line slimdeer/compressible-image` or `/* oxlint-disable slimdeer/compressible-image */` … `/* oxlint-enable slimdeer/compressible-image */` (or `eslint-` equivalents). Suppressed images are excluded from the summary and `--flagged`.
-- **ESLint 9.24+ bulk suppressions:** `npx eslint --suppress-rule slimdeer/compressible-image` commits `eslint-suppressions.json` so only new heavy images fail CI.
+- **One-off inline suppression:** `// oxlint-disable-next-line slimdeer/compressible-image` or `/* oxlint-disable slimdeer/compressible-image */` … `/* oxlint-enable slimdeer/compressible-image */` (or `eslint-` equivalents). That reference stays out of the summary and `--flagged`. A different reference can still flag the same image.
+- **ESLint 9.24+ bulk suppressions** apply to errors. With the rule set to `"error"`, `npx eslint . --suppress-rule slimdeer/compressible-image` writes `eslint-suppressions.json`. Review and commit the file if you want the same allowances in CI. ESLint counts reports per source file and rule. Exceeding a count brings back every report in that group.
+
+In this checkout, the ESLint CLI summary and `--flagged` list honor those counts after all lint workers finish. An unsuppressed source can still flag a shared image. Use a JSON file for `--suppressions-location`. If the file cannot be read or a directory contains several suppression files, Slimdeer omits referenced images from the write list and prints a warning.
+
+The rule cannot see ESLint's final severity. An old allowance can still keep an image out of the list after you switch to warnings. Run ESLint without `--cache` to refresh the list, then check `--review --flagged` before a bulk shrink. Use `exclude` to keep an image out of the rule across sources.
 
 ## When not to use it
 

@@ -1,3 +1,6 @@
+/// <reference types="node" />
+import type { Buffer } from "node:buffer";
+
 /**
  * oxlint-plugin-slimdeer/api: the command's shrink for PNG and JPEG bytes in memory (docs/api.md).
  * New in 0.6.10.
@@ -41,8 +44,8 @@ export interface CompressResult {
  */
 export function compress(input: Uint8Array, options?: CompressOptions): Promise<CompressResult>;
 
-/** Whether the bytes carry slimdeer's mark, unchanged since it was written. */
+/** Whether the bytes carry slimdeer's mark for their current length. Same-length edits can retain it. */
 export function marked(bytes: Uint8Array): boolean;
 
-/** Stops the engine's thread, giving back its memory. A later compress() starts another. */
+/** Stops the worker and rejects active and queued calls. A later compress() starts another. */
 export function close(): Promise<void>;

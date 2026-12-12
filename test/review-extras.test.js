@@ -3,15 +3,17 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { request as httpRequest } from "node:http";
 import { homedir } from "node:os";
 import { basename, join, sep } from "node:path";
 import { Readable } from "node:stream";
 import { test } from "node:test";
 import vm from "node:vm";
+import { Worker } from "node:worker_threads";
+import { key } from "../src/cache.js";
 import { marked } from "../src/marker.js";
+import { digest } from "../src/previews.js";
 import { page } from "../src/review-page.js";
-import { startReviewServer } from "../src/review-server.js";
+import { createReviewHandler } from "../src/review-server.js";
 import { quote, shrinkCommand } from "../src/text.js";
 import { board, project, slimdeer } from "./helpers.js";
 
@@ -152,7 +154,7 @@ test("unticked() uses root-relative exclude paths, emits --exclude flags, splits
   for (const line of lines) assert.ok(line.length <= 6000);
 });
 
-test("startReviewServer (--review --serve) enforces loopback token/host/origin checks and supports live re-preview + 1-click shrink", async (t) => {
+test("the review handler enforces loopback token/host/origin checks and supports live re-preview + 1-click shrink", async () => {
   const dir = project({ images: [], files: { "public/hero.png": board(1) } });
   const reviewed = slimdeer(dir, "--review");
   assert.equal(reviewed.status, 0, reviewed.stderr);
@@ -163,14 +165,15 @@ test("startReviewServer (--review --serve) enforces loopback token/host/origin c
 
   const file = join(dir, "public/hero.png");
   const origBytes = readFileSync(file);
-  const { key } = await import("../src/cache.js");
   const afterName = `${key(origBytes)}.png`;
-  const compressedSize = readFileSync(join(folder, afterName)).length;
+  const preview = readFileSync(join(folder, afterName));
+  const compressedSize = preview.length;
   const cards = [{
     paths: ["public/hero.png"],
     excludes: ["public/hero.png"],
     files: [file],
     before: "before.png",
+    ownKey: key(origBytes), previewHash: digest(preview),
     after: afterName,
     width: 120,
     height: 120,
@@ -183,60 +186,28 @@ test("startReviewServer (--review --serve) enforces loopback token/host/origin c
     total: { original: origBytes.length, compressed: compressedSize },
   }];
 
-  const srv = await startReviewServer({
+  const host = "127.0.0.1:4141";
+  let closed = false;
+  const srv = createReviewHandler({
     folder,
     cards,
-    format: undefined,
-    pageModel: { cwd: dir, date: "2026-12-01 12:00", target: undefined, cards },
+    pageModel: { cwd: dir, date: "2026-12-01 12:00", cards },
+    expectedHost: () => host,
+    onClose: () => { closed = true; },
   });
-  t.after(() => srv.close());
 
-  // Use node:http rather than WHATWG fetch() so raw Host and Origin headers are sent over TCP
-  // (WHATWG fetch silently strips forbidden Host and Origin request headers).
+  // Exercise the actual handler even on build machines that forbid loopback sockets.
   async function request(path, init = {}) {
-    try {
-      return await new Promise((resolve, reject) => {
-        const req = httpRequest(
-          {
-            hostname: "127.0.0.1",
-            port: srv.port,
-            path: `/${path}`,
-            method: init.method ?? "GET",
-            headers: { Host: `127.0.0.1:${srv.port}`, ...init.headers },
-          },
-          (res) => {
-            const chunks = [];
-            res.on("data", (chunk) => chunks.push(chunk));
-            res.on("end", () => {
-              const textBody = Buffer.concat(chunks).toString("utf8");
-              resolve({ status: res.statusCode, text: async () => textBody, json: async () => JSON.parse(textBody) });
-            });
-          },
-        );
-        req.on("error", reject);
-        if (init.body) req.write(init.body);
-        req.end();
-      });
-    } catch (error) {
-      // Networkless build sandboxes (Nix, Seatbelt) may forbid TCP connect to 127.0.0.1 with EPERM.
-      if (error?.code !== "EPERM" && error?.code !== "EACCES") throw error;
-      const headers = Object.fromEntries(Object.entries({ host: `127.0.0.1:${srv.port}`, ...init.headers }).map(([k, v]) => [k.toLowerCase(), v]));
-      const req = Readable.from(init.body ? [Buffer.from(init.body)] : []);
-      req.method = init.method ?? "GET";
-      req.url = `/${path}`;
-      req.headers = headers;
-      let status = 200;
-      const chunks = [];
-      await new Promise((resolve) => {
-        const res = {
-          writeHead(code) { status = code; },
-          end(chunk) { if (chunk) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)); resolve(); },
-        };
-        srv.handler(req, res);
-      });
-      const textBody = Buffer.concat(chunks).toString("utf8");
-      return { status, text: async () => textBody, json: async () => JSON.parse(textBody) };
-    }
+    const req = Readable.from(init.body ? [Buffer.from(init.body)] : []);
+    req.method = init.method ?? "GET";
+    req.url = `/${path}`;
+    req.headers = Object.fromEntries(Object.entries({ host, ...init.headers }).map(([k, v]) => [k.toLowerCase(), v]));
+    let status, body;
+    await srv.handler(req, {
+      writeHead(code) { status = code; },
+      end(chunk) { body = chunk?.toString() ?? ""; },
+    });
+    return { status, text: () => body, json: () => JSON.parse(body) };
   }
 
   // 1. Serves HTML with connect-src 'self' and apply button, and rejects spoofed Host headers.
@@ -248,6 +219,19 @@ test("startReviewServer (--review --serve) enforces loopback token/host/origin c
   const html = await indexRes.text();
   assert.match(html, /connect-src 'self'/);
   assert.match(html, /id="apply"/);
+
+  const beforeUrl = /<img class="before" src="\/([^"]+)"/.exec(html)[1];
+  const afterUrl = beforeUrl.replace("before/0", `after/${afterName}`);
+  assert.equal((await request(beforeUrl)).status, 200);
+  assert.equal((await request(afterUrl)).status, 200);
+  const corrupted = Buffer.from(preview);
+  corrupted[corrupted.length >> 1] ^= 1;
+  writeFileSync(join(folder, afterName), corrupted);
+  assert.equal((await request(afterUrl)).status, 409);
+  writeFileSync(join(folder, afterName), preview);
+  const unrelated = `${"1".repeat(64)}.png`;
+  writeFileSync(join(folder, unrelated), preview);
+  assert.equal((await request(afterUrl.replace(afterName, unrelated))).status, 404);
 
   // 2. Rejects missing token or spoofed Origin.
   const noToken = await request("api/apply", {
@@ -275,6 +259,36 @@ test("startReviewServer (--review --serve) enforces loopback token/host/origin c
   assert.ok(targetBody.compressed < origBytes.length);
   assert.match(targetBody.after, /^\/[0-9a-f]{32}\/after\/[0-9a-f]{64}\.png$/);
 
+  assert.equal((await request(targetBody.after.slice(1))).status, 200);
+
+  // A stale selection cannot use a target the card no longer shows.
+  const post = (name, body) => request(`api/${name}`, { method: "POST", headers: { "X-Slimdeer-Token": srv.token }, body: JSON.stringify(body) });
+  const stale = await post("apply", { picks: [{ index: 0 }] });
+  assert.match(stale.json().results[0].text, /quality changed/);
+  assert.deepEqual(readFileSync(file), origBytes);
+
+  // Even a replacement in a duplicate path invalidates the whole selection.
+  const duplicate = join(dir, "public/copy.png");
+  const replacement = board(2);
+  writeFileSync(duplicate, replacement);
+  cards[0].paths.push("public/copy.png");
+  cards[0].files.push(duplicate);
+  const changed = await post("target", { index: 0, target: 90 });
+  assert.equal(changed.status, 400);
+  assert.match(changed.json().error, /changed since review/);
+  const rejected = await post("apply", { picks: [{ index: 0, target: 90 }] });
+  assert.equal(rejected.json().results[0].status, "failed");
+  assert.match(rejected.json().results[0].text, /changed since review/);
+  assert.deepEqual(readFileSync(file), origBytes);
+  assert.deepEqual(readFileSync(duplicate), replacement);
+  cards[0].paths.pop();
+  cards[0].files.pop();
+  writeFileSync(file, replacement);
+  assert.match((await request(beforeUrl)).json().error, /changed since review/);
+  assert.match((await post("apply", { picks: [{ index: 0, target: 90 }] })).json().results[0].text, /changed since review/);
+  assert.deepEqual(readFileSync(file), replacement);
+  writeFileSync(file, origBytes);
+
   // 4. One-click shrink (/api/apply) shrinks the image on disk and backs up uncommitted original.
   const applyRes = await request("api/apply", {
     method: "POST",
@@ -293,7 +307,49 @@ test("startReviewServer (--review --serve) enforces loopback token/host/origin c
     headers: { "X-Slimdeer-Token": srv.token },
   });
   assert.equal(closeRes.status, 200);
-  await srv.wait;
+  assert.equal(closed, true);
+});
+
+test("live Apply respects one worker across selections and checks a replacement made while queued", async (t) => {
+  const files = Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`${i}.png`, board(i)]));
+  const dir = project({ images: [], files });
+  const review = slimdeer(dir, "--review", "--jobs", "1");
+  assert.equal(review.status, 0, review.stderr);
+  const folder = join(dir, "node_modules/.cache/slimdeer/review");
+  const cards = Object.entries(files).map(([path, bytes]) => {
+    const ownKey = key(bytes);
+    const after = `${ownKey}.png`;
+    const previewHash = digest(readFileSync(join(folder, after)));
+    return { ...card(path), files: [join(dir, path)], ownKey, after, previewHash, type: "png" };
+  });
+  const host = "127.0.0.1:4141";
+  const srv = createReviewHandler({
+    folder, cards, workers: 1,
+    pageModel: { cwd: dir, cards }, expectedHost: () => host,
+  });
+  const workers = new Set();
+  const replacement = board(10);
+  let changed;
+  const post = Worker.prototype.postMessage;
+  t.mock.method(Worker.prototype, "postMessage", function (message) {
+    workers.add(this);
+    // Make the edit after preflight but before the first worker reads this file.
+    if (!changed) {
+      changed = message.file;
+      writeFileSync(changed, replacement);
+    }
+    return post.call(this, message);
+  });
+  const req = Readable.from([Buffer.from(JSON.stringify({ picks: cards.map((_, index) => ({ index })) }))]);
+  req.method = "POST";
+  req.url = "/api/apply";
+  req.headers = { host, "x-slimdeer-token": srv.token };
+  let results;
+  await srv.handler(req, { writeHead(code) { assert.equal(code, 200); }, end(body) { results = JSON.parse(body).results; } });
+  assert.equal(workers.size, 1);
+  assert.equal(results.filter((row) => row.status === "written").length, cards.length - 1);
+  assert.match(results.find((row) => row.status === "failed").text, /changed since review/);
+  assert.deepEqual(readFileSync(changed), replacement);
 });
 
 test("done cards in --review --serve stay out of unticked exclude helpers and report completion cleanly", () => {
@@ -340,6 +396,17 @@ test("buildDemo produces a self-contained static review site with valid CSP hash
   assert.ok(html.includes(`style-src '${sha(style)}'`));
   assert.ok(html.includes(`script-src '${sha(script)}'`));
   assert.ok(html.includes("<code>example</code>"));
+  assert.match(html, /Example images/);
+  assert.match(html, /<h2>Check my project<\/h2>/);
+  assert.match(html, /docs\/ci.md#0-zero-install-github-action">Add the PR check/);
+  assert.match(html, /aria-label="Command">npx oxlint-plugin-slimdeer --check<\/pre>/);
+  assert.doesNotMatch(html, /<input [^>]*type="checkbox"|Shrink this one|npx oxlint-plugin-slimdeer (?:public|src)\/|id="apply"|id="skipped"/);
+  const ctx = {};
+  vm.runInNewContext(script, ctx);
+  assert.equal(typeof ctx.viewer, "function");
+  assert.equal(typeof ctx.startDemo, "function");
+  assert.equal(ctx.commands, undefined);
+  assert.equal(ctx.serveControls, undefined);
 
   const srcs = [...html.matchAll(/<img class="(?:before|after)" src="([^"]+)"/g)].map(([, s]) => decodeURIComponent(s));
   assert.equal(srcs.length, built.cards * 2);

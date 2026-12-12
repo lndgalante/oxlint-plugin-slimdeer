@@ -111,3 +111,28 @@ test("an engine that stops on an image is replaced, and the image tried once mor
     next: "original",
   });
 });
+
+test("transferring a submitted buffer preserves the input and its reported length", async () => {
+  const bytes = new Uint8Array(ball);
+  const pending = compress(bytes);
+  structuredClone(bytes.buffer, { transfer: [bytes.buffer] });
+  assert.equal(bytes.length, 0);
+  const { original, output, compressed } = await pending;
+  assert.equal(original, ball.length);
+  assert.equal(compressed, output.length);
+  assert.equal(marked(output), true);
+});
+
+test("close rejects work before startup and while active, including queued calls, and allows a fresh start", async () => {
+  await close();
+  const immediate = assert.rejects(compress(ball), /close\(\)/);
+  await close();
+  await immediate;
+  const active = assert.rejects(compress(ball), /close\(\)/);
+  const queued = assert.rejects(compress(ball), /close\(\)/);
+  await new Promise((resolve) => setImmediate(resolve));
+  const stopping = close();
+  const next = compress(fixture("src/assets/heart.png"));
+  await Promise.all([active, queued, stopping]);
+  assert.equal((await next).outcome, "original");
+});

@@ -43,4 +43,12 @@ Each release publishes two packages at the same version: oxlint-plugin-slimdeer,
 3. Push the tag `v<version>`. The release workflow checks that CI passed on that commit, that the tag matches both package.json files, that the notes file exists and that CHANGELOG.md dates the version (prereleases aside), and runs the tests and the package check.
 4. Approve the `npm` deployment (Actions > the Release run > Review deployments). The workflow then publishes both packages to npm with provenance, checks what npm serves for both, creates the GitHub Release from the notes file (which opens a discussion under Announcements), and points `v0` at the release. A prerelease like `v1.2.3-rc.1` goes out under npm's `next` tag and leaves `v0` alone.
 
-If the wrapper didn't publish, fix the cause (usually its trusted publisher) and use "Re-run failed jobs": the main package is skipped because npm has it, and the wrapper is published. If both packages published but a later step failed, run the Release workflow by hand (Actions > Release > Run workflow) with that tag. It runs the checks, verifies the published packages, creates the GitHub Release if it's missing and moves `v0`, and never publishes.
+If the wrapper didn't publish, fix the cause (usually its trusted publisher) and use "Re-run failed jobs": the main package is skipped because npm has it, and the wrapper is published. If both packages published but a later step failed, run the Release workflow by hand (Actions > Release > Run workflow) with that tag. It verifies the published packages and creates the GitHub Release if needed. A manual run does not publish packages.
+
+A stable release can advance its major Action tag when the new commit descends from the old one. Rerunning an older release leaves the newer tag alone. Investigate a version or history mismatch before considering a separate manual rollback.
+
+### Check the public instructions
+
+- Run `npm run check:published` at the released commit. It installs both exact versions into a temporary project, compiles the API types and runs the CLI, rule, workflow preview and wrapper-only setup. Compare `npm view oxlint-plugin-slimdeer version` and `npm view eslint-plugin-slimdeer version` with the intended stable release.
+- For a stable release, check `git ls-remote --tags origin refs/tags/v0` against the intended stable commit. Check the hook tag in [the CI guide](docs/ci.md) and remove pending-release labels only for features people can install.
+- Compare the [homepage instructions](docs/website/README.md) and [demo](https://imagelint.dev/demo/) with the installed CLI. Verify the copy buttons, complete workflow and available quality controls. The homepage and demo have separate deployment paths.

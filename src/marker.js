@@ -16,6 +16,15 @@ const LABEL = /^(?:pngdeer|slimdeer) (\d+)$/;
 // them, and some keep a shrink only when its sRGB and pHYs are the original's.
 const CHUNKS = { sRGB: 1, gAMA: 4, cHRM: 32, pHYs: 9 };
 
+/** Bytes counted by the lint and used by the API, the review and the writer, including metadata.
+ * A miss is still measurable. The caller decides whether to return it or keep the original.
+ */
+export function finalBytes(input, { output, outcome }, marking = true) {
+  if (outcome === "original") return input;
+  const kept = keepMetadata(input, output);
+  return marking ? mark(kept) : kept;
+}
+
 /** `bytes` with the mark added (a PNG or JPEG; anything else comes back as is). */
 export function mark(bytes) {
   const type = kind(bytes);

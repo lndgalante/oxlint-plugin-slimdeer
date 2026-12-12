@@ -76,7 +76,9 @@ const NOT_MEASURED = "not measured: ";
  * slimdeer's own output without the mark (cache.js "output") is in none of them, as without `format`.
  */
 export async function measureAll(inputs, options = {}) {
-  const settings = { ...options };
+  // Carry digests from worker replies into this review only. A committed measurement cache stays
+  // identical whether it was filled by a lint, a check or a review.
+  const settings = { ...options, rendered: options.previewDir && (options.review || options.expected) ? new Map() : undefined };
   // each default where an option is missing, or given as undefined
   for (const [name, value] of Object.entries({ cwd: process.cwd(), ...THRESHOLDS, exclude: [], again: "--check", review: false })) settings[name] ??= value;
   settings.cwd = resolve(settings.cwd);
@@ -90,7 +92,7 @@ export async function measureAll(inputs, options = {}) {
  * What --check lists without a format, as measureAll() resolves it: each image measured goes to
  * `sort(image)`, and `result(found)` gives the lists, the images that save the most last.
  */
-function shrinks({ target, minSavedBytes, minSavedPercent, expected, index }) {
+function shrinks({ target, minSavedBytes, minSavedPercent, expected, index, review, rendered }) {
   const thresholds = { minSavedBytes, minSavedPercent };
   const rows = [];
   const declined = [];
@@ -106,7 +108,7 @@ function shrinks({ target, minSavedBytes, minSavedPercent, expected, index }) {
         missed.push({ file, path, original, score: entry.score });
       }
       if (!reportable(entry, thresholds)) return;
-      rows.push({ file, path, root, target, original: entry.original, compressed: entry.compressed, outcome: entry.outcome, score: entry.score, ...((expected || index) && { key: k }) });
+      rows.push({ file, path, root, target, original: entry.original, compressed: entry.compressed, outcome: entry.outcome, score: entry.score, ...((expected || index || review) && { key: k }), ...(rendered?.has(k) && { previewHash: rendered.get(k) }) });
     },
     result({ known, stored, errors, counts, builds }) {
       // smallest saving first, so the biggest end up next to the totals, where a long output ends
@@ -121,7 +123,7 @@ function shrinks({ target, minSavedBytes, minSavedPercent, expected, index }) {
  * `sort(image, bytes)`, which picks the ones to measure as that format, and `result(found)` measures
  * them (measureCopies()) and gives the lists.
  */
-function copies({ format, target, minSavedBytes, minSavedPercent, previewDir, again, jobs, index, review }) {
+function copies({ format, target, minSavedBytes, minSavedPercent, previewDir, again, jobs, index, review, rendered }) {
   const left = []; // the images not measured as that format, and why
   const declined = [];
   const copies = []; // the images to measure as that format
@@ -139,7 +141,7 @@ function copies({ format, target, minSavedBytes, minSavedPercent, previewDir, ag
       }
     },
     async result({ marked, known, stored, errors, counts, builds, cached, error }) {
-      const found = await measureCopies(copies, { format, target, minSavedBytes, minSavedPercent, previewDir, again, jobs, index: review ? undefined : index }, error);
+      const found = await measureCopies(copies, { format, target, minSavedBytes, minSavedPercent, previewDir, again, jobs, rendered, index: review ? undefined : index }, error);
       // an image counts as measured when this run measured its own result or its copy; a copy another
       // run measured while this one waited for the lock is read from the cache, so it counts as cached,
       // as an image's own result does then
@@ -166,7 +168,7 @@ function copies({ format, target, minSavedBytes, minSavedPercent, previewDir, ag
  * command's own output big enough to list ([{ file, path }]), `cached`, the images counted as
  * cached, as read, and `error(file, reason)`, which notes another error.
  */
-async function measureImages(inputs, { cwd, target, minSavedBytes, minSavedPercent, exclude, cacheDir: customCacheDir, onError, again, previewDir, expected, jobs, index, review, saving }, sort) {
+async function measureImages(inputs, { cwd, target, minSavedBytes, minSavedPercent, exclude, cacheDir: customCacheDir, onError, again, previewDir, expected, jobs, index, review, saving, rendered }, sort) {
   const errors = [];
   const failed = new Set();
   const realCwd = physical(cwd);
@@ -233,7 +235,7 @@ async function measureImages(inputs, { cwd, target, minSavedBytes, minSavedPerce
       error(file, cause);
     }
   }
-  await measure(groups, { target, minSavedBytes, minSavedPercent, previewDir, jobs, saving }, counts, cached);
+  await measure(groups, { target, minSavedBytes, minSavedPercent, previewDir, jobs, saving, rendered }, counts, cached);
 
   const known = [];
   // the cache folders a "measuring failed" line named (batch()), which packages may share
@@ -301,11 +303,11 @@ async function measureImages(inputs, { cwd, target, minSavedBytes, minSavedPerce
  * Notes on each group why it couldn't be measured, if so, and adds to `cached` the images the batch
  * counted as cached.
  */
-async function measure(groups, { target, minSavedBytes, minSavedPercent, previewDir, jobs, saving }, counts, cached) {
+async function measure(groups, { target, minSavedBytes, minSavedPercent, previewDir, jobs, saving, rendered }, counts, cached) {
   const requests = new Map(); // request -> its group: fillAll() names a request it left out
   for (const group of groups.values()) {
     const pending = group.images.filter((image) => !image.entry);
-    if (pending.length) requests.set({ dir: group.dir, failures: group.local, target, files: pending.map(({ input }) => input), minSavedBytes, minSavedPercent, ...(previewDir !== undefined && { previewDir }), ...(jobs !== undefined && { workers: jobs }) }, group);
+    if (pending.length) requests.set({ dir: group.dir, failures: group.local, target, files: pending.map(({ input }) => input), minSavedBytes, minSavedPercent, ...(previewDir !== undefined && { previewDir, rendered }), ...(jobs !== undefined && { workers: jobs }) }, group);
   }
   if (requests.size === 0) return;
   // the batch says it once it holds the locks, counting copies of one image once and leaving out what
@@ -341,14 +343,14 @@ async function measure(groups, { target, minSavedBytes, minSavedPercent, preview
  * leftOut, and `measured`, the images whose copy this run measured. A committed cache folder never
  * gets these: the lint doesn't read them.
  */
-async function measureCopies(copies, { format, target, minSavedBytes, minSavedPercent, previewDir, again, jobs, index }, error) {
+async function measureCopies(copies, { format, target, minSavedBytes, minSavedPercent, previewDir, again, jobs, rendered, index }, error) {
   const { name } = FORMATS[format];
   const preview = ({ k }) => (previewDir === undefined ? undefined : join(previewDir, previewName(k, format)));
   const requests = new Map(); // local cache folder -> its request, which notes why it failed, if it does
   for (const copy of copies) {
     copy.entry = read(copy.local, copy.k);
     if (copy.entry) continue;
-    const request = requests.get(copy.local) ?? { failures: copy.local, format, jobs: [], ...(jobs !== undefined && { workers: jobs }) };
+    const request = requests.get(copy.local) ?? { failures: copy.local, format, jobs: [], rendered, ...(jobs !== undefined && { workers: jobs }) };
     request.jobs.push({ file: copy.input, target: copy.equal, out: preview(copy) });
     requests.set(copy.local, request);
   }
@@ -387,7 +389,7 @@ async function measureCopies(copies, { format, target, minSavedBytes, minSavedPe
           // named after the image as its folder lists it, as --format names it (copies.js)
           const output = index ? sibling(file, format) : copyOf(file, format);
           const outputExists = index ? index.has(output) : there(output);
-          rows.push({ file, path, root, type, target, equal, original, compressed, score, sameFormat, base, output, outputExists, preview: preview(copy) ?? null });
+          rows.push({ file, path, root, type, target, equal, original, compressed, score, sameFormat, base, output, outputExists, preview: preview(copy) ?? null, ...(rendered?.has(k) && { previewHash: rendered.get(k) }) });
         } else notWorthIt.push({ file, path, root, type, original, compressed, score, sameFormat, base });
       }
     } catch (cause) {

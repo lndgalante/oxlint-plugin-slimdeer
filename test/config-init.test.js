@@ -8,7 +8,7 @@ import { workerLimit } from "../src/batch.js";
 import { key } from "../src/cache.js";
 import { loadConfig } from "../src/config.js";
 import { initGuide, quickStart, writeInit } from "../src/setup.js";
-import { board, eslint, names, plugin, project, slimdeer } from "./helpers.js";
+import { board, eslint, names, oxlint, plugin, project, slimdeer } from "./helpers.js";
 
 test("loadConfig parses JSONC, relative extends, renamed jsPlugins and settings.slimdeer.cacheDir", () => {
   const dir = project({
@@ -260,7 +260,9 @@ test("ESLint loads the config printed by --init and warns on a referenced image"
     ["eslint.config.js", "module", "export default [];"],
     ["eslint.config.js", undefined, "const config = []; export{config as default};"],
     ["eslint.config.js", undefined, "module.exports = [];"],
-    ["eslint.config.mjs", "commonjs", null],
+    ["eslint.config.mjs", "commonjs", "export default [];"],
+    ["eslint.config.cjs", "commonjs", null],
+    ["eslint.config.mjs", "module", null],
   ]) {
     const dir = project({
       images: [],
@@ -280,7 +282,7 @@ test("ESLint loads the config printed by --init and warns on a referenced image"
     const snippet = guide.stdout.match(/(?:Merge into|Create) (eslint\.config\.\w+):\n([\s\S]+?)\n\n\d+\. Lint/);
     assert.ok(snippet, guide.stdout);
     assert.equal(snippet[1], config);
-    if (existing?.startsWith("module.exports")) assert.match(snippet[2], /module\.exports/);
+    if (config.endsWith(".cjs") || existing?.startsWith("module.exports")) assert.match(snippet[2], /module\.exports/);
     else assert.match(snippet[2], /export default/);
     writeFileSync(join(dir, config), snippet[2]);
     assert.deepEqual(names(eslint(dir, "src/app.js")), ["hero.png"]);
@@ -404,4 +406,142 @@ test("--init --skill never replaces a SKILL.md that differs from its own without
   assert.match(forced.stdout, /^Installed agent skill to \.claude\/skills\/oxlint-plugin-slimdeer\/SKILL\.md\./);
   assert.equal(readFileSync(claude, "utf8"), bundled);
   assert.equal(readFileSync(agents, "utf8"), bundled);
+});
+
+test("Oxlint setup reuses the configured alias and preserves an existing severity", () => {
+  const plugins = [{ specifier: "oxlint-plugin-slimdeer", name: "photos" }];
+  const dir = project({ images: [], files: {
+    "package.json": JSON.stringify({ devDependencies: { oxlint: "*", "oxlint-plugin-slimdeer": "*" } }),
+    ".oxlintrc.json": JSON.stringify({ jsPlugins: plugins, rules: {} }),
+  } });
+  const file = join(dir, ".oxlintrc.json");
+  assert.match(initGuide(dir, {}), /photos\/compressible-image/);
+  assert.equal(writeInit(dir, {}).done, true);
+  const rules = { "photos/compressible-image": "warn" };
+  assert.deepEqual(JSON.parse(readFileSync(file)), { jsPlugins: plugins, rules });
+  rules["photos/compressible-image"] = ["error", { target: 87 }];
+  const raw = JSON.stringify({ jsPlugins: plugins, rules });
+  writeFileSync(file, raw);
+  assert.match(writeInit(dir, {}).text, /already configures photos\/compressible-image/);
+  assert.equal(readFileSync(file, "utf8"), raw);
+  assert.equal(loadConfig(file).target, 87);
+});
+
+test("Oxlint setup reuses inherited plugins and leaves an inherited severity and target intact", () => {
+  const jsPlugins = [{ name: "photos", specifier: "oxlint-plugin-slimdeer" }];
+  const child = { extends: ["./base.json"] };
+  const dir = project({ images: [], files: {
+    "package.json": JSON.stringify({ type: "module", devDependencies: { oxlint: "*", "oxlint-plugin-slimdeer": "*" } }),
+    ".oxlintrc.json": JSON.stringify(child),
+    "base.json": JSON.stringify({ jsPlugins }),
+    "app.js": 'export default "./shot.png";',
+    "shot.png": board(),
+  } });
+  mkdirSync(join(dir, "node_modules"), { recursive: true });
+  symlinkSync(plugin, join(dir, "node_modules/oxlint-plugin-slimdeer"), "junction");
+  const file = join(dir, ".oxlintrc.json");
+  const rule = "photos/compressible-image";
+  const guide = initGuide(dir, {});
+  assert.ok(guide.includes(rule));
+  assert.doesNotMatch(guide, /"jsPlugins"/);
+  assert.equal(writeInit(dir, {}).done, true);
+  assert.deepEqual(JSON.parse(readFileSync(file)), { ...child, rules: { [rule]: "warn" } });
+  assert.equal(oxlint(dir, "app.js").found.length, 1);
+
+  writeFileSync(file, JSON.stringify(child));
+  const setting = ["error", { target: 87 }];
+  writeFileSync(join(dir, "base.json"), JSON.stringify({ jsPlugins, rules: { [rule]: setting } }));
+  assert.ok(initGuide(dir, {}).includes(JSON.stringify(setting)));
+  assert.match(writeInit(dir, {}).text, /already configures photos\/compressible-image/);
+  assert.equal(readFileSync(file, "utf8"), JSON.stringify(child));
+  assert.equal(loadConfig(file).target, 87);
+});
+
+test("setup tells a workspace package where to install a dependency missing from the config owner", () => {
+  for (const tool of ["oxlint", "eslint"]) {
+    const dir = project({ images: [], files: {
+      "package.json": JSON.stringify({ devDependencies: { [tool]: "*" } }),
+      "pnpm-workspace.yaml": "packages:\n  - packages/*\n",
+      ".oxlintrc.json": "{}",
+      "eslint.config.js": "export default [];",
+      "packages/app/package.json": JSON.stringify({ devDependencies: { "oxlint-plugin-slimdeer": "*" } }),
+    } });
+    const sub = join(dir, "packages/app");
+    const install = /[Ii]nstall in \.\.\/\.\.:\s+pnpm add -D --workspace-root oxlint-plugin-slimdeer/;
+    assert.match(initGuide(sub, {}), install);
+    assert.match(writeInit(sub, {}).text, install);
+  }
+});
+
+test("ESLint setup imports the wrapper when it is the direct dependency of the config's package", () => {
+  for (const type of ["module", "commonjs"]) {
+    const dir = project({ images: [], files: {
+      "package.json": JSON.stringify({ type, devDependencies: { eslint: "*", "eslint-plugin-slimdeer": "*" } }),
+    } });
+    unlinkSync(join(dir, "eslint.config.js"));
+    const expected = type === "module" ? /import slimdeer from "eslint-plugin-slimdeer"/ : /require\("eslint-plugin-slimdeer"\)\.default/;
+    assert.match(initGuide(dir, {}), expected);
+    assert.equal(writeInit(dir, {}).done, true);
+    const config = type === "module" ? "eslint.config.mjs" : "eslint.config.cjs";
+    assert.match(readFileSync(join(dir, config), "utf8"), expected);
+  }
+  const dir = project({ images: [], files: {
+    "package.json": JSON.stringify({ workspaces: ["packages/*"], devDependencies: { eslint: "*", "eslint-plugin-slimdeer": "*" } }),
+    "packages/a/package.json": JSON.stringify({ name: "a", devDependencies: { "oxlint-plugin-slimdeer": "*" } }),
+  } });
+  assert.match(initGuide(join(dir, "packages/a"), {}), /from "eslint-plugin-slimdeer"/);
+});
+
+test("a missing or cyclic relative extends fails before measurements or review", () => {
+  const dir = project({ images: [], files: {
+    "app.json": '{"extends":["./base"]}',
+    "base.jsonc": '{"extends":["./missing.json"]}',
+  } });
+  for (const mode of ["--check", "--review"]) {
+    const run = slimdeer(dir, mode, "--config", "app.json");
+    assert.equal(run.status, 2);
+    assert.match(run.stderr, /base.jsonc.*cannot resolve extended config .*missing.json/);
+  }
+  writeFileSync(join(dir, "base.jsonc"), '{"extends":"./app.json"}');
+  assert.throws(() => loadConfig(join(dir, "app.json")), /circular extends/);
+});
+
+test("--init --ci previews the same read-only PR workflow as the guides, and --write never replaces one", () => {
+  const dir = project({ images: [], files: { "packages/site/package.json": "{}" } });
+  mkdirSync(join(dir, ".git"));
+  const cwd = join(dir, "packages/site");
+  const original = readFileSync(join(dir, ".oxlintrc.json"));
+  const preview = slimdeer(cwd, "--init", "--ci");
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.equal(existsSync(join(dir, ".github")), false);
+  assert.match(preview.stdout, /on: pull_request\npermissions:\n  contents: read/);
+  assert.match(preview.stdout, /fail-on-findings: "false"/);
+  assert.doesNotMatch(preview.stdout, /pull-requests: write|npm install|comment:|pull_request_target/);
+  for (const file of ["README.md", "docs/ci.md"]) {
+    const guide = readFileSync(join(plugin, file), "utf8").replaceAll("\r\n", "\n");
+    assert.ok(guide.includes(preview.stdout), file);
+  }
+  // The separate site's patch carries the same workflow inside the visible code block.
+  const patch = readFileSync(join(plugin, "docs/website/imagelint.dev.patch"), "utf8");
+  const additions = patch.split(/\r?\n/).filter((line) => line.startsWith("+")).map((line) => line.slice(1)).join("\n");
+  assert.ok(additions.includes(`<pre><code>${preview.stdout.trimEnd()}</code></pre>`));
+  assert.doesNotMatch(additions, /\bnpx slimdeer\b|data-copy=|--skill --write/);
+  for (const args of [["--ci"], ["--init", "--ci", "--force"], ["--init", "--ci", "--skill"], ["--init", "--ci", "--check"], ["--init", "--ci", "public"]]) {
+    assert.equal(slimdeer(cwd, ...args).status, 2, args.join(" "));
+  }
+  const write = () => slimdeer(cwd, "--init", "--ci", "--write");
+  assert.equal(write().status, 0);
+  const file = join(dir, ".github/workflows/images.yml");
+  assert.equal(readFileSync(file, "utf8"), preview.stdout);
+  assert.match(write().stdout, /already contains/);
+  writeFileSync(file, "custom workflow");
+  assert.equal(write().status, 1);
+  assert.equal(readFileSync(file, "utf8"), "custom workflow");
+  assert.deepEqual(readFileSync(join(dir, ".oxlintrc.json")), original);
+
+  const linked = project({ images: [] });
+  const outside = project({ images: [] });
+  symlinkSync(outside, join(linked, ".github"), "junction");
+  assert.equal(slimdeer(linked, "--init", "--ci", "--write").status, 1);
+  assert.equal(existsSync(join(outside, "workflows")), false);
 });

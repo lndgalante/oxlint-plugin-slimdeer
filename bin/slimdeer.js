@@ -12,8 +12,8 @@ import { changedImages } from "../src/git.js";
 import { kind } from "../src/images.js";
 import { must, THRESHOLDS, valid } from "../src/options.js";
 import { physical } from "../src/paths.js";
-import { excluded, projectImages } from "../src/scan.js";
-import { initGuide, quickStart, writeInit, writeSkill } from "../src/setup.js";
+import { excluded, inputGlob, projectImages } from "../src/scan.js";
+import { initCi, initGuide, quickStart, writeInit, writeSkill } from "../src/setup.js";
 import { shrinkImages } from "../src/shrinks.js";
 import { pathFrom, plain, printable, quote, runner, underVitePlus } from "../src/text.js";
 import { SCHEMA, VERSION } from "../src/version.js";
@@ -25,7 +25,7 @@ const HELP = `usage: oxlint-plugin-slimdeer IMAGE... [--target auto|T] [--format
        oxlint-plugin-slimdeer --check [PATH...] [--format webp|avif] [--json|--github] [options]
        oxlint-plugin-slimdeer --review [PATH...] [--format webp|avif] [--open] [--serve] [options]
        oxlint-plugin-slimdeer --review --flagged [--format webp|avif] [--open] [--serve] [--target auto|T] [--cache-dir PATH]
-       oxlint-plugin-slimdeer --init [--write] [--skill [--force]]
+       oxlint-plugin-slimdeer --init [--write] [--ci | --skill [--force]]
 
 Makes PNGs and JPEGs smaller with slimdeer, in place, at about the same visual quality, or writes
 a WebP or AVIF copy of each next to it. slimdeer is lossy: the picture looks about the same, the
@@ -45,6 +45,7 @@ where they stay until node_modules is deleted (npm ci deletes it).
   --target T    SSIMULACRA2 score 0-100 (90 looks identical at 1:1); auto (default) never < 70
   --jobs N      max parallel workers (default: up to 8 cores; or set SLIMDEER_JOBS)
   --init        setup for oxlint, Vite+, ESLint or Biome (--write edits config; --skill adds skill)
+  --init --ci   print a read-only GitHub PR workflow (--write creates .github/workflows/images.yml)
 
 Options for --check and --review:
   --min-saved-bytes N    smallest saving in bytes (default: ${THRESHOLDS.minSavedBytes}); with --format, beyond shrink
@@ -57,8 +58,7 @@ Options for --check and --review:
   --stdin                read image or folder paths from stdin (newline- or NUL-separated)
 
   --            treat all remaining arguments as image paths
-  -v, --version
-  -h, --help
+  -v, --version                 -h, --help
 
 An option's value can follow it or an = sign: --target 80 or --target=80. Give each one once.
 --check exits 0 when no image clears both thresholds, 1 when one does, and 2 on a mistake or when
@@ -75,7 +75,7 @@ PNGs and JPEGs it writes are marked, so the lint rule doesn't flag them again. W
 files aren't marked: the rule doesn't measure those formats.`;
 
 // The options that take no value, and what each turns on
-const SWITCHES = { "--check": "check", "--flagged": "flagged", "--json": "json", "--github": "github", "--review": "review", "--open": "open", "--serve": "serve", "--init": "init", "--write": "write", "--skill": "skill", "--force": "force", "--staged": "staged", "--stdin": "stdin" };
+const SWITCHES = { "--check": "check", "--flagged": "flagged", "--json": "json", "--github": "github", "--review": "review", "--open": "open", "--serve": "serve", "--init": "init", "--ci": "ci", "--write": "write", "--skill": "skill", "--force": "force", "--staged": "staged", "--stdin": "stdin" };
 const FLAGS = new Set([...Object.keys(SWITCHES), "--help", "--version"]);
 // What each option that takes a value does with it, `value` as given (never empty) for option `arg`:
 // sets it on the options `o`, or says what's wrong with it
@@ -110,7 +110,7 @@ const VALUES = {
 const LONG = [...FLAGS, ...Object.keys(VALUES)].filter((option) => option.startsWith("--"));
 const ALIASES = { "--dry-run": "--check" };
 // options people type without their dashes (slimdeer check): a mistake where no file here has that name
-const BARE = new Set(["check", "review", "flagged", "help", "version", "open", "serve", "json", "github", "format", "target", "init", "write", "skill", "force", "staged", "since", "stdin", "config", "jobs"]);
+const BARE = new Set(["check", "review", "flagged", "help", "version", "open", "serve", "json", "github", "format", "target", "init", "ci", "write", "skill", "force", "staged", "since", "stdin", "config", "jobs"]);
 // The format an -o file's extension names: the image's own (a preview of its shrink), or a copy's
 const NAMED = { ".png": "png", ".apng": "png", ".jpg": "jpeg", ".jpeg": "jpeg", ".webp": "webp", ".avif": "avif" };
 // What --flagged finds where no lint left a list: none ran here (or one ran in a folder above), eslint
@@ -125,6 +125,7 @@ const writing = (o) => !o.check && !o.review;
 // What options can't go together, each with what it says, in the order they're named: after the
 // options themselves, before any work.
 const MISTAKES = [
+  [(o) => !o.init && o.ci, () => "--ci requires --init"],
   [(o) => !o.init && o.write, () => "--write requires --init"],
   [(o) => !o.init && o.skill, () => "--skill requires --init"],
   [(o) => !o.init && o.force, () => "--force requires --init --skill"],
@@ -195,12 +196,14 @@ async function main(args) {
   const word = o.inputs.slice(0, o.ended).find((input) => BARE.has(input) && !existsSync(input) && !given(input));
   if (word) return fail(`${word} is not a file here; did you mean --${word}?`);
   if (o.init) {
-    const allowed = 1 + (o.write ? 1 : 0) + (o.skill ? 1 : 0) + (o.force ? 1 : 0);
-    if (o.given.size > allowed || o.inputs.length) return fail("--init cannot be combined with other options or paths (except --write, --skill and --force)");
+    if (o.ci && (o.skill || o.force)) return fail("--init --ci accepts only --write");
+    const allowed = 1 + (o.ci ? 1 : 0) + (o.write ? 1 : 0) + (o.skill ? 1 : 0) + (o.force ? 1 : 0);
+    if (o.given.size > allowed || o.inputs.length) return fail("--init cannot be combined with other options or paths (except --write, --skill, --force and --ci)");
     if (o.force && !o.skill) return fail("--force requires --skill: it replaces a SKILL.md that differs from this version's");
     try {
       const parts = [];
-      if (o.write) parts.push(writeInit());
+      if (o.ci) parts.push(initCi(undefined, o.write));
+      else if (o.write) parts.push(writeInit());
       else if (!o.skill) parts.push({ text: initGuide(), done: true });
       if (o.skill) parts.push(writeSkill(undefined, { force: o.force }));
       console.log(parts.map(({ text }) => text).join("\n\n"));
@@ -211,7 +214,8 @@ async function main(args) {
     }
   }
   // a quoted glob, or any on Windows, whose shells leave them to the command
-  o.inputs = expand(o.inputs);
+  // Staged and fixed-range globs use the selected Git tree, including paths missing on disk.
+  if (!o.staged && !o.since?.includes("..")) o.inputs = expand(o.inputs);
   const mistake = MISTAKES.find(([wrong]) => wrong(o));
   if (mistake) return fail(mistake[1](o));
   if (!writing(o)) return measuring(o);
@@ -536,12 +540,9 @@ function unquoted(line) {
  */
 function expand(inputs) {
   return inputs.flatMap((input) => {
-    if (!/[*?]/.test(input) || existsSync(input)) return [input];
-    const parts = (process.platform === "win32" ? input.replaceAll("\\", "/") : input).split("/");
-    const at = parts.findIndex((part) => /[*?]/.test(part));
-    // the folder before the first part with a wildcard, and the pattern from there
-    const folder = parts.slice(0, at).join("/") || (at > 0 ? "/" : ".");
-    const pattern = parts.slice(at).join("/");
+    const glob = inputGlob(input);
+    if (!glob || existsSync(input)) return [input];
+    const { folder, pattern } = glob;
     const found = projectImages(folder, 0, [], { nested: true }).filter((file) => excluded(folder, file, [pattern]));
     return found.length ? found.sort() : [input];
   });

@@ -186,6 +186,19 @@ export function start() {
     update();
   });
   document.getElementById("copy").addEventListener("click", () => copy(lines, command));
+  startViews(cards, bar);
+  if (data.serve && typeof serveControls === "function") serveControls({ data, on, cards, ticks, update, status });
+  update();
+}
+
+/** The public demo has only the comparison controls and a read-only command. */
+export function startDemo() {
+  const command = document.getElementById("command");
+  document.getElementById("copy").addEventListener("click", () => copy([command.textContent], command));
+  startViews([...document.querySelectorAll(".image")], document.querySelector(".bar"));
+}
+
+export function startViews(cards, bar) {
   // the cards below quality 80, the rest hidden but still ticked; from the start too, should a
   // browser keep a radio checked across a reload all the same
   const filter = () => document.getElementById("main").classList.toggle("only-low", document.querySelector("input[name=show]:checked")?.value === "low");
@@ -236,8 +249,6 @@ export function start() {
   document.addEventListener?.("keyup", (event) => {
     if (event.key === "b" || event.key === "B") activeCard?._holdBefore?.(false);
   });
-  if (data.serve && typeof serveControls === "function") serveControls({ data, on, cards, ticks, update, status });
-  update();
 }
 
 /**

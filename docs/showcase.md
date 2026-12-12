@@ -4,20 +4,28 @@ These projects ran the rule or its command on their own images. Using them in a 
 
 ## Try the check for 30 days
 
-Do you maintain a docs or marketing site that serves PNGs or JPEGs as committed? We're looking for five maintainers from independent teams to try the check on a real image pull request. We'd like to hear which warnings you act on and whether the check earns a place in your workflow. To take part, start a discussion with the site or a short description and the kind of image you'll try. [Pilot sign-up](https://github.com/lndgalante/oxlint-plugin-slimdeer/discussions/new?category=ideas&title=30-day%20image%20check%20pilot)
+Do you review screenshots for a documentation or marketing site? We're looking for five independent teams with at least two recent PNG or JPEG pull requests. The check works best when the site serves those files directly.
 
-1. **On the first PR**, run `npx oxlint-plugin-slimdeer --review --since origin/main --open` from the checkout. Substitute the PR's base branch for `main`. Compare an image at full size and record whether you used the preview, chose a higher target, or kept the original. Include a clean run if nothing qualified.
-2. **For later PRs**, enable the changed-image CI check. Record when you turn it on, the package version and where the images are served. If you also want warnings where code uses an image, `npx oxlint-plugin-slimdeer --init` prints setup instructions for your linter. [PR workflow](ci.md#1-fast-pr-only-check-no-committed-cache-needed)
-3. **After 30 days**, reply in your sign-up thread using the questions below. A month with no image changes is worth recording. Private teams can share counts and a description.
+For example, at quality 90 Slimdeer proposed a **71 kB** version of the [248 kB diagram](../example/src/assets/diagram.png) in this repository. The [hero image](../example/public/hero.png) missed that target and stayed out of the report. We want to know which suggestions you would actually merge.
 
-| Follow-up question | What to record |
-|---|---|
-| Did you keep the check? | Enabled, turned off (why?), or tried locally only. |
-| Did it catch another heavy image? | Number of later PRs that changed images, number with warnings, and one example where a warning led to a merged change. |
-| What did you ship? | Before and after file sizes for the accepted change. If you also measured deployed transfer bytes, report them separately. |
-| Which suggestions did you pass on? | The reason, such as visible changes to text, an image the CDN already compresses, or a check that took too long. |
+[Join the 30-day pilot](https://github.com/lndgalante/oxlint-plugin-slimdeer/discussions/new?category=ideas&title=30-day%20image%20check%20pilot) with a short description of the site and how it serves images. The discussion is public. Leave out private paths, screenshots and customer details.
 
-For the first five teams, we'll count how many still run the check after 30 days and how many later image regressions they fixed. Our target is three teams still running the check and at least one later fix across the group. We'll count unanswered follow-ups separately and ask before featuring a team's images or quotes.
+1. **For the first PR**, add the [read-only workflow](ci.md#0-zero-install-github-action) to a branch with a PNG or JPEG change. Check the job summary. A finding leaves the job green. A failed check needs investigation. Record a clean run too.
+2. **Compare a finding locally** with `npx oxlint-plugin-slimdeer --review --target 90 --open` followed by the image path. Check the small text at 100% and 200%. Keep the original if you're unsure. If you want editor warnings, `npx oxlint-plugin-slimdeer --init` prints setup instructions.
+3. **After 30 days**, reply in your thread. Count later PRs once each, including those without findings. A month with no image changes is useful information too.
+
+Copy this into your reply. Skip any details you prefer to keep private.
+
+```text
+Check after 30 days (enabled, turned off, tried locally only)
+Version, target and typical run time
+Later image PRs checked / how many had findings / how many had a fix merged
+One accepted change, with before and after file sizes if available
+One suggestion you passed on and why
+How the site serves those images, and transfer bytes if you measured them
+```
+
+We'll count teams once, even when they try several repositories. Our goal is three of five still running the check at day 30 and at least one merged fix from a later PR. We'll count unanswered follow-ups separately and ask before featuring images or quotes. [How we'll evaluate the pilot](pilot.md)
 
 ## Kalia
 

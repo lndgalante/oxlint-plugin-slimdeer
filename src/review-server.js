@@ -1,23 +1,21 @@
 // Local loopback server for `slimdeer --review --serve`: serves the review page on 127.0.0.1 with
 // live per-card quality target switching and one-click shrinking or WebP/AVIF writing.
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { lstatSync, readFileSync, rmSync } from "node:fs";
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import { readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname, extname, join, resolve } from "node:path";
 import { peakOf, pool } from "./batch.js";
 import { convertKey, key, read, saves, valid, write } from "./cache.js";
-import { equalTarget, FORMATS, sameText } from "./convert.js";
+import { baseOf, equalTarget, FORMATS, sameText } from "./convert.js";
 import { copyOf } from "./copies.js";
 import { restorable } from "./git.js";
-import { kind } from "./images.js";
 import { knownLine } from "./known.js";
 import { capital } from "./markdown.js";
 import { marked } from "./marker.js";
 import { physical, within } from "./paths.js";
-import { homeOf, previewName } from "./previews.js";
+import { assertReviewed, homeOf, previewName, readPreview } from "./previews.js";
 import { projectRoot } from "./project.js";
 import { page } from "./review-page.js";
-import { save } from "./shrink.js";
 import { count, plain, size } from "./text.js";
 
 const MIME = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".avif": "image/avif" };
@@ -44,7 +42,7 @@ const NO_FRAMES = "frame-ancestors 'none'";
  * Returns `{ url, port, token, wait, close, handler, idleMinutes, idled() }`, idled() saying whether
  * it was the wait that stopped it.
  */
-export async function startReviewServer({ folder, root, cards, format, pageModel, idle = IDLE, engine }) {
+export async function startReviewServer({ folder, root, cards, format, pageModel, workers, idle = IDLE, engine }) {
   let port = 0;
   let resolveWait;
   let idled = false;
@@ -55,6 +53,7 @@ export async function startReviewServer({ folder, root, cards, format, pageModel
     cards,
     format,
     pageModel,
+    workers,
     engine,
     expectedHost: () => `127.0.0.1:${port}`,
     onClose: () => close(),
@@ -112,7 +111,7 @@ export async function startReviewServer({ folder, root, cards, format, pageModel
  * images' URLs start with a secret of their own: another site's <img> can't load one to find the
  * server, and an image's address copied out of the page gives no way to write anything.
  */
-export function createReviewHandler({ folder, root, cards, format, pageModel, expectedHost, onClose, engine = runWorkerJob }) {
+export function createReviewHandler({ folder, root, cards, format, pageModel, workers, expectedHost, onClose, engine = runWorkerJob }) {
   const token = randomBytes(32).toString("hex");
   const secret = randomBytes(16).toString("hex");
   const local = dirname(folder);
@@ -120,6 +119,8 @@ export function createReviewHandler({ folder, root, cards, format, pageModel, ex
   // per card: `done` ({ text }) once written from the page, `before` (a file) the original it replaced,
   // and `view`, the target last previewed, so a reload shows the page as it stands
   const state = cards.map(() => ({ done: null, before: null, view: null }));
+  const reviewed = cards.map((card) => ({ key: card.ownKey, target: card.target }));
+  const previews = new Map(cards.map(({ after, compressed, previewHash }) => [after, { compressed, previewHash }]));
   const exclusive = gate();
   const previewing = new Map(); // "index target" -> the preview being made, for every request that asks
   const prefix = `/${secret}/`;
@@ -155,8 +156,19 @@ export function createReviewHandler({ folder, root, cards, format, pageModel, ex
       const [, first, which, name, ...more] = url.pathname.split("/");
       if (req.method === "GET" && matches(first, secret) && more.length === 0) {
         // once shrunk from here, the image on disk is the after: the before is the original it replaced
-        if (which === "before" && /^\d+$/.test(name) && Number(name) < cards.length) return image(res, state[Number(name)].before ?? cards[Number(name)].files[0]);
-        if (which === "after" && PREVIEW_FILE.test(name)) return image(res, join(folder, name));
+        if (which === "before" && /^\d+$/.test(name) && Number(name) < cards.length) {
+          const index = Number(name);
+          const file = state[index].before ?? cards[index].files[0];
+          const bytes = readFileSync(file);
+          assertReviewed(bytes, reviewed[index]);
+          return image(res, file, bytes);
+        }
+        if (which === "after" && PREVIEW_FILE.test(name) && previews.has(name)) {
+          const { compressed, previewHash } = previews.get(name);
+          const bytes = readPreview(join(folder, name), compressed, previewHash);
+          if (!bytes) return json(res, 409, { error: "Preview changed or unavailable; run --review again" });
+          return image(res, name, bytes);
+        }
       }
       if (req.method === "GET") return json(res, 404, { error: "Not found" });
       if (req.method !== "POST") return json(res, 405, { error: "Method not allowed" });
@@ -172,7 +184,7 @@ export function createReviewHandler({ folder, root, cards, format, pageModel, ex
       const body = await readJson(req);
       if (url.pathname === "/api/target") {
         const { index, target } = targetOf(body, cards);
-        const result = await shared(`${index} ${target}`, (signal) => repreview(index, target, signal), controller.signal);
+        const result = await shared(`${index} ${target}`, (signal) => exclusive(() => repreview(index, target), signal), controller.signal);
         return json(res, 200, { ...result, after: `${prefix}after/${result.after}` });
       }
 
@@ -217,18 +229,16 @@ export function createReviewHandler({ folder, root, cards, format, pageModel, ex
   }
 
   /** The card at `index` previewed at `target` (undefined: automatic), its preview written into the folder. */
-  async function repreview(index, target, signal) {
+  async function repreview(index, target) {
     const card = cards[index];
     const file = card.files[0];
-    const refuseDone = () => {
-      if (state[index].done) throw new Error(`${card.paths[0]} was written from this page already`);
-    };
-    refuseDone();
+    if (state[index].done) throw new Error(`${card.paths[0]} was written from this page already`);
     const bytes = readFileSync(file);
+    assertReviewed(bytes, reviewed[index]);
+    for (const duplicate of card.files.slice(1)) assertReviewed(readFileSync(duplicate), reviewed[index]);
     if (marked(bytes)) throw new Error(`${card.paths[0]} was already shrunk on disk`);
-    // one engine run at a time, whoever asks; by its turn the image may have been written from the page
-    const inTurn = (message, expected) => exclusive(async () => {
-      refuseDone();
+    // Read the originals only when this preview has its turn. Queued requests hold no image bytes.
+    const renderPreview = async (message, expected) => {
       const reply = await engine(bytes, message.format, message);
       // the engine read the file again: other bytes would give a preview of another picture
       if (reply.input && reply.input !== expected) {
@@ -236,14 +246,14 @@ export function createReviewHandler({ folder, root, cards, format, pageModel, ex
         throw new Error(`${card.paths[0]} changed while previewing; choose the target again`);
       }
       return reply;
-    }, signal);
+    };
     let result;
     let sameFormat; // with a format, the image's own shrink at this target
     if (format) {
       const ownKey = key(bytes, target);
       let ownEntry = read(local, ownKey);
       if (!ownEntry || ownEntry.skipped || !valid(ownEntry, bytes.length) || ownEntry.outcome === "output") {
-        const reply = await inTurn({ file, target }, ownKey);
+        const reply = await renderPreview({ file, target }, ownKey);
         if (reply.error) throw new Error(reply.known ? knownLine(reply.known, target) : reply.error);
         ownEntry = { original: reply.original, compressed: reply.compressed, outcome: reply.outcome, score: reply.score };
         if (!read(local, ownKey)) write(local, ownKey, ownEntry);
@@ -259,15 +269,15 @@ export function createReviewHandler({ folder, root, cards, format, pageModel, ex
       const cachedCopy = read(local, ck);
       if (cachedCopy && !cachedCopy.skipped && cachedCopy.format === format && cachedCopy.original === bytes.length) {
         if (cachedCopy.outcome !== "hit") throw new Error(`No ${FORMATS[format].name} file reaches quality ${Math.round(equal)}/100`);
-        if (hasPreview(previewPath, cachedCopy.compressed, false)) result = { after: name, original: bytes.length, compressed: cachedCopy.compressed, outcome: "hit", score: cachedCopy.score, sameText: same };
+        if (readPreview(previewPath, cachedCopy.compressed, cachedCopy.previewHash)) result = { after: name, original: bytes.length, compressed: cachedCopy.compressed, outcome: "hit", score: cachedCopy.score, previewHash: cachedCopy.previewHash, sameText: same };
       }
       if (!result) {
-        const reply = await inTurn({ file, target: equal, format, out: previewPath }, ck);
+        const reply = await renderPreview({ file, target: equal, format, out: previewPath }, ck);
         if (reply.outcome === undefined) throw new Error(reply.known ? knownLine(reply.known, equal, { format }) : reply.error);
-        if (!read(local, ck)) write(local, ck, { format, original: bytes.length, compressed: reply.compressed, outcome: reply.outcome, score: reply.score, target: reply.target });
+        write(local, ck, { format, original: bytes.length, compressed: reply.compressed, outcome: reply.outcome, score: reply.score, target: reply.target, previewHash: reply.previewHash });
         if (reply.outcome !== "hit") throw new Error(`No ${FORMATS[format].name} file reaches quality ${Math.round(equal)}/100`);
         if (reply.error) throw new Error(reply.error);
-        result = { after: name, original: bytes.length, compressed: reply.compressed, outcome: "hit", score: reply.score, sameText: same };
+        result = { after: name, original: bytes.length, compressed: reply.compressed, outcome: "hit", score: reply.score, previewHash: reply.previewHash, sameText: same };
       }
     } else {
       const k = key(bytes, target);
@@ -278,21 +288,28 @@ export function createReviewHandler({ folder, root, cards, format, pageModel, ex
       if (cachedEntry && !cachedEntry.skipped && valid(cachedEntry, bytes.length) && cachedEntry.outcome !== "output") {
         if (!saves(cachedEntry.outcome)) throw missError(cachedEntry.score);
         if (cachedEntry.compressed >= bytes.length) throw new Error("Compressed output is not smaller than the original");
-        if (hasPreview(previewPath, cachedEntry.compressed, true)) result = { after: name, original: bytes.length, compressed: cachedEntry.compressed, outcome: cachedEntry.outcome, score: cachedEntry.score };
+        if (readPreview(previewPath, cachedEntry.compressed, cachedEntry.previewHash)) result = { after: name, original: bytes.length, compressed: cachedEntry.compressed, outcome: cachedEntry.outcome, score: cachedEntry.score, previewHash: cachedEntry.previewHash };
       }
       if (!result) {
-        const reply = await inTurn({ file, target, preview: { dir: folder, minSavedBytes: 0, minSavedPercent: 0 } }, k);
+        const reply = await renderPreview({ file, target, preview: { dir: folder, minSavedBytes: 0, minSavedPercent: 0 } }, k);
         if (reply.error) throw new Error(reply.known ? knownLine(reply.known, target) : reply.error);
-        if (!read(local, k)) write(local, k, { original: reply.original, compressed: reply.compressed, outcome: reply.outcome, score: reply.score });
+        write(local, k, { original: reply.original, compressed: reply.compressed, outcome: reply.outcome, score: reply.score, previewHash: reply.previewHash });
         if (!saves(reply.outcome)) throw missError(reply.score);
         if (reply.compressed >= bytes.length) throw new Error("Compressed output is not smaller than the original");
-        result = { after: name, original: bytes.length, compressed: reply.compressed, outcome: reply.outcome, score: reply.score };
+        result = { after: name, original: bytes.length, compressed: reply.compressed, outcome: reply.outcome, score: reply.score, previewHash: reply.previewHash };
       }
     }
     // what a reload of the page shows of this card, until a newer target is previewed
-    const { after, compressed, outcome, score } = result;
-    if (!state[index].done) state[index].view = { after, compressed, outcome, score, target, total: { original: card.total.original, compressed: compressed * card.paths.length }, ...(sameFormat && { sameFormat }) };
-    return result;
+    const { previewHash, ...details } = result;
+    if (!previewHash) throw new Error("Could not save the preview; run --review again");
+    const { after, compressed, outcome, score } = details;
+    previews.set(after, { compressed, previewHash });
+    state[index].view = {
+      after, compressed, outcome, score, target, previewHash,
+      total: { original: card.total.original, compressed: compressed * card.paths.length },
+      ...(sameFormat && { sameFormat, base: baseOf(sameFormat, bytes.length) }),
+    };
+    return details;
   }
 
   /**
@@ -310,6 +327,12 @@ export function createReviewHandler({ folder, root, cards, format, pageModel, ex
       const result = { index, files: 0, wrote: 0, failures: [], text: "" };
       results.set(index, result);
       if (state[index].done) continue;
+      const view = state[index].view ?? card;
+      if (target !== view.target) {
+        result.failures.push("quality changed since the last preview; preview this target again");
+        continue;
+      }
+      const members = [];
       card.files.forEach((file, i) => {
         const path = card.paths[i];
         const real = physical(resolve(file));
@@ -319,6 +342,7 @@ export function createReviewHandler({ folder, root, cards, format, pageModel, ex
         let bytes;
         try {
           bytes = readFileSync(file);
+          assertReviewed(bytes, reviewed[index]);
         } catch (error) {
           result.failures.push(`${path}: ${plain(error)}`);
           return;
@@ -334,8 +358,11 @@ export function createReviewHandler({ folder, root, cards, format, pageModel, ex
           return;
         }
         const message = format ? { file, target, format, out, mode: "sibling" } : { file, target, out: file };
-        jobs.push({ index, first: i === 0, file, path, bytes, size: bytes.length, peak: peakOf(bytes, format), message });
+        message.reviewed = { ...reviewed[index], previewHash: view.previewHash, ...(!format && i === 0 && { before: folder }) };
+        members.push({ index, first: i === 0, file, path, size: bytes.length, peak: peakOf(bytes, format), message });
       });
+      // A single card can stand for many duplicate paths. Never start a partial card known to be stale.
+      if (!result.failures.length) for (const member of members) jobs.push(member);
     }
     if (!format) {
       const committed = restorable(jobs.map(({ file }) => resolve(file)));
@@ -376,12 +403,12 @@ export function createReviewHandler({ folder, root, cards, format, pageModel, ex
         result.wrote++;
         if (reply.kept) kept++;
         // the before the page shows from now on: the copy shrink() kept, or a copy of the bytes it read
-        if (job.first) state[job.index].before = reply.kept ?? keepBefore(job.bytes, reply.original);
+        if (job.first) state[job.index].before = reply.kept ?? reply.before;
       }
       result.text ||= reply.written ? `Shrunk: ${reply.text}` : reply.text;
     };
     try {
-      await pool(jobs, { done: record });
+      await pool(jobs, { workers, done: record });
     } catch (error) {
       // an engine died: the images it hadn't answered for weren't written
       for (const job of jobs) if (!answered.has(job)) results.get(job.index).failures.push(`${job.path}: ${plain(error)}`);
@@ -403,22 +430,6 @@ export function createReviewHandler({ folder, root, cards, format, pageModel, ex
     const backup = kept ? ` (${count(kept, "uncommitted original")} backed up in node_modules/.cache/slimdeer/originals)` : "";
     const summary = shrunk ? `Shrank ${count(shrunk, "image")}, saving ${size(original - written)} (${size(original)} → ${size(written)})${backup}.` : failed ? "" : "No changes needed.";
     return { results: answer, summary: `${summary}${notDone}`.trim() };
-  }
-
-  /**
-   * Keeps `bytes`, an image's original that git holds, in the review folder as the page's before,
-   * named by their SHA-256: its path, or null if they aren't the `original` bytes shrink() replaced.
-   */
-  function keepBefore(bytes, original) {
-    if (bytes.length !== original) return null;
-    try {
-      const path = join(folder, `before-${previewName(createHash("sha256").update(bytes).digest("hex"), kind(bytes))}`);
-      save(path, bytes);
-      return path;
-    } catch {
-      // the page shows the image on disk instead
-      return null;
-    }
   }
 
   return { token, handler };
@@ -485,16 +496,6 @@ async function runWorkerJob(bytes, format, message) {
   return reply;
 }
 
-function hasPreview(path, expectedSize, expectMarked) {
-  try {
-    const stat = lstatSync(path);
-    if (!stat.isFile() || stat.size !== expectedSize) return false;
-    return expectMarked ? marked(readFileSync(path)) : true;
-  } catch {
-    return false;
-  }
-}
-
 function readJson(req) {
   return new Promise((res, rej) => {
     const chunks = [];
@@ -529,6 +530,6 @@ function json(res, status, payload) {
   send(res, status, { "Content-Type": "application/json; charset=utf-8" }, JSON.stringify(payload));
 }
 
-function image(res, file) {
-  send(res, 200, { "Content-Type": MIME[extname(file).toLowerCase()] ?? "application/octet-stream" }, readFileSync(file));
+function image(res, file, bytes) {
+  send(res, 200, { "Content-Type": MIME[extname(file).toLowerCase()] ?? "application/octet-stream" }, bytes);
 }

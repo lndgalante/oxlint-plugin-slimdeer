@@ -11,6 +11,12 @@ on:
       - "src/review*.js"
       - "src/review*.css"
       - "scripts/build-demo.js"
+      - "scripts/review-assets.js"
+      - "src/measure.js"
+      - "src/marker.js"
+      - "src/worker.js"
+      - "src/previews.js"
+      - "src/shrink.js"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 

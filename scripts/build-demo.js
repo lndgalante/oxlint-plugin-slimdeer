@@ -1,18 +1,13 @@
 // Builds a self-contained static demo of `slimdeer --review` on `example/` (with originals and
 // previews inside one folder) so it can be deployed directly to GitHub Pages with strict CSP hashes.
 import assert from "node:assert/strict";
-import { cpSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { key } from "../src/cache.js";
-import { dimensions, kind, transparent } from "../src/images.js";
-import { marked } from "../src/marker.js";
 import { measureAll } from "../src/measure.js";
-import { previewName } from "../src/previews.js";
 import { page } from "../src/review-page.js";
-import { shrink } from "../src/shrink.js";
-import { reviewCommand } from "../src/text.js";
+import { bundleCard, bundleDate } from "./review-assets.js";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 // In a folder this script built, which it may empty to build it again: any other folder given as
@@ -32,47 +27,8 @@ export async function buildDemo(outDir) {
     assert.ok(result.rows.length > 0, "demo found no compressible images in example/");
 
     const sorted = [...result.rows].sort((a, b) => (b.original - b.compressed) - (a.original - a.compressed) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-    const cards = [];
-    for (const row of sorted) {
-      const bytes = readFileSync(row.file);
-      const type = kind(bytes);
-      const k = key(bytes, row.target);
-      const afterName = previewName(k, type);
-      const afterPath = join(dest, afterName);
-      try {
-        const existing = readFileSync(afterPath);
-        if (existing.length !== row.compressed || !marked(existing)) throw new Error("regenerate");
-      } catch {
-        shrink(row.file, afterPath, row.target);
-      }
-      const beforeRel = join("originals", row.path);
-      const beforePath = join(dest, beforeRel);
-      mkdirSync(dirname(beforePath), { recursive: true });
-      cpSync(row.file, beforePath);
-      const [width, height] = dimensions(bytes, type);
-      cards.push({
-        paths: [row.path],
-        excludes: [row.path],
-        files: [row.file],
-        rows: [row],
-        before: beforeRel.split(/[/\\]/).map(encodeURIComponent).join("/"),
-        after: afterName,
-        width,
-        height,
-        alpha: transparent(bytes, type),
-        original: row.original,
-        compressed: row.compressed,
-        outcome: row.outcome,
-        score: row.score,
-        target: row.target,
-        type,
-        total: { original: row.original, compressed: row.compressed },
-      });
-    }
-
-    const now = new Date();
-    const two = (n) => String(n).padStart(2, "0");
-    const date = `${now.getUTCFullYear()}-${two(now.getUTCMonth() + 1)}-${two(now.getUTCDate())} ${two(now.getUTCHours())}:${two(now.getUTCMinutes())} UTC`;
+    const cards = sorted.map((row) => bundleCard(row, app, dest));
+    const date = bundleDate();
     const html = page(
       {
         cwd: "example",
@@ -83,7 +39,7 @@ export async function buildDemo(outDir) {
         missed: result.missed,
         errors: [],
         settings: {},
-        hint: reviewCommand([], { format: "webp" }, "linux"),
+        demo: true,
       },
       "linux",
     );

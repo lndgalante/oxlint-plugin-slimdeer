@@ -5,14 +5,15 @@
 // it is named instead, if anywhere. In GitHub Actions, the job summary gets the tables too, with more
 // rows, and the commands that review and shrink the flagged images; the other hints stay on stderr.
 import { readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { extname, join } from "node:path";
+import { extname, join, resolve } from "node:path";
 import { isMainThread, threadId } from "node:worker_threads";
 import { cacheDir, entryKind, fileKey, floored, makeDir, read, reportable } from "./cache.js";
 import { notice, pending } from "./compat.js";
 import { writeFlagged } from "./flagged.js";
-import { eslintCache, forPeople } from "./linter.js";
+import { eslintCache, eslintCommand, forPeople } from "./linter.js";
 import { appendJobSummary, block, capital, code, inCheckout, table } from "./markdown.js";
 import { DOCS, namedIn, SOURCES } from "./mentions.js";
+import { RULE } from "./options.js";
 import { physical } from "./paths.js";
 import { nextMetadata } from "./project.js";
 import { projectImages } from "./scan.js";
@@ -53,7 +54,9 @@ const FIELDS = {
   flagged: {
     empty: () => new Map(),
     join: (entries) => {
-      for (const [file, entry] of entries) for (const from of entry.files) flag(file, from, entry);
+      for (const [file, entry] of entries) {
+        for (const [from, ids] of entry.files) for (const id of ids) flag(file, from, entry, id);
+      }
     },
   },
   // every image linted code names, flagged or not
@@ -105,13 +108,14 @@ let sharedNotices = 0;
  * Notes an image a warning in linted file `from` was reported for: one warning per file, however often
  * it's linted, and one image however code spells it (logo.png for Logo.png, a symlink to it).
  */
-export function flag(file, from, entry) {
+export function flag(file, from, entry, id = RULE) {
   const path = physical(file);
   const previous = run.flagged.get(path);
-  const files = previous?.files ?? new Set();
+  const files = previous?.files ?? new Map();
+  files.set(from, (files.get(from) ?? new Set()).add(id));
   // A shared image must keep the strictest quality requested by its reported references.
   const strictest = previous && stricter(previous, entry) ? previous : entry;
-  run.flagged.set(path, { ...strictest, file: previous?.file ?? entry.file ?? file, files: files.add(from) });
+  run.flagged.set(path, { ...strictest, file: previous?.file ?? entry.file ?? file, files });
   dirty = true;
 }
 
@@ -258,6 +262,60 @@ function gather(cwd) {
   }
 }
 
+/** ESLint suppresses a file's reports for a rule only while their count stays within its allowance.
+ * Rule visitors cannot see the final severity, so a remaining allowance also protects an image when
+ * a project later downgrades an error to a warning. An unsuppressed reference can still flag it.
+ */
+function applySuppressions(cwd) {
+  const args = process.argv.slice(2);
+  if (args.includes("--stdin")) return;
+  const option = args.findLastIndex((arg) => /^--suppressions-location(?:=|$)/.test(arg));
+  const location = option < 0 ? "eslint-suppressions.json" : args[option] === "--suppressions-location" ? args[option + 1] : args[option].slice("--suppressions-location=".length);
+  let allowances;
+  try {
+    let path = resolve(cwd, location);
+    if (statSync(path).isDirectory()) {
+      const candidates = readdirSync(path).filter((name) => name.startsWith("suppressions_"));
+      if (!candidates.length) return;
+      if (candidates.length > 1) throw new Error("ambiguous suppressions directory");
+      path = join(path, candidates[0]);
+    }
+    allowances = JSON.parse(readFileSync(path, "utf8"));
+  } catch (error) {
+    if (error.code === "ENOENT" && option < 0) return;
+    // An unreadable or ambiguous suppression list must not leave a previous list of writes active.
+    run.kept = true;
+    run.flagged.clear();
+    process.stderr.write("slimdeer: cannot read ESLint bulk suppressions, so no referenced images are flagged. Give --suppressions-location a readable JSON file.\n");
+    return;
+  }
+
+  const reports = new Map();
+  for (const { files } of run.flagged.values()) {
+    for (const [from, ids] of files) {
+      const rules = allowances?.[pathFrom(cwd, from)];
+      if (!rules) continue;
+      for (const id of ids) {
+        if (!(rules[id]?.count > 0)) continue;
+        const group = JSON.stringify([from, id]);
+        const pending = reports.get(group) ?? { from, id, count: rules[id].count, files: [] };
+        pending.files.push(files);
+        reports.set(group, pending);
+      }
+    }
+  }
+  for (const { from, id, count, files } of reports.values()) {
+    if (files.length > count) continue;
+    run.kept = true;
+    for (const refs of files) {
+      const ids = refs.get(from);
+      ids.delete(id);
+      if (!ids.size) refs.delete(from);
+    }
+  }
+  for (const [path, entry] of run.flagged) if (!entry.files.size) run.flagged.delete(path);
+}
+
 /** Prints the table on stderr and leaves the list in `cwd`; once, as the lint exits, on the main thread. */
 export function summarize(cwd = process.cwd()) {
   if (!isMainThread) return;
@@ -279,6 +337,9 @@ export function summarize(cwd = process.cwd()) {
   // a process that linted nothing (ESLint's main thread, when worker threads did the linting and
   // left nothing) has nothing to say, and mustn't empty the list the last lint left
   if (run.roots.size === 0) return;
+  // ESLint applies its bulk suppressions after rule visitors finish, including on the run that
+  // creates the file. Wait for all the threads and the final counts before making a write list.
+  if (run.flagged.size && eslintCommand(process.argv)) applySuppressions(cwd);
   const entries = [...run.flagged.values()];
   const images = bySaving(entries.filter((entry) => meetsTargets(entry.file, entry.target)).map((entry) => [entry.file, entry]));
   const held = entries.filter((entry) => !meetsTargets(entry.file, entry.target)).map((entry) => entry.file);
@@ -597,17 +658,29 @@ function unnamedImages(scan) {
   for (const { file, root, options, entry } of scan) {
     if (run.named.has(file) || run.flagged.has(file) || !reportable(entry, options)) continue;
     known ??= new Set([...run.named, ...run.flagged.keys()].map(physical));
-    if (known.has(physical(file))) continue;
-    const previous = found.get(file)?.[1];
-    if (previous && stricter(previous, { ...entry, target: options.target })) continue;
-    found.set(file, [file, { ...entry, target: options.target }, root, options]);
+    const path = physical(file);
+    if (known.has(path)) continue;
+    const previous = found.get(path);
+    const candidate = [file, { ...entry, target: options.target }, root, options];
+    if (!previous) {
+      found.set(path, candidate);
+      continue;
+    }
+    // A high quality target from a summary-only override must never weaken a failing gate.
+    // Keep the cache and target together, and combine the independent reporting policy.
+    const policy = ["summary", "flag", "error"];
+    const unreferenced = policy[Math.max(0, policy.indexOf(options.unreferenced), policy.indexOf(previous[3].unreferenced))];
+    const winner = stricter(candidate[1], previous[1]) ? candidate : previous;
+    found.set(path, [winner[0], winner[1], winner[2], { ...winner[3], unreferenced }]);
   }
   return bySaving([...found.values()]);
 }
 
 /** Whether an entry at its target asks more of the image than `other` does: a target, or the score its automatic one reached. */
 function stricter(entry, other) {
-  return (entry.target ?? entry.score) > (other.target ?? other.score);
+  const difference = (entry.target ?? entry.score) - (other.target ?? other.score);
+  // Prefer a fixed target to auto at equal quality, independent of file or worker order.
+  return difference > 0 || (difference === 0 && entry.target !== undefined && other.target === undefined);
 }
 
 /** [path, entry] pairs, the biggest saving first. */

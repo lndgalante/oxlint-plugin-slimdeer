@@ -536,3 +536,40 @@ test("measuring WebP and AVIF copies holds a lock of its own: a lint never waits
     measuring();
   }
 });
+
+test("a single named write and a batch retry a trapped engine once and write only to the intended outputs", () => {
+  const dir = project({ images: ["public/hero.png", "src/assets/crystal-ball.png"] });
+  const file = join(dir, "src/assets/crystal-ball.png");
+  const original = readFileSync(file);
+  const script = join(dir, "write.mjs");
+  writeFileSync(script, `
+    import { Worker } from "node:worker_threads";
+    import { eachImage } from ${batch};
+    const threads = [];
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (message) {
+      threads.push(this.threadId);
+      // A single real trap. The retry receives the requested small file on a fresh engine.
+      return post.call(this, threads.length === 1 ? { ...message, file: "public/hero.png" } : message);
+    };
+    const replies = [];
+    const file = "src/assets/crystal-ball.png";
+    const jobs = process.argv.slice(2).map((out) => ({ file, message: { file, out } }));
+    const error = await eachImage(jobs, { workers: 1, done: (job, reply) => replies.push([job.message.out, reply.written, reply.error]) });
+    if (error) throw error;
+    console.log(JSON.stringify({ threads, replies }));`);
+  for (const outputs of [["a.png"], ["b.png", "c.png"]]) {
+    const result = starved(dir, script, ...outputs);
+    assert.equal(result.status, 0, result.stderr);
+    const { threads, replies } = JSON.parse(result.stdout);
+    assert.equal(threads.length, outputs.length + 1);
+    assert.notEqual(threads[0], threads[1]);
+    assert.deepEqual(replies.map(([file]) => file).sort(), outputs);
+    for (const [path, written, error] of replies) {
+      assert.equal(error, null);
+      assert.equal(readFileSync(join(dir, path)).length, written);
+      assert.ok(written < original.length);
+    }
+    assert.deepEqual(readFileSync(file), original);
+  }
+});

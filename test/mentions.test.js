@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { mentions } from "../src/mentions.js";
+import { documentationUses, mentions } from "../src/mentions.js";
 import { pathFrom } from "../src/text.js";
 import { project } from "./helpers.js";
 
@@ -142,4 +142,44 @@ test("a line is shown with its tabs as spaces, and where letter case doesn't cou
   assert.deepEqual(found(dir, "SRC/ASSETS/Logo.png"), caseless ? [["src/App.jsx", 2, 'import logo from "./Assets/logo.png";', false]] : []);
   const other = project({ images: [], files: { "src/App.jsx": '\thero:\t"/hero.png",\t// banner\n' } });
   assert.deepEqual(found(other, "public/hero.png"), [["src/App.jsx", 1, 'hero: "/hero.png", // banner', false]]);
+});
+
+test("PR references resolve explicit Markdown, MDX and CSS URLs in one pass without guessing basenames", () => {
+  const files = {
+    "docs/guide.md": '# Guide\n\n![screen](../img/screen%20shot.png?version=1#fragment "caption")\n![detail](<../img/second shot.jpg>)',
+    "docs/widget.mdx": 'import asset from "../img/import.png"\n\n<Image src="/demo.jpg" />\n<img src="./preview.png" />',
+    "styles/layout.css": 'body {\n  background: url("../img/texture.png");\n}',
+    "docs/other.md": '![missing](none/preview.png)\n![external](https://example.org/img/missing.png)\n![remote](//example.org/img/wrong.png)\n![bad](%XX.png)\nThe logo.png file.\n![ambiguous](/logo.png)\n`![example](../img/example.png)`\n~~~\n![example](../img/example.png)\n~~~',
+    "public/logo.png": "one", "static/logo.png": "two",
+    "nested/package.json": '{"name":"nested"}',
+    "nested/guide.mdx": '![other](/demo.jpg)',
+    "dist/out.css": 'a{background:url("../img/build.png")}',
+  };
+  const images = ["img/screen shot.png", "img/second shot.jpg", "img/import.png", "public/demo.jpg", "docs/preview.png", "img/texture.png", "img/missing.png", "img/wrong.png", "public/logo.png", "img/example.png", "nested/public/demo.jpg", "img/build.png"];
+  const dir = project({ images: [], files: { ...Object.fromEntries(images.map((path) => [path, "fixture"])), ...files } });
+  const uses = documentationUses(images.map((path) => join(dir, path)), dir);
+  assert.deepEqual(Object.fromEntries([...uses].map(([file, use]) => [pathFrom(dir, file), [pathFrom(dir, use.file), use.line]])), {
+    "img/screen shot.png": ["docs/guide.md", 3],
+    "img/second shot.jpg": ["docs/guide.md", 4],
+    "img/import.png": ["docs/widget.mdx", 1],
+    "public/demo.jpg": ["docs/widget.mdx", 3],
+    "docs/preview.png": ["docs/widget.mdx", 4],
+    "img/texture.png": ["styles/layout.css", 2],
+    "nested/public/demo.jpg": ["nested/guide.mdx", 1],
+  });
+});
+
+test("PR links skip comments and handle a literal pair of parentheses in an image name", () => {
+  const dir = project({ images: [], files: {
+    "guide.md": "<!--\n![skip](img.png)\n--> ![active](shot(1).png)",
+    "setup.mdx": '{/* <Image src="./img.png" /> */}\n<img src="./img.png" />',
+    "style.css": '/* background: url(logo.png)\n*/ .nav { background: url(logo.png) }',
+    "examples.md": "![[".repeat(5000) + ".png",
+    "img.png": "", "logo.png": "", "shot(1).png": "",
+  } });
+  const images = ["img.png", "logo.png", "shot(1).png"].map((name) => join(dir, name));
+  const uses = documentationUses(images, dir);
+  assert.deepEqual(images.map((file) => uses.get(file)), [
+    { file: join(dir, "setup.mdx"), line: 2 }, { file: join(dir, "style.css"), line: 2 }, { file: join(dir, "guide.md"), line: 3 },
+  ]);
 });

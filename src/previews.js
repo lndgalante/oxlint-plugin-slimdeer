@@ -1,9 +1,10 @@
 // The review's previews (review.js): each the very file the command would write, in the review folder
 // of the project the command runs in, named by the cache key of what it shows, so a shrink or a copy
 // written after a review takes its bytes instead of compressing again (shrink.js, convert.js).
+import { createHash } from "node:crypto";
 import { lstatSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
-import { cacheDir } from "./cache.js";
+import { cacheDir, key, read } from "./cache.js";
 import { physical, within } from "./paths.js";
 import { projectRoot } from "./project.js";
 
@@ -70,24 +71,43 @@ export function previewName(k, type) {
   return `${k}${EXTENSIONS[type]}`;
 }
 
-/**
- * The bytes of the preview named `name` in the review folder of one of the cache `folders`, the first
- * that holds a file of its own (not a link) of `size` bytes that `fits(bytes)`, other than `output`,
- * the file about to be written; else null.
- */
-export function findPreview(folders, name, size, fits, output) {
-  const out = physical(output);
-  for (const folder of folders) {
-    const file = join(folder, "review", name);
-    if (physical(file) === out) continue;
-    try {
-      const stat = lstatSync(file);
-      if (stat.isSymbolicLink() || !stat.isFile() || stat.size !== size) continue;
-      const bytes = readFileSync(file);
-      if (bytes.length === size && fits(bytes)) return bytes;
-    } catch {
-      // missing or unreadable: try the next folder
-    }
+/** Hash the final file including preserved metadata and the mark. The input key alone cannot verify it. */
+export function digest(bytes) {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
+/** A local preview must still match the bytes the engine rendered. Old measurements have no digest. */
+export function readPreview(file, size, expected) {
+  if (!expected) return null;
+  try {
+    const stat = lstatSync(file);
+    if (!stat.isFile() || stat.size !== size) return null;
+    const bytes = readFileSync(file);
+    if (bytes.length === size && digest(bytes) === expected) return bytes;
+  } catch {
+    // Missing or unreadable: render it again.
   }
   return null;
+}
+
+/** Look up the digest beside each review, including one made at a workspace root. */
+export function findPreview(folders, k, type, size, output) {
+  const out = physical(output);
+  for (const folder of folders) {
+    const file = join(folder, "review", previewName(k, type));
+    if (physical(file) === out) continue;
+    const bytes = readPreview(file, size, read(folder, k)?.previewHash);
+    if (bytes) return bytes;
+  }
+  return null;
+}
+
+/** The key is always taken at the initial review target, even after a quality change. */
+export function assertReviewed(bytes, reviewed) {
+  if (reviewed && key(bytes, reviewed.target) !== reviewed.key) throw new Error("changed since review; run --review again");
+}
+
+/** A live Apply must also match the actual render seen on this card, even after regeneration. */
+export function assertPreview(bytes, reviewed) {
+  if (reviewed && digest(bytes) !== reviewed.previewHash) throw new Error("output differs from preview; run --review again");
 }

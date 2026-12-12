@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -99,7 +100,8 @@ test("an engine measures an image as WebP or AVIF, and writes a hit where it's a
     const copy = convert(png, format, target);
     return { input: convertKey(png, target, format), original: png.length, compressed: copy.output.length, outcome: copy.outcome, score: copy.score, target: copy.target };
   };
-  assert.deepEqual(replies.get(messages[0]), measured(50, "webp"));
+  const previewHash = createHash("sha256").update(readFileSync(join(dir, "hit.webp"))).digest("hex");
+  assert.deepEqual(replies.get(messages[0]), { ...measured(50, "webp"), previewHash });
   assert.deepEqual(readFileSync(join(dir, "hit.webp")), Buffer.from(convert(png, "webp", 50).output));
   assert.deepEqual(replies.get(messages[1]), measured(80, "webp"));
   assert.equal(replies.get(messages[1]).outcome, "miss");

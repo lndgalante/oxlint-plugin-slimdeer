@@ -319,3 +319,71 @@ test('unreferenced: "flag" adds CSS/unreferenced images to --flagged and "error"
   const esRun = spawnSync(process.execPath, [join(plugin, "node_modules/eslint/bin/eslint.js"), "src"], { cwd: errDir, encoding: "utf8", timeout: 300_000 });
   assert.equal(esRun.status, 1, esRun.stderr);
 });
+
+function runEslint(dir, ...args) {
+  return spawnSync(process.execPath, [join(plugin, "node_modules/eslint/bin/eslint.js"), "-f", "json", ...args], { cwd: dir, encoding: "utf8", timeout: 90_000 });
+}
+
+test("unreferenced gates and the highest qualifying target survive file order and worker order", () => {
+  const dir = project({ images: [], files: {
+    "a.js": "export const a = 1;",
+    "b.js": "export const b = 2;",
+    "asset.png": board(1),
+  } });
+  const url = pathToFileURL(join(plugin, "src/index.js")).href;
+  const config = (target) => `import p from ${JSON.stringify(url)};
+export default [{ plugins: { slimdeer: p } },
+  { files: ["a.js"], rules: { "slimdeer/compressible-image": ["warn", { unreferenced: "error", target: 80 }] } },
+  { files: ["b.js"], rules: { "slimdeer/compressible-image": ["warn", { unreferenced: "summary", target: ${target} }] } },
+];`;
+  for (const target of [80, 90]) {
+    writeFileSync(join(dir, "eslint.config.js"), config(target));
+    const orders = [["a.js", "b.js"], ["b.js", "a.js"]];
+    if (major >= 10 || minor >= 34) orders.push(["--concurrency", "2", "b.js", "a.js"]);
+    for (const args of orders) {
+      const result = runEslint(dir, ...args);
+      assert.equal(result.status, 1, result.stderr);
+      assert.match(result.stderr, /1 unreferenced image/);
+      assert.deepEqual(readFlagged(dir).map(({ file, target }) => [basename(file), target]), [["asset.png", target]]);
+    }
+  }
+});
+
+test("ESLint bulk suppressions protect the flagged list across workers, aliases and custom paths", { skip: major < 9 || (major === 9 && minor < 24) }, () => {
+  const url = pathToFileURL(join(plugin, "src/index.js")).href;
+  for (const [name, options] of [["slimdeer", []], ["photos", ["--suppressions-location", "custom.json"]]]) {
+    const rule = `${name}/compressible-image`;
+    const image = board(1);
+    const dir = project({ images: [], files: {
+      "a.js": 'export default "./a.png";',
+      "b.js": 'export default "./a.png";',
+      "a.png": image,
+      "eslint.config.js": `import p from ${JSON.stringify(url)};
+export default [{ plugins: { ${name}: p }, rules: { "${rule}": ["error", { unreferenced: "flag" }] } }];`,
+    } });
+    const made = runEslint(dir, "a.js", "--suppress-rule", rule, ...options);
+    assert.equal(made.status, 0, made.stderr);
+    assert.deepEqual(readFlagged(dir), []);
+    const lint = runEslint(dir, "a.js", ...(options.length ? ["--suppressions-location=custom.json"] : []));
+    assert.equal(lint.status, 0, lint.stderr);
+    const [result] = JSON.parse(lint.stdout);
+    assert.equal(result.messages.length, 0);
+    assert.equal(result.suppressedMessages[0].ruleId, rule);
+    assert.deepEqual(readFlagged(dir), []);
+    assert.equal(slimdeer(dir, "--flagged").status, 0);
+    assert.deepEqual(readFileSync(join(dir, "a.png")), image);
+
+    const concurrent = major >= 10 || minor >= 34 ? ["--concurrency", "2"] : [];
+    const visible = runEslint(dir, "a.js", "b.js", ...options, ...concurrent);
+    assert.equal(visible.status, 1, visible.stderr);
+    assert.deepEqual(readFlagged(dir).map(({ file }) => basename(file)), ["a.png"]);
+
+    // ESLint restores every report for the file when the rule exceeds its allowance.
+    writeFileSync(join(dir, "b.png"), board(2));
+    writeFileSync(join(dir, "a.js"), 'export default ["./a.png", "./b.png"];');
+    const extra = runEslint(dir, "a.js", ...options);
+    assert.equal(extra.status, 1, extra.stderr);
+    assert.equal(JSON.parse(extra.stdout)[0].messages.length, 2);
+    assert.deepEqual(readFlagged(dir).map(({ file }) => basename(file)).sort(), ["a.png", "b.png"]);
+  }
+});

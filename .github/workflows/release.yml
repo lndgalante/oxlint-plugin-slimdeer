@@ -30,6 +30,7 @@ jobs:
       actions: read
     outputs:
       sha: ${{ steps.ci.outputs.sha }}
+      major: ${{ steps.ci.outputs.major }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,6 +46,7 @@ jobs:
           passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$sha&event=push&per_page=20" --jq '[.workflow_runs[] | select(.conclusion == "success")] | length')
           test "$passed" -gt 0 || { echo "CI must pass for this commit before publishing"; exit 1; }
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "major=${RELEASE_TAG%%.*}" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
@@ -153,6 +155,9 @@ jobs:
   # changed, and whether its PNG, JPEG, WebP or AVIF files did: only that measures every image again.
   release:
     needs: [verify, check-published]
+    concurrency:
+      group: slimdeer-action-${{ needs.verify.outputs.major }}
+      cancel-in-progress: false
     if: ${{ !cancelled() && needs.check-published.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -178,17 +183,31 @@ jobs:
           title="$(jq -r .name package.json) ${RELEASE_TAG#v}"
           # Each release opens a discussion in the Announcements category, which must keep that name.
           gh release create "$RELEASE_TAG" --verify-tag --title "$title" --notes-file "docs/releases/${RELEASE_TAG#v}.md" --discussion-category Announcements $pre
-      # Its own step, so a re-run after the release exists still moves the tag.
+      # Re-running an older stable release must never roll consumers back.
       - name: Point the floating Action tag (e.g. v0) at this stable release
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ needs.verify.outputs.sha }}
         run: |
+          set -euo pipefail
           case "$RELEASE_TAG" in *-*) echo "a prerelease leaves the floating tag alone"; exit 0 ;; esac
           major="${RELEASE_TAG%%.*}"
-          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$major" >/dev/null 2>&1; then
-            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$major" -f sha="$SHA" -F force=true >/dev/null
-          else
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          # An empty match is a new major. API failures stop the job.
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$major" --jq ".[] | select(.ref == \"refs/tags/$major\") | .object.sha") || exit 1
+          if [ -z "$current" ]; then
             gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$major" -f sha="$SHA" >/dev/null
+          elif [ "$current" = "$SHA" ]; then
+            echo "$major already points at $SHA"
+            exit 0
+          else
+            version=$(gh api "repos/$GITHUB_REPOSITORY/contents/package.json?ref=$current" --jq .content | base64 -d | jq -er .version) || exit 1
+            [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "v${version%%.*}" = "$major" ]] || exit 1
+            if [ "$(printf '%s\n' "v$version" "$RELEASE_TAG" | sort -V | tail -1)" = "v$version" ]; then
+              echo "Keeping $major at v$version. Rollbacks require a separate manual tag change."
+              exit 0
+            fi
+            # Fail on divergent history and concurrent advancement outside this workflow.
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$major" -f sha="$SHA" -F force=false >/dev/null
           fi
           echo "$major now points at $SHA"

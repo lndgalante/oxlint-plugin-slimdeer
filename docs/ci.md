@@ -1,31 +1,59 @@
 # CI and Pull Requests
 
-Use `oxlint-plugin-slimdeer` in CI through the built-in GitHub Action (zero `npm install`, works in any language's repo), via `--check`, or through your linter.
+The GitHub Action checks changed images without installing project dependencies. It works in any repository. You can also run [the CLI](#1-fast-pr-only-check-no-committed-cache-needed) or your existing linter.
 
 ## 0. Zero-install GitHub Action
 
-Runs directly from the bundled WebAssembly engine with no `package.json` or `npm ci` required, annotating changed PNGs and JPEGs on PR diffs, writing a Job Summary, and optionally maintaining a sticky PR comment (`comment: "true"`):
+Save this file as `.github/workflows/images.yml` and open a pull request that changes a PNG or JPEG. Check the annotations on the diff and the savings table in the job summary. The job reads the checkout, runs the bundled WebAssembly engine on the runner, and leaves every image unchanged.
 
 ```yaml
-# .github/workflows/slimdeer.yml
-name: Images
+# .github/workflows/images.yml
+name: Image review
 on: pull_request
 permissions:
   contents: read
-  pull-requests: write # only needed when comment: "true"
 jobs:
   images:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: lndgalante/oxlint-plugin-slimdeer@v0
         with:
-          comment: "true"
+          target: "90"
+          fail-on-findings: "false"
 ```
 
-*(Pin `@v0` to track stable `0.x` releases automatically, or pin an exact release tag or commit SHA.)*
+The example uses the **report-only** setting and a quality target of 90 for screenshots. A clean run returns output `exit-code` 0. A finding returns 1 and leaves this job green. An incomplete check returns 2 and fails the job. To reproduce the results locally, use `npx oxlint-plugin-slimdeer --review --target 90 --open` with the paths from the report. Look closely at small labels and text at 100% and 200%.
 
-The default checkout is enough: the action fetches the one commit it compares with. On `pull_request`, it checks what the pull request changes, its merge commit against the base branch it merges into (`HEAD^1..HEAD`), however far the base moved since the branch was made. On `push`, it checks the pushed commits (from `github.event.before`), and on `merge_group`, the group's (from its `base_sha`). Elsewhere, or for a new branch's first push, it checks every image and says so in a notice. The `since` input picks another ref, or `all`. It needs `node` on the runner, which GitHub-hosted runners have; elsewhere, add `actions/setup-node` first.
+- **Enforcement** is opt-in in this example. Set `fail-on-findings: "true"` or remove that line to use the Action's existing blocking default.
+- **Comments** are off by default. To maintain one summary comment on same-repository PRs, add `pull-requests: write` under `permissions` and `comment: "true"` under the Action's `with`. Keep the read-only version for fork PRs.
+- **Git LFS** projects should add `lfs: true` to the checkout step. Include `paths` under the image step to focus on a folder, such as `docs`.
+- **Versions** follow stable releases of major zero via `@v0`. For reproducible builds, replace it with a reviewed commit SHA. Full checkout history also supports older Action versions and private repos with persisted credentials disabled.
+
+**In this checkout, pending release**, `node bin/slimdeer.js --init --ci` prints this workflow. Add `--write` to create it. An existing workflow stays untouched.
+
+### Which changes count
+
+The Action in this checkout compares a PR merge commit with its first parent (`HEAD^1..HEAD`). On `push` it starts from `github.event.before` and on `merge_group` from `base_sha`. On a new branch's first push or an event without a base, it checks every image and says so. The `since` input selects another ref, or `all`. GitHub-hosted runners include Node. On other runners, install Node first.
+
+For a fixed Git range such as `HEAD^1..HEAD`, the check measures the image blobs from the right-hand commit. Worktree edits and removals leave those measurements unchanged. The review command in a GitHub report names up to ten images with the biggest savings, so contributors can run it on their own branch. Run it on a checkout containing those files.
+
+In this checkout, a **Where** column appears when the report finds an explicit local image reference in Markdown, MDX or CSS. The link points to the first matching source line in the runner checkout. For example, `![Billing](../images/billing.png)` in `docs/plans.md` can link a reviewer to `docs/plans.md:12`. Ambiguous root URLs, missing matches and remote URLs get no link. This is a best-effort lookup in the checked-out sources, even for a historical range. It reads files up to 1 MB each with a 24 MiB total limit. A missing reference has no effect on the check result.
+
+### What a finding looks like
+
+At the workflow's target of 90, a local check of the six [example files](../example/SOURCES.md) reported three candidates totaling 223,670 bytes of potential savings. Here is one row from the summary.
+
+| Image | Now | After | Saves | Quality |
+| --- | ---: | ---: | ---: | ---: |
+| `src/assets/diagram.png` | 248 kB | 71 kB | 177 kB | 91 |
+
+The [demo](https://imagelint.dev/demo/) uses Auto. Its `public/hero.png` qualifies at Auto and misses at 90. Compare previews at your chosen target before deciding. These figures describe files on disk. Check how your site serves them before claiming a reduction in transfer bytes.
+
+After the first useful finding, run `npx oxlint-plugin-slimdeer --init` in your project. It prints setup instructions for the linter it detects. For images used only in Markdown or CSS, keep the changed-image check.
 
 ## 1. Fast PR-only check (no committed cache needed)
 
@@ -162,7 +190,7 @@ Or with `pre-commit` (`.pre-commit-config.yaml`, works in non-JS repositories to
 ```yaml
 repos:
   - repo: https://github.com/lndgalante/oxlint-plugin-slimdeer
-    rev: v0.6.10
+    rev: v0.6.9
     hooks:
       - id: slimdeer-check
 ```

@@ -1,13 +1,14 @@
 // oxlint-plugin-slimdeer/api (docs/api.md): the command's shrink for bytes in memory, for scripts and
 // tools that write images themselves. Every call in a process goes to one slimdeer engine in a worker
-// thread of its own (worker.js): the WebAssembly is compiled and warmed once, a call never blocks the
-// event loop, and an engine that stops on an image is replaced, as the pool replaces one (batch.js).
+// thread of its own (worker.js). The module is compiled once and the worker does the compression.
+// An engine that stops on an image is replaced, as the pool replaces one (batch.js).
 import { wasmModule } from "./engine.js";
 import { kind } from "./images.js";
 import { marked as carriesMark } from "./marker.js";
 import { valid } from "./options.js";
 import { startWorker } from "./threads.js";
 
+let generation = 0; // close() cancels everything submitted so far, including work still in the queue
 let engine = null; // the worker thread, started by the first call
 let last = Promise.resolve(); // the call before: one at a time, in the order they're made
 
@@ -27,21 +28,32 @@ export async function compress(input, { target = "auto", mark = true } = {}) {
   if (!type) throw new Error("not a PNG or JPEG");
   // a copy: the caller may change or transfer its buffer while an earlier call holds the engine
   const message = { bytes: new Uint8Array(input), target: target === "auto" ? undefined : target, mark };
-  const call = last.then(() => attempt(message));
+  const original = message.bytes.length;
+  const submitted = generation;
+  const call = last.then(() => attempt(message, submitted));
   last = call.catch(() => {});
   const { output, outcome, score } = await call;
   const file = Buffer.from(output.buffer, output.byteOffset, output.byteLength);
-  return { output: file, type, outcome, score, original: input.length, compressed: file.length };
+  return { output: file, type, outcome, score, original, compressed: file.length };
 }
 
-/** Whether `bytes` carry slimdeer's mark, unchanged since it was written: the command's own output, or compress()'s. */
+/** Whether the bytes carry slimdeer's mark for their current length. */
 export function marked(bytes) {
   if (!(bytes instanceof Uint8Array)) throw new TypeError("marked() takes the image's bytes as a Uint8Array or Buffer");
   return carriesMark(bytes);
 }
 
-/** Stops the engine's thread, giving back the memory it holds; a call in flight is rejected, and the next call starts another. */
+/** Reject active and queued calls. The next call starts another worker. */
 export async function close() {
+  generation++;
+  await stopWorker();
+}
+
+function checkOpen(submitted) {
+  if (submitted !== generation) throw new Error("close() stopped slimdeer's engine before it answered");
+}
+
+async function stopWorker() {
   const worker = engine;
   engine = null;
   await worker?.terminate();
@@ -52,11 +64,16 @@ export async function close() {
  * holds what it used for good: it is replaced, and the image tried once more on a fresh one before the
  * failure counts, as the pool tries it (batch.js).
  */
-async function attempt(message, again = false) {
+async function attempt(message, submitted, again = false) {
+  checkOpen(submitted);
   const reply = await ask(message);
-  if (reply.trapped) await close();
+  checkOpen(submitted);
+  if (reply.trapped) {
+    await stopWorker();
+    checkOpen(submitted);
+  }
   if (!reply.error) return reply;
-  if (reply.trapped && !again) return attempt(message, true);
+  if (reply.trapped && !again) return attempt(message, submitted, true);
   throw Object.assign(new Error(reply.error), reply.known && { known: reply.known });
 }
 

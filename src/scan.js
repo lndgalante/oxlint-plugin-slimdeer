@@ -19,6 +19,16 @@ const SKIP = new Set(["node_modules", "__snapshots__", "__screenshots__", "__ima
 const OUTPUT = new Set(["dist", "build", "out", "coverage", "target", "vendor", "test-results", "playwright-report", "storybook-static", "cypress"]);
 const patterns = new Map();
 
+/** Split a CLI glob at its first wildcard so directory walks and Git snapshots match the same paths. */
+export function inputGlob(input) {
+  const parts = (process.platform === "win32" ? input.replaceAll("\\", "/") : input).split("/");
+  const at = parts.findIndex((part) => /[*?]/.test(part));
+  if (at < 0) return null;
+  const base = parts.slice(0, at).join("/");
+  const folder = base ? (process.platform === "win32" && /^[a-z]:$/i.test(base) ? `${base}/` : base) : at > 0 ? "/" : ".";
+  return { folder, pattern: parts.slice(at).join("/") };
+}
+
 /** Whether a root-relative file or directory matches an exclusion, including its descendants. */
 export function excluded(root, file, exclude = []) {
   if (exclude.length === 0) return false;

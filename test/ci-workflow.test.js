@@ -95,7 +95,7 @@ test("root action.yml runs zero-install PR image checks, emits ::warning annotat
   assert.match(action, /^branding:\n  icon: "image"\n  color: "green"/m);
   const script = action.split("      run: |\n")[1].split("\n\n    - name: Update sticky PR comment")[0].replace(/^ {8}/gm, "");
 
-  const cwd = project({ images: [], files: { "public/hero.png": board() } });
+  const cwd = project({ images: [], files: { "public/hero.png": board(), "docs/try (this).mdx": "# Try it\n\n![demo](/hero.png)" } });
   const git = (...args) => {
     const res = spawnSync("git", args, { cwd, encoding: "utf8" });
     assert.equal(res.status, 0, res.stderr);
@@ -103,7 +103,7 @@ test("root action.yml runs zero-install PR image checks, emits ::warning annotat
   git("init", "-q");
   git("-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", "Base");
   git("update-ref", "refs/remotes/origin/main", "HEAD");
-  git("add", "public/hero.png");
+  git("add", "public/hero.png", "docs/try (this).mdx");
   git("-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit", "-qm", "Add hero");
 
   const output = join(cwd, "github_output");
@@ -115,6 +115,9 @@ test("root action.yml runs zero-install PR image checks, emits ::warning annotat
     ...process.env,
     GITHUB_ACTION_PATH: plugin,
     GITHUB_WORKSPACE: cwd,
+    GITHUB_SERVER_URL: "https://github.com",
+    GITHUB_REPOSITORY: "org/site",
+    GITHUB_SHA: "a".repeat(40),
     GITHUB_BASE_REF: "main",
     GITHUB_OUTPUT: output,
     GITHUB_STEP_SUMMARY: summary,
@@ -136,7 +139,11 @@ test("root action.yml runs zero-install PR image checks, emits ::warning annotat
   assert.equal(failing.status, 1, failing.stderr || failing.stdout);
   assert.match(failing.stdout, /^::warning file=public\/hero\.png,title=slimdeer::/m);
   assert.equal(readFileSync(output, "utf8").trim(), "code=1");
-  assert.match(readFileSync(join(temp, "slimdeer.md"), "utf8"), /hero\.png/);
+  const report = readFileSync(join(temp, "slimdeer.md"), "utf8");
+  assert.match(report, /hero\.png/);
+  assert.match(report, /\| Where \|/);
+  assert.ok(report.includes(`https://github.com/org/site/blob/${"a".repeat(40)}/docs/try%20%28this%29.mdx#L3`), report);
+  assert.ok(report.includes("docs/try (this).mdx:3"));
 
   writeFileSync(output, "");
   writeFileSync(summary, "");
@@ -256,6 +263,9 @@ test("action.yml checks what a pull request, a push or a merge group changed, fr
   assert.equal(pull.status, 1, pull.stderr || pull.stdout);
   // the PR's own image, not hero.png, which main changed after the PR branched
   assert.deepEqual(annotated(pull), ["public/pr.png"]);
+  const job = readFileSync(join(temp, "summary.md"), "utf8");
+  assert.match(job, /--review public\/pr\.png/);
+  assert.doesNotMatch(job, /HEAD\^1/);
   assert.doesNotMatch(pull.stderr, /warning/);
 
   // actions/checkout on push: the pushed commit alone; github.event.before is the commit before it
@@ -284,4 +294,38 @@ test("action.yml checks what a pull request, a push or a merge group changed, fr
   assert.equal(bare.status, 2, bare.stderr || bare.stdout);
   assert.match(bare.stdout, /^::error title=slimdeer::node isn't on this runner's PATH/m);
   assert.equal(readFileSync(join(temp, "output"), "utf8").trim(), "code=2");
+});
+
+test("major Action tag promotion never rewinds a release during a re-run", { skip: process.platform !== "linux" && process.platform !== "darwin" }, () => {
+  const workflow = readFileSync(join(plugin, ".github/workflows/release.yml"), "utf8");
+  assert.match(workflow, /group: slimdeer-action-\$\{\{ needs.verify.outputs.major \}\}/);
+  const step = workflow.split("      - name: Point the floating Action tag")[1].split("        run: |\n")[1].replace(/^ {10}/gm, "");
+  // All API calls stay inside this stub. Write calls are printed to stderr, never sent.
+  const stub = `
+    gh() {
+      case "$2" in
+        */git/matching-refs/tags/*) if [ "$CURRENT" = "unavailable" ]; then return 1; fi; printf '%s' "$CURRENT" ;;
+        */contents/package.json*) printf '{"version":"%s"}' "$VERSION" | base64 ;;
+        -X) echo "$*" >&2 ;;
+        *) return 2 ;;
+      esac
+    }
+  `;
+  const run = (tag, version, current = "old") => spawnSync("/bin/bash", ["-c", stub + step], {
+    encoding: "utf8", env: { ...process.env, SHA: "new", RELEASE_TAG: tag, CURRENT: current, VERSION: version, GITHUB_REPOSITORY: "local/fixture" },
+  });
+  for (const args of [["v0.6.9", "0.6.10"], ["v0.6.10", "0.6.10"], ["v0.7.0-rc.1", "0.6.10"], ["v0.7.0", "0.7.0", "new"]]) {
+    const result = run(...args);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stderr, "");
+  }
+  const promoted = run("v0.6.10", "0.6.9");
+  assert.equal(promoted.status, 0, promoted.stderr);
+  assert.match(promoted.stderr, /PATCH .*refs\/tags\/v0 .*force=false/);
+  assert.match(run("v1.0.0", "", "").stderr, /POST .*refs .*ref=refs\/tags\/v1 /);
+  for (const args of [["v0.6.10", "invalid"], ["v0.7.0", "1.0.0"], ["v0.7.0", "", "unavailable"]]) {
+    const result = run(...args);
+    assert.notEqual(result.status, 0, args.join(" "));
+    assert.doesNotMatch(result.stderr, /PATCH|POST/);
+  }
 });

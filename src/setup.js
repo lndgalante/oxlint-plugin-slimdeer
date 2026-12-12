@@ -1,10 +1,11 @@
 // The way from the command to the lint rule: the README's quick start for the project the command
 // runs in, and the line that offers it to a person at a terminal after a run that found or shrank
 // images.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { compileFunction } from "node:vm";
 import { OLD_PACKAGE } from "./compat.js";
+import { oxlintSetup } from "./config.js";
 import { readFlagged } from "./flagged.js";
 import { RULE } from "./options.js";
 import { manifest, object, projectRoot } from "./project.js";
@@ -73,23 +74,35 @@ export function offerRule(options) {
   if (line) console.error(line);
 }
 
-/**
- * Tailored setup instructions for the project in `cwd` (`--init`): detects Vite+, ESLint, Biome or
- * oxlint and prints the install and config snippet without modifying any project files.
- */
-export function initGuide(cwd = process.cwd(), env = process.env) {
+// Preview and write must agree about which package can load the plugin. A workspace config
+// cannot rely on a dependency installed only in a child package.
+function setupContext(cwd, env) {
   const dir = resolve(cwd);
   const root = projectRoot(dir, dir);
   const pkg = readPackage(dir);
   const names = pkg?.names ?? new Set();
   const tool = detectTool(names, env, root);
-  const pm = detectPackageManager(root);
-  const installed = isInstalled(dir, names);
+  const configs = tool === "eslint" ? ESLINT_CONFIGS : tool === "oxlint" ? OXLINT_CONFIGS : null;
+  const found = configs && upward(dir, configIn(configs));
+  const base = found ? projectRoot(dirname(found), dirname(found)) : root;
+  const pm = detectPackageManager(base);
+  const dependency = setupDependency(base, tool);
+  const installed = Boolean(dependency);
+  const installAt = base === root ? "" : ` in ${pathFrom(dir, base)}`;
+  return { dir, root, pkg, names, tool, pm, found, dependency, installed, installAt };
+}
+
+/**
+ * Tailored setup instructions for the project in `cwd` (`--init`): detects Vite+, ESLint, Biome or
+ * oxlint and prints the install and config snippet without modifying any project files.
+ */
+export function initGuide(cwd = process.cwd(), env = process.env) {
+  const { dir, root, pkg, names, tool, pm, found, dependency, installed, installAt } = setupContext(cwd, env);
   const lines = [];
 
   if (tool === "biome") {
     lines.push("oxlint-plugin-slimdeer setup (Biome)");
-    if (!installed) lines.push("", "1. Install:", `   ${pm.addDev("oxlint-plugin-slimdeer")}`);
+    if (!installed) lines.push("", `1. Install${installAt}:`, `   ${pm.addDev("oxlint-plugin-slimdeer")}`);
     const step = installed ? 1 : 2;
     lines.push(
       "",
@@ -108,7 +121,7 @@ export function initGuide(cwd = process.cwd(), env = process.env) {
   if (tool === "vite") {
     const config = viteConfig(root);
     lines.push("oxlint-plugin-slimdeer setup (Vite+)");
-    if (!installed) lines.push("", "1. Install:", "   vp install -D oxlint-plugin-slimdeer");
+    if (!installed) lines.push("", `1. Install${installAt}:`, "   vp install -D oxlint-plugin-slimdeer");
     lines.push(
       "",
       `${installed ? "1" : "2"}. Add to the lint block of ${config}:`,
@@ -125,22 +138,22 @@ export function initGuide(cwd = process.cwd(), env = process.env) {
 
   if (tool === "eslint") {
     // the config that governs this folder, maybe a workspace's above it
-    const found = upward(dir, configIn(ESLINT_CONFIGS));
+    const specifier = dependency ?? "oxlint-plugin-slimdeer";
     const legacy = found ? null : upward(dir, legacyIn);
     const commonjs = usesCommonJS(found, found ? readPackage(dirname(found))?.type : pkg?.type);
     lines.push("oxlint-plugin-slimdeer setup (ESLint)");
-    if (!installed) lines.push("", "1. Install:", `   ${pm.addDev("oxlint-plugin-slimdeer")}`);
+    if (!installed) lines.push("", `1. Install${installAt}:`, `   ${pm.addDev("oxlint-plugin-slimdeer")}`);
     // ESLint 9 and later read only a flat config, and a new one would leave the old one unread
     const old = legacy && pathFrom(dir, legacy.file);
     const step = !legacy
-      ? found ? `Merge into ${pathFrom(dir, found)}` : "Create eslint.config.mjs"
+      ? found ? `Merge into ${pathFrom(dir, found)}` : commonjs ? "Create eslint.config.cjs" : "Create eslint.config.mjs"
       : legacy.key
         ? `Move the ${legacy.key} in ${old} to a flat config first (ESLint 9 reads no other), then add to it`
         : `Move ${old} to a flat config first (ESLint 9 reads no other; ${pm.exec(`@eslint/migrate-config ${old}`)} does it), then add to it`;
     lines.push(
       "",
       `${installed ? "1" : "2"}. ${step}:`,
-      commonjs ? '   const slimdeer = require("oxlint-plugin-slimdeer").default;' : '   import slimdeer from "oxlint-plugin-slimdeer";',
+      commonjs ? `   const slimdeer = require("${specifier}").default;` : `   import slimdeer from "${specifier}";`,
       "",
       commonjs ? "   module.exports = [" : "   export default [",
       "     // ...your config, which parses your JSX or TypeScript",
@@ -154,22 +167,22 @@ export function initGuide(cwd = process.cwd(), env = process.env) {
   }
 
   const hasOxlint = hasDependency(dir, names, "oxlint");
-  // the config that governs this folder, maybe a workspace's above it: a new one here would replace it
-  const found = upward(dir, configIn(OXLINT_CONFIGS));
   const config = found ? pathFrom(dir, found) : ".oxlintrc.json";
+  const parsed = found && /\.jsonc?$/.test(found) ? jsonObject(readFileSync(found, "utf8"), parseJsonc) : null;
+  const { rule, hasPlugin, setting } = oxlintSetup(found, parsed);
   lines.push("oxlint-plugin-slimdeer setup (oxlint)");
   if (!installed || !hasOxlint) {
-    lines.push("", "1. Install:");
+    lines.push("", `1. Install${installAt}:`);
     if (!hasOxlint) lines.push(`   ${pm.addExact("oxlint")}`);
     if (!installed) lines.push(`   ${pm.addDev("oxlint-plugin-slimdeer")}`);
   }
   const step = !installed || !hasOxlint ? 2 : 1;
   lines.push(
     "",
-    `${step}. ${found ? `Merge into ${config} (add under jsPlugins and inside your existing rules)` : `Create ${config}`}:`,
+    `${step}. ${found ? `Merge into ${config} (${hasPlugin ? "keep the existing plugin" : "add under jsPlugins"} and use your existing rules object)` : `Create ${config}`}:`,
     "   {",
-    '     "jsPlugins": ["oxlint-plugin-slimdeer"],',
-    '     "rules": { "slimdeer/compressible-image": "warn" }',
+    ...(!hasPlugin ? ['     "jsPlugins": ["oxlint-plugin-slimdeer"],'] : []),
+    `     "rules": { ${JSON.stringify(rule)}: ${JSON.stringify(setting ?? "warn")} }`,
     "   }",
     "",
     `${step + 1}. Lint:`,
@@ -187,24 +200,17 @@ export function initGuide(cwd = process.cwd(), env = process.env) {
  * the text, starting "Nothing written:", says before the guide. It writes nothing it can't merge.
  */
 export function writeInit(cwd = process.cwd(), env = process.env) {
-  const dir = resolve(cwd);
-  const root = projectRoot(dir, dir);
-  const pkg = readPackage(dir);
-  const names = pkg?.names ?? new Set();
-  const tool = detectTool(names, env, root);
-  const pm = detectPackageManager(root);
-  const installed = isInstalled(dir, names);
+  const { dir, root, pkg, names, tool, pm, found, dependency, installed, installAt } = setupContext(cwd, env);
   const manual = (why) => ({ text: `Nothing written: ${why}. To set it up by hand:\n\n${initGuide(cwd, env)}`, done: false });
 
   if (tool === "oxlint") {
     // a config of its own here would replace the one that governs this folder (oxlint's nested configs)
-    const found = upward(dir, configIn(OXLINT_CONFIGS));
     const full = found ?? join(root, ".oxlintrc.json");
     const shown = pathFrom(dir, full);
     const hasOxlint = hasDependency(dir, names, "oxlint");
     const missingPkgs = [...(!hasOxlint ? [pm.exactFlag, "oxlint"] : []), ...(!installed ? ["oxlint-plugin-slimdeer"] : [])].filter(Boolean);
     const installHint = missingPkgs.length
-      ? `\nNext, install: ${pm.addDev(missingPkgs.join(" "))}`
+      ? `\nNext, install${installAt}: ${pm.addDev(missingPkgs.join(" "))}`
       : `\nRun: ${pm.exec("oxlint")}`;
     if (!found) {
       const created = { jsPlugins: ["oxlint-plugin-slimdeer"], rules: { [RULE]: "warn" } };
@@ -215,21 +221,19 @@ export function writeInit(cwd = process.cwd(), env = process.env) {
     const raw = readFileSync(full, "utf8");
     const parsed = jsonObject(raw, parseJsonc);
     if (!parsed) return manual(`${shown} is not a JSON object`);
-    const plugins = Array.isArray(parsed.jsPlugins) ? [...parsed.jsPlugins] : [];
-    const hasPlugin = plugins.some((entry) => entry === "oxlint-plugin-slimdeer" || (object(entry) && entry.specifier === "oxlint-plugin-slimdeer"));
-    const rules = { ...object(parsed.rules) };
-    if (hasPlugin && rules[RULE] !== undefined) return { text: `Nothing written: ${shown} already configures ${RULE}.${installHint}`, done: true };
-    if (!hasPlugin) plugins.push("oxlint-plugin-slimdeer");
-    if (rules[RULE] === undefined) rules[RULE] = "warn";
+    const { hasPlugin, rule, setting } = oxlintSetup(full, parsed);
+    if (hasPlugin && setting !== undefined) return { text: `Nothing written: ${shown} already configures ${rule}.${installHint}`, done: true };
+    if (!hasPlugin) parsed.jsPlugins = [...(Array.isArray(parsed.jsPlugins) ? parsed.jsPlugins : []), "oxlint-plugin-slimdeer"];
+    if (setting === undefined) parsed.rules = { ...object(parsed.rules), [rule]: "warn" };
     // rewritten as JSON, a JSONC file's comments and trailing commas would go
     if (!jsonObject(raw, JSON.parse)) return manual(`${shown} has comments or trailing commas, which rewriting it would drop`);
-    writeFileSync(full, rewrite(raw, { ...parsed, jsPlugins: plugins, rules }));
-    return { text: `Updated ${shown} with ${RULE}.${installHint}`, done: true };
+    writeFileSync(full, rewrite(raw, parsed));
+    return { text: `Updated ${shown} with ${rule}.${installHint}`, done: true };
   }
 
   if (tool === "eslint") {
-    const found = upward(dir, configIn(ESLINT_CONFIGS));
-    const installHint = !installed ? `\nNext, install: ${pm.addDev("oxlint-plugin-slimdeer")}` : `\nRun: ${pm.exec("eslint .")}`;
+    const specifier = dependency ?? "oxlint-plugin-slimdeer";
+    const installHint = !installed ? `\nNext, install${installAt}: ${pm.addDev("oxlint-plugin-slimdeer")}` : `\nRun: ${pm.exec("eslint .")}`;
     if (found) {
       const shown = pathFrom(dir, found);
       const text = readFileSync(found, "utf8");
@@ -245,8 +249,8 @@ export function writeInit(cwd = process.cwd(), env = process.env) {
     const tsFiles = projectFiles(root, [".ts", ".tsx", ".mts", ".cts"], 0, Infinity);
     const tsHint = tsFiles.length ? "\nNote: TypeScript files detected; add typescript-eslint's parser so ESLint lints .ts/.tsx files too." : "";
     const content = target.endsWith(".cjs")
-      ? `const slimdeer = require("oxlint-plugin-slimdeer").default;\n\nmodule.exports = [\n${jsxEntry}  slimdeer.configs.recommended,\n];\n`
-      : `import slimdeer from "oxlint-plugin-slimdeer";\n\nexport default [\n${jsxEntry}  slimdeer.configs.recommended,\n];\n`;
+      ? `const slimdeer = require("${specifier}").default;\n\nmodule.exports = [\n${jsxEntry}  slimdeer.configs.recommended,\n];\n`
+      : `import slimdeer from "${specifier}";\n\nexport default [\n${jsxEntry}  slimdeer.configs.recommended,\n];\n`;
     writeFileSync(join(root, target), content);
     return { text: `Created ${pathFrom(dir, join(root, target))} with slimdeer.configs.recommended.${installHint}${tsHint}`, done: true };
   }
@@ -262,10 +266,38 @@ export function writeInit(cwd = process.cwd(), env = process.env) {
     if (parsed.scripts["check:images"]) return { text: `Nothing written: ${shown} already defines "check:images".`, done: true };
     parsed.scripts["check:images"] = "oxlint-plugin-slimdeer --check";
     writeFileSync(pkgPath, rewrite(raw, parsed));
-    return { text: `Added "check:images" script to ${shown}.${!installed ? `\nNext, install: ${pm.addDev("oxlint-plugin-slimdeer")}` : `\nRun: ${pm.run("check:images")}`}`, done: true };
+    return { text: `Added "check:images" script to ${shown}.${!installed ? `\nNext, install${installAt}: ${pm.addDev("oxlint-plugin-slimdeer")}` : `\nRun: ${pm.run("check:images")}`}`, done: true };
   }
 
   return manual(`Vite+ keeps its lint settings in ${viteConfig(root)}, which is code --write doesn't edit`);
+}
+
+/** Print a complete, report-only pull request workflow, or install it without replacing another job. */
+export function initCi(cwd = process.cwd(), write = false) {
+  const workflow = readFileSync(new URL("./images.yml", import.meta.url), "utf8").replaceAll("\r\n", "\n");
+  if (!write) return { text: workflow.trimEnd(), done: true };
+  const dir = resolve(cwd);
+  const git = upward(dir, configIn([".git"]));
+  let folder = git ? dirname(git) : workspaceRoot(dir) ?? projectRoot(dir, dir);
+  for (const part of [".github", "workflows"]) {
+    folder = join(folder, part);
+    try {
+      mkdirSync(folder);
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+    }
+    if (!lstatSync(folder).isDirectory()) return { text: `Nothing written: ${pathFrom(dir, folder)} must be a directory of its own.`, done: false };
+  }
+  const file = join(folder, "images.yml");
+  const existing = configIn(["images.yml", "images.yaml"])(folder);
+  if (existing) {
+    const shown = pathFrom(dir, existing);
+    const same = lstatSync(existing).isFile() && readFileSync(existing, "utf8").replaceAll("\r\n", "\n") === workflow;
+    return same ? { text: `Nothing written: ${shown} already contains the image check.`, done: true }
+      : { text: `Nothing written: ${shown} already exists. Run --init --ci to see the workflow and merge it by hand.`, done: false };
+  }
+  writeFileSync(file, workflow, { flag: "wx" });
+  return { text: `Created ${pathFrom(dir, file)}. Commit it to report image savings on pull requests. Findings leave the check green. An incomplete check fails.`, done: true };
 }
 
 /** The Vite config in `root`, or the name to create one under. */
@@ -370,7 +402,8 @@ function legacyIn(folder) {
 
 /** Whether the ESLint config `file` (a full path, or none for one to create) is CommonJS, its package's `type` given. */
 function usesCommonJS(file, type) {
-  if (!file?.endsWith("eslint.config.js")) return file?.endsWith(".cjs") || file?.endsWith(".cts");
+  if (!file) return type === "commonjs";
+  if (!file.endsWith("eslint.config.js")) return file.endsWith(".cjs") || file.endsWith(".cts");
   if (type) return type === "commonjs";
   // Node tries the CommonJS wrapper first in a typeless package. Only parse the config here.
   try {
@@ -418,8 +451,16 @@ function hasDependency(cwd, names, dep) {
   return Boolean(ws && readPackage(ws)?.names.has(dep));
 }
 
-function isInstalled(cwd, names) {
-  return PACKAGES.some((pkg) => hasDependency(cwd, names, pkg));
+// The config can import its own direct dependency or one from the workspace. With isolated
+// installs the main plugin can be private to the ESLint wrapper.
+function setupDependency(cwd, tool) {
+  const candidates = tool === "eslint" ? ["oxlint-plugin-slimdeer", "eslint-plugin-slimdeer"] : ["oxlint-plugin-slimdeer"];
+  const names = readPackage(cwd)?.names;
+  const own = candidates.find((name) => names?.has(name));
+  if (own) return own;
+  const ws = workspaceRoot(cwd);
+  const inherited = ws && readPackage(ws)?.names;
+  return candidates.find((name) => inherited?.has(name));
 }
 
 function projectUsesJsx(root, names) {
@@ -466,10 +507,11 @@ function detectPackageManager(root) {
     }
   }
   const pm = MANAGERS[kind];
+  const add = kind === "pnpm" && existsSync(join(root, "pnpm-workspace.yaml")) ? `${pm.add} --workspace-root` : pm.add;
   return {
     exactFlag: pm.exactFlag,
-    addDev: (pkgs) => `${pm.add} ${pkgs}`,
-    addExact: (pkg) => `${pm.add} ${pm.exactFlag} ${pkg}`,
+    addDev: (pkgs) => `${add} ${pkgs}`,
+    addExact: (pkg) => `${add} ${pm.exactFlag} ${pkg}`,
     exec: (cmd) => `${pm.exec} ${cmd}`,
     run: (script) => `${pm.run} ${script}`,
   };

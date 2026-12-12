@@ -1,0 +1,310 @@
+--- a/index.html
++++ b/index.html
+@@ -3,21 +3,21 @@
+ <head>
+   <meta charset="utf-8">
+   <meta name="viewport" content="width=device-width, initial-scale=1">
+-  <title>imagelint.dev: local image linter for oxlint and ESLint</title>
+-  <meta name="description" content="Flag PNG and JPEG files referenced in code that could be much smaller at the same perceptual quality, powered by local Rust and WebAssembly.">
++  <title>Review oversized screenshots in pull requests | imagelint.dev</title>
++  <meta name="description" content="Check PNGs and JPEGs on pull requests or in your editor. Compare original and compressed images locally before choosing what to keep.">
+   <link rel="canonical" href="https://imagelint.dev/">
+   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+
+   <meta property="og:type" content="website">
+   <meta property="og:url" content="https://imagelint.dev/">
+-  <meta property="og:title" content="oxlint-plugin-slimdeer: local image linter for oxlint and ESLint">
+-  <meta property="og:description" content="Catch heavy PNG and JPEG assets in lint, compare before and after in the browser, and equip AI coding agents with a visual-first compression skill.">
++  <meta property="og:title" content="Review oversized screenshots in pull requests | imagelint.dev">
++  <meta property="og:description" content="Check PNGs and JPEGs on pull requests or in your editor. Compare original and compressed images locally before choosing what to keep.">
+   <meta property="og:image" content="https://imagelint.dev/og.png">
+   <meta property="og:image:width" content="1200">
+   <meta property="og:image:height" content="630">
+   <meta name="twitter:card" content="summary_large_image">
+-  <meta name="twitter:title" content="oxlint-plugin-slimdeer: local image linter for oxlint and ESLint">
+-  <meta name="twitter:description" content="Catch heavy PNG and JPEG assets in lint and compare before and after in your browser.">
++  <meta name="twitter:title" content="Review oversized screenshots in pull requests | imagelint.dev">
++  <meta name="twitter:description" content="Check PNGs and JPEGs on pull requests or in your editor. Compare original and compressed images locally before choosing what to keep.">
+   <meta name="twitter:image" content="https://imagelint.dev/og.png">
+
+   <link rel="preconnect" href="https://fonts.googleapis.com">
+@@ -38,7 +38,7 @@
+         <ul class="nav-links">
+           <li><a href="/demo/">Interactive demo</a></li>
+           <li class="hide-sm"><a href="#setup">Setup</a></li>
+-          <li class="hide-sm"><a href="#records">Records</a></li>
++          <li class="hide-sm"><a href="#records">Examples</a></li>
+           <li><a href="https://github.com/lndgalante/oxlint-plugin-slimdeer">GitHub</a></li>
+           <li class="hide-sm"><a href="https://www.npmjs.com/package/oxlint-plugin-slimdeer">npm</a></li>
+         </ul>
+@@ -50,17 +50,18 @@
+     <section class="hero">
+       <div class="container hero-grid">
+         <div class="hero-copy">
+-          <h1>Lint images before they ship bloated.</h1>
+-          <p class="lead">A local Rust and WebAssembly image rule for oxlint, ESLint, and Vite+ that measures real savings without touching your files.</p>
++          <h1>Catch oversized screenshots in pull requests.</h1>
++          <p class="lead">See how much smaller Slimdeer could make a PNG or JPEG. Compare both versions on your machine and choose what to keep. No image uploads.</p>
+
+           <div class="cmd-strip">
+             <code id="hero-cmd">npx oxlint-plugin-slimdeer --check</code>
+-            <button type="button" class="btn btn--primary btn--compact" data-copy="npx oxlint-plugin-slimdeer --check">Copy command</button>
++            <button type="button" class="btn btn--primary btn--compact" data-copy>Copy command</button>
+           </div>
+
++          <p>Run in your project folder. Exit 0 means no findings, 1 means savings found, and 2 means the check was incomplete. Images stay unchanged.</p>
+           <div class="hero-actions">
+             <a class="btn" href="/demo/">Open full 5-image demo</a>
+-            <a class="btn" href="https://github.com/lndgalante/oxlint-plugin-slimdeer">View source on GitHub</a>
++            <a class="btn" href="#setup" id="add-check">Add the PR check</a>
+           </div>
+           <p class="copy-status" id="copy-status" role="status" aria-live="polite"></p>
+         </div>
+@@ -109,35 +110,30 @@
+     <section class="section-stack" id="setup">
+       <div class="container">
+         <div class="head-split">
+-          <h2>Wire your linter, CI, or coding agent.</h2>
+-          <p class="lead">One zero-dependency package exposes the oxlint plugin, an ESLint wrapper, a GitHub Action, and a built-in SKILL.md.</p>
++          <h2>Check images on every PR.</h2>
++          <p class="lead">Start with a read-only GitHub Action, or set up editor warnings with oxlint, ESLint or Vite+.</p>
+         </div>
+
+         <div class="switcher">
+           <div class="tablist" role="tablist" aria-label="Integration workflows">
+-            <button type="button" class="tab" role="tab" id="tab-oxlint" aria-selected="true" aria-controls="panel-oxlint">oxlint</button>
++            <button type="button" class="tab" role="tab" id="tab-action" aria-selected="true" aria-controls="panel-action">GitHub Action</button>
++            <button type="button" class="tab" role="tab" id="tab-oxlint" aria-selected="false" aria-controls="panel-oxlint" tabindex="-1">oxlint</button>
+             <button type="button" class="tab" role="tab" id="tab-eslint" aria-selected="false" aria-controls="panel-eslint" tabindex="-1">ESLint</button>
+             <button type="button" class="tab" role="tab" id="tab-skill" aria-selected="false" aria-controls="panel-skill" tabindex="-1">AI agent skill</button>
+-            <button type="button" class="tab" role="tab" id="tab-action" aria-selected="false" aria-controls="panel-action" tabindex="-1">GitHub Action</button>
+           </div>
+
+-          <div class="tabpanel" id="panel-oxlint" role="tabpanel" aria-labelledby="tab-oxlint">
++          <div class="tabpanel" id="panel-oxlint" role="tabpanel" aria-labelledby="tab-oxlint" hidden>
+             <div class="panel-notes">
+               <div>
+-                <h3>Native JS plugin for oxlint and Vite+</h3>
+-                <p>Flags compressible PNG and JPEG imports, JSX tags, CSS URLs, and Markdown paths right inside editor diagnostics. Warm runs skip files without image references.</p>
++                <h3>Editor warnings for oxlint and Vite+</h3>
++                <p>Run <code>--init</code> for install instructions and a config preview. Add <code>--write</code> to update supported configs. The rule flags JS and TS references, including JSX. Images used only in Markdown can appear in the summary.</p>
+               </div>
+-              <p class="measured">npx slimdeer --init --write</p>
++              <p class="measured">npx oxlint-plugin-slimdeer --init</p>
+             </div>
+             <div class="panel-code">
+               <div class="code-head">
+                 <span class="code-file measured">.oxlintrc.json</span>
+-                <button type="button" class="btn btn--compact" data-copy='{
+-  "jsPlugins": ["oxlint-plugin-slimdeer"],
+-  "rules": {
+-    "slimdeer/compressible-image": "warn"
+-  }
+-}'>Copy config</button>
++                <button type="button" class="btn btn--compact" data-copy>Copy config</button>
+               </div>
+ <pre><code>{
+   "jsPlugins": ["oxlint-plugin-slimdeer"],
+@@ -152,18 +148,14 @@
+             <div class="panel-notes">
+               <div>
+                 <h3>Flat config for ESLint 9 and 10</h3>
+-                <p>Install the companion eslint-plugin-slimdeer wrapper or import directly from oxlint-plugin-slimdeer across React, Vue, Astro, and Svelte projects.</p>
++                <p>Install the ESLint wrapper and add its recommended config. Keep your project’s parser for TypeScript, JSX or framework files.</p>
+               </div>
+               <p class="measured">npm i -D eslint-plugin-slimdeer</p>
+             </div>
+             <div class="panel-code">
+               <div class="code-head">
+                 <span class="code-file measured">eslint.config.mjs</span>
+-                <button type="button" class="btn btn--compact" data-copy='import slimdeer from "eslint-plugin-slimdeer";
+-
+-export default [
+-  slimdeer.configs.recommended,
+-];'>Copy config</button>
++                <button type="button" class="btn btn--compact" data-copy>Copy config</button>
+               </div>
+ <pre><code>import slimdeer from "eslint-plugin-slimdeer";
+
+@@ -176,44 +168,50 @@
+           <div class="tabpanel" id="panel-skill" role="tabpanel" aria-labelledby="tab-skill" hidden>
+             <div class="panel-notes">
+               <div>
+-                <h3>Visual-first skill for Claude Code and Cursor</h3>
+-                <p>Copies the bundled SKILL.md into .agents/skills without external installers. Agents measure via JSON schema 1 and open a browser review whenever lossy output drops below visually identical scores.</p>
++                <h3>Give your coding agent a review workflow</h3>
++                <p>This command installs a project skill in <code>.agents/skills</code> and, for projects with <code>.claude</code>, in <code>.claude/skills</code>. Adding <code>--write</code> also sets up the linter.</p>
+               </div>
+-              <p class="measured">npx slimdeer --init --skill --write</p>
++              <p class="measured">npx oxlint-plugin-slimdeer --init --skill</p>
+             </div>
+             <div class="panel-code">
+               <div class="code-head">
+                 <span class="code-file measured">Terminal</span>
+-                <button type="button" class="btn btn--compact" data-copy="npx oxlint-plugin-slimdeer --init --skill --write">Copy command</button>
++                <button type="button" class="btn btn--compact" data-copy>Copy command</button>
+               </div>
+-<pre><code>$ npx oxlint-plugin-slimdeer --init --skill --write
+-wrote .agents/skills/oxlint-plugin-slimdeer/SKILL.md
+-wrote .oxlintrc.json</code></pre>
++<pre><code>npx oxlint-plugin-slimdeer --init --skill</code></pre>
+             </div>
+           </div>
+
+-          <div class="tabpanel" id="panel-action" role="tabpanel" aria-labelledby="tab-action" hidden>
++          <div class="tabpanel" id="panel-action" role="tabpanel" aria-labelledby="tab-action">
+             <div class="panel-notes">
+               <div>
+                 <h3>Pull request check on changed images</h3>
+-                <p>Measures only the PNG and JPEG files added or modified in a pull request and writes a Markdown savings table to the GitHub job summary.</p>
++                <p>Save this workflow and open a PR that changes a PNG or JPEG. The diff and job summary show potential savings. Findings leave the check green. Incomplete checks still fail. No project install, write access or PR comments required.</p>
+               </div>
+               <p class="measured">lndgalante/oxlint-plugin-slimdeer@v0</p>
+             </div>
+             <div class="panel-code">
+               <div class="code-head">
+                 <span class="code-file measured">.github/workflows/images.yml</span>
+-                <button type="button" class="btn btn--compact" data-copy='steps:
+-  - uses: actions/checkout@v4
+-    with:
+-      fetch-depth: 0
+-  - uses: lndgalante/oxlint-plugin-slimdeer@v0'>Copy workflow</button>
++                <button type="button" class="btn btn--compact" data-copy>Copy workflow</button>
+               </div>
+-<pre><code>steps:
+-  - uses: actions/checkout@v4
+-    with:
+-      fetch-depth: 0
+-  - uses: lndgalante/oxlint-plugin-slimdeer@v0</code></pre>
++<pre><code># .github/workflows/images.yml
++name: Image review
++on: pull_request
++permissions:
++  contents: read
++jobs:
++  images:
++    runs-on: ubuntu-latest
++    steps:
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          fetch-depth: 0
++          persist-credentials: false
++      - uses: lndgalante/oxlint-plugin-slimdeer@v0
++        with:
++          target: "90"
++          fail-on-findings: "false"</code></pre>
+             </div>
+           </div>
+         </div>
+@@ -223,8 +221,8 @@
+     <section class="section-band">
+       <div class="container">
+         <div class="head-split">
+-          <h2>Measured by WebAssembly, approved by a person.</h2>
+-          <p class="lead">Lossy compression discards pixels, so the linter measures perceptual fidelity first and leaves every file untouched until you choose.</p>
++          <h2>Compare the results before you commit.</h2>
++          <p class="lead">Lossy compression can change fine details. Check text, gradients and edges at full size.</p>
+         </div>
+
+         <div class="panels-bento">
+@@ -234,8 +232,8 @@
+               <span class="reading-unit">SSIMULACRA2 perceptual threshold out of 100</span>
+             </div>
+             <div>
+-              <h3>Perceptual quality instead of blind quality flags</h3>
+-              <p>Scores at 90 and above look identical to the original; 80 and above look the same side by side. Below 80, the CLI points you to the local browser slider before writing any bytes.</p>
++              <h3>Check small text at full size</h3>
++              <p>A score of 90 is a good starting target for screenshots. It still allows lossy compression. Compare the preview at 100% and 200% before applying it.</p>
+             </div>
+           </article>
+
+@@ -252,8 +250,8 @@
+
+           <article class="panel-cell panel-cell--5">
+             <div>
+-              <h3>Knows when your framework already optimizes</h3>
+-              <p>Distinguishes untouched public/ assets from images already re-encoded at build time by framework components and build plugins.</p>
++              <h3>Check how your site serves the image</h3>
++              <p>Files served directly can reduce page weight. If a framework or CDN compresses them again, the saving may only affect repository size.</p>
+             </div>
+             <ul class="framework-list" aria-label="Supported image pipelines">
+               <li class="chip">next/image</li>
+@@ -266,8 +264,9 @@
+
+           <article class="panel-cell panel-cell--7">
+             <div>
+-              <h3>Live target previews on worker threads</h3>
+-              <p>Run <code class="measured">npx slimdeer --review --serve</code> to switch between 75, 80, 90, lossless, WebP, and AVIF previews live in your browser, or run <code class="measured">--staged</code> in pre-commit hooks.</p>
++              <h3>Compare quality targets locally</h3>
++              <p>Run <code class="measured">npx oxlint-plugin-slimdeer --review --serve --open</code>. Switch between Auto, 80, 85, 90 and any target supplied at startup. For WebP or AVIF, start a new review with <code>--format webp</code> or <code>--format avif</code>.</p>
++              <p>To check staged changes, run <code class="measured">npx oxlint-plugin-slimdeer --check --staged</code>.</p>
+             </div>
+             <div>
+               <a class="btn btn--compact" href="/demo/">Try the static review page</a>
+@@ -280,8 +279,8 @@
+     <section class="section-ledger" id="records">
+       <div class="container">
+         <div class="head-split">
+-          <h2>Recorded savings on production repositories.</h2>
+-          <p class="lead">Measured with the CLI and rule on real assets served verbatim without CDN re-encoding.</p>
++          <h2>Example file savings.</h2>
++          <p class="lead">These are file sizes, including self-reported results and the demo image. Network savings depend on how the site serves each image.</p>
+         </div>
+
+         <div class="ledger-wrap">
+@@ -349,7 +348,7 @@
+             </tbody>
+           </table>
+         </div>
+-        <p class="ledger-caption">Full verification methodology, SHA-1 checks, and reproduction commands are documented in <a href="https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/showcase.md">docs/showcase.md</a>.</p>
++        <p class="ledger-caption"><a href="https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/showcase.md">See how the results were measured</a> or <a href="https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/showcase.md#try-the-check-for-30-days">try the check for 30 days</a>.</p>
+       </div>
+     </section>
+   </main>
+@@ -375,17 +374,21 @@
+       // 1. Copy buttons with live status announcement
+       const status = document.getElementById("copy-status");
+       for (const btn of document.querySelectorAll("[data-copy]")) {
++        const label = btn.textContent;
++        let reset;
+         btn.addEventListener("click", async () => {
+-          const text = btn.getAttribute("data-copy") || "";
+-          const prev = btn.textContent;
++          const text = btn.closest(".panel-code, .cmd-strip")?.querySelector("code")?.textContent;
++          if (!text) return;
+           try {
+             await navigator.clipboard.writeText(text);
+             btn.textContent = "Copied";
+-            if (status) status.textContent = "Copied command to clipboard.";
+-            setTimeout(() => { btn.textContent = prev; }, 1600);
++            if (status) status.textContent = "Copied to clipboard.";
+           } catch {
+-            if (status) status.textContent = "Select and copy the command directly.";
++            btn.textContent = "Copy manually";
++            if (status) status.textContent = "Select the text and copy it directly.";
+           }
++          clearTimeout(reset);
++          reset = setTimeout(() => { btn.textContent = label; }, 1600);
+         });
+       }
+
+@@ -435,7 +438,10 @@
+           peek.setAttribute("aria-pressed", on ? "true" : "false");
+         };
+         peek.addEventListener("pointerdown", () => { latched = false; setPeek(true); });
+-        window.addEventListener("pointerup", () => { if (!latched) setPeek(false); });
++        const release = () => { if (!latched) setPeek(false); };
++        window.addEventListener("pointerup", release);
++        window.addEventListener("pointercancel", release);
++        window.addEventListener("blur", release);
+         peek.addEventListener("click", (e) => {
+           if (e.detail === 0) {
+             latched = !latched;
+@@ -456,6 +462,7 @@
+         }
+         if (focus) next.focus({ preventScroll: true });
+       };
++      document.getElementById("add-check").addEventListener("click", () => activateTab(document.getElementById("tab-action"), true));
+       tabs.forEach((tab, idx) => {
+         tab.addEventListener("click", () => activateTab(tab, false));
+         tab.addEventListener("keydown", (e) => {

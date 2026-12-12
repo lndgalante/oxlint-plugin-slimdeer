@@ -216,7 +216,7 @@ function measuring(flags, paths, { target, format, exclude = [], cacheDir, minSa
     ...(minSavedBytes === THRESHOLDS.minSavedBytes ? [] : [["--min-saved-bytes", String(minSavedBytes)]]),
     ...(minSavedPercent === THRESHOLDS.minSavedPercent ? [] : [["--min-saved-percent", String(minSavedPercent)]]),
   ];
-  return command(staged ? [...flags, "--staged"] : flags, staged ? [] : paths, { target, format }, platform, options);
+  return command(staged ? [...flags, "--staged"] : flags, paths, { target, format }, platform, options);
 }
 
 function command(flags, files, { target, format }, platform, options = []) {

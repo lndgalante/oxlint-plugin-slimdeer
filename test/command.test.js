@@ -515,7 +515,7 @@ test("--json, --review and --open go only with what they belong to", () => {
 
 test("the help covers every mode and option in 100 columns", () => {
   const help = slimdeer(plugin, "--help").stdout;
-  for (const option of ["--check", "--json", "--review", "--open", "--flagged", "-o OUT", "--target", "--min-saved-bytes", "--min-saved-percent", "--exclude", "--cache-dir", "--target=80"]) assert.ok(help.includes(option), option);
+  for (const option of ["--check", "--json", "--review", "--open", "--flagged", "--init --ci", "-o OUT", "--target", "--min-saved-bytes", "--min-saved-percent", "--exclude", "--cache-dir", "--target=80"]) assert.ok(help.includes(option), option);
   assert.match(help, /looks about the\s+same/);
   assert.match(help, /warms the lint's cache/);
   assert.match(help, /Images git can't restore are copied to node_modules\/\.cache\/slimdeer\/originals first,\nwhere they stay until node_modules is deleted \(npm ci deletes it\)\./);

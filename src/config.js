@@ -1,8 +1,8 @@
 // Reads slimdeer's rule options and cacheDir from an oxlint config file (.oxlintrc.json / .jsonc),
 // following relative `extends` chains, so `--check --config` and `--review --config` use the same
 // target, thresholds, exclusions and cache folder as the lint rule.
-import { readFileSync, statSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { readFileSync, realpathSync, statSync } from "node:fs";
+import { dirname, isAbsolute, resolve } from "node:path";
 import { OLD_RULE, OLD_SETTINGS } from "./compat.js";
 import { must, RULE, valid } from "./options.js";
 import { object } from "./project.js";
@@ -41,16 +41,17 @@ export function loadConfig(file) {
 }
 
 /** Merges a config and its relative `extends` chain; later entries win. */
-function readChain(file, seen) {
-  if (seen.has(file)) return {};
-  seen.add(file);
-  const config = parseConfig(file);
+function readChain(file, seen, config = parseConfig(file)) {
+  const path = realpathSync(file);
+  if (seen.has(path)) throw new Error(`circular extends in ${file}`);
+  seen.add(path);
   let base = {};
   const extended = typeof config.extends === "string" ? [config.extends] : Array.isArray(config.extends) ? config.extends : [];
   for (const spec of extended) {
-    if (typeof spec !== "string" || (!spec.startsWith(".") && !spec.startsWith("/"))) continue;
+    if (typeof spec !== "string" || (!spec.startsWith(".") && !isAbsolute(spec))) continue;
     const target = resolveExtends(dirname(file), spec);
-    if (target) base = merge(base, readChain(target, new Set(seen)));
+    if (!target) throw new Error(`${file}: cannot resolve extended config ${spec}`);
+    base = merge(base, readChain(target, new Set(seen)));
   }
   return merge(base, config);
 }
@@ -70,6 +71,15 @@ function mergeSettings(base, own) {
   const out = { ...base };
   for (const [key, value] of Object.entries(own)) out[key] = object(value) && object(out[key]) ? { ...out[key], ...value } : value;
   return out;
+}
+
+/** Setup must not register a plugin a parent already named, or shadow its rule options. */
+export function oxlintSetup(file, config) {
+  const { jsPlugins, rules } = config ? readChain(file, new Set(), config) : {};
+  const alias = renamedPlugin(jsPlugins);
+  const rule = alias ? `${alias}/compressible-image` : RULE;
+  const hasPlugin = Array.isArray(jsPlugins) && jsPlugins.some((entry) => entry === PACKAGE || object(entry)?.specifier === PACKAGE);
+  return { rule, hasPlugin, setting: rules?.[rule] };
 }
 
 function renamedPlugin(jsPlugins) {
