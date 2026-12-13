@@ -454,7 +454,7 @@ test("at a target given, a copy says the quality it reached, and a shrink that m
 test("the images listed go by what they save beyond their own shrink, not by what they save in all", () => {
   const dir = project({ images: [] });
   // x saves more in all, y more beyond its shrink
-  measured(dir, "public/x.png", { own: { saved: 25000, outcome: "hit", score: 87 }, copy: { saved: 40000, score: 88 } });
+  measured(dir, "public/x.png", { bytes: Buffer.concat([ball, Buffer.alloc(10000)]), own: { saved: 25000, outcome: "hit", score: 87 }, copy: { saved: 40000, score: 88 } });
   measured(dir, "public/y.png", { own: { saved: 2000, outcome: "hit", score: 87 }, copy: { saved: 30000, score: 88 } });
   const report = JSON.parse(check(dir, "--format", "webp", "--json").stdout);
   assert.deepEqual(report.images.map(({ file, saved, sameFormat }) => [file, saved, sameFormat.savedMore]), [["public/y.png", 30000, 28000], ["public/x.png", 40000, 15000]]);

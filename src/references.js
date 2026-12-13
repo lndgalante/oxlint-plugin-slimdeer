@@ -19,10 +19,10 @@ const DESCRIPTOR = /^(?:\d+w|(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?x)$/i;
  * path prefixes and the folders they stand for; with `metro`, a file comes with the variants Metro,
  * React Native's bundler, serves for it.
  */
-export function finder(from, root, { publicDirs, aliases, metro }) {
+export function finder(from, root, { publicDirs, aliases, exact, metro }) {
   let served; // the public dirs on disk, read on first use
   const servedDirs = () => (served ??= [...between(dirname(from), root), root].flatMap((folder) => publicDirs.map((name) => join(folder, name))).filter(isDirectory));
-  const where = { from, root, servedDirs, aliases, variants: metro ? metroVariants : null };
+  const where = { from, root, servedDirs, aliases, exact, variants: metro ? metroVariants : null };
   return (path) => {
     const files = locate(path, where);
     return files.length || !path.includes("%") ? files : locate(decoded(path), where);
@@ -92,12 +92,12 @@ function usable(path) {
  * own and those above it first (`servedDirs()`), then in the root itself; or through an alias. With
  * `variants`, a file comes with its variants on disk, and names them even when it doesn't exist itself.
  */
-function locate(path, { from, root, servedDirs, aliases, variants }) {
+function locate(path, { from, root, servedDirs, aliases, exact, variants }) {
   const tries = [];
   if (path.startsWith("./") || path.startsWith("../")) tries.push(resolve(dirname(from), path));
   else if (path.startsWith("/")) tries.push(...servedDirs().map((dir) => join(dir, path)), join(root, path));
   else {
-    const prefix = Object.keys(aliases).filter((prefix) => path.startsWith(prefix)).sort((a, b) => b.length - a.length)[0];
+    const prefix = Object.keys(aliases).filter((prefix) => exact?.has(prefix) ? path === prefix : path.startsWith(prefix)).sort((a, b) => b.length - a.length)[0];
     if (prefix !== undefined) {
       // a folder from the root, or an absolute one, as an ESLint config may resolve it
       for (const target of [].concat(aliases[prefix])) tries.push(join(resolve(root, target), path.slice(prefix.length)));

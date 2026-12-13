@@ -100,24 +100,49 @@ export const RUN = `${process.pid}@${Math.round(performance.timeOrigin)}`;
  * saw it alone: it may be that machine's or that moment's (out of memory), and the next run tries the
  * image again.
  */
-export function read(dir, k) {
+export function read(dir, k, expected) {
+  let entry;
   try {
-    const entry = JSON.parse(readFileSync(join(dir, `${k}.json`), "utf8"));
-    // 0.5.0 also kept how long measuring took, which differs on every machine: without it, an entry
-    // copied into a committed cache folder (rule.js, measure.js) is the same file wherever it's made
-    delete entry.ms;
-    // 0.6.9 and earlier kept such failures for good, naming no run
-    if (entry.failed && !entry.known && entry.run !== RUN) return null;
-    return entry;
+    entry = JSON.parse(readFileSync(join(dir, `${k}.json`), "utf8"));
   } catch {
     return null;
   }
+  if (!usable(entry, expected)) {
+    expected?.invalid?.(dir);
+    return null;
+  }
+  // Failures other than known engine bugs expire after one run.
+  if (entry.failed && !entry.known && entry.run !== RUN) return null;
+  delete entry.ms; // 0.5.0's machine-specific timing
+  return entry;
 }
 
-/** The entry for `k` in the first of `dirs` that has one, or null. */
-export function readFirst(k, ...dirs) {
+/** A parseable file is not necessarily a measurement. Failed entries can lack a source length. */
+function usable(entry, expected) {
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) return false;
+  const { format, original, outcome, failed, skipped, known, target } = entry;
+  if (format !== undefined && format !== "webp" && format !== "avif") return false;
+  if (expected && format !== expected.format) return false;
+  if (failed !== undefined && failed !== true) return false;
+  if (known !== undefined && (!failed || !["flat", "fade"].includes(known))) return false;
+  if (skipped !== undefined || failed) {
+    if (typeof skipped !== "string" || !skipped.trim() || outcome !== undefined) return false;
+    if (entry.compressed !== undefined || entry.score !== undefined || target !== undefined) return false;
+    if (failed && original === undefined) return true;
+    return Number.isSafeInteger(original) && original >= 0 && (!expected || original === expected.original);
+  }
+  if (!valid(entry, expected?.original ?? original)) return false;
+  if (!format) return target === undefined;
+  // The conversion key uses the requested quality, while the codec reports it to two decimals.
+  return (outcome === "hit" || outcome === "miss") && Number.isFinite(target) && target >= 0 && target <= 100 &&
+    (expected?.target === undefined || (Math.abs(target - expected.target) <= 0.005001 &&
+      (outcome === "hit") === (entry.score >= expected.target)));
+}
+
+/** The first valid entry in these folders that matches the input and conversion, if any. */
+export function readFirst(k, expected, ...dirs) {
   for (const dir of new Set(dirs)) {
-    const entry = read(dir, k);
+    const entry = read(dir, k, expected);
     if (entry) return entry;
   }
   return null;
@@ -141,8 +166,11 @@ export function entryKind(entry) {
 
 /** Whether `entry` is a measurement as write() stores one, of an image of `original` bytes: one edited by hand may not be. */
 export function valid(entry, original) {
-  if (entry.outcome === "output") return Number.isFinite(entry.original) && entry.original > 0;
-  return ["hit", "miss", "exact", "lossless", "original"].includes(entry.outcome) && entry.original === original && Number.isFinite(entry.compressed) && entry.compressed >= 0 && Number.isFinite(entry.score);
+  if (!Number.isSafeInteger(original) || original <= 0 || entry.original !== original) return false;
+  if (entry.outcome === "output") return !entry.format && entry.compressed === undefined && entry.score === undefined;
+  return ["hit", "miss", "exact", "lossless", "original"].includes(entry.outcome) &&
+    (entry.outcome !== "hit" || entry.score >= 0) &&
+    Number.isSafeInteger(entry.compressed) && entry.compressed > 0 && Number.isFinite(entry.score) && entry.score <= 100;
 }
 
 /**

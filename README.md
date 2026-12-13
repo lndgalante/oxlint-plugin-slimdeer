@@ -13,7 +13,7 @@
 
 Slimdeer measures how much smaller a PNG or JPEG could be and shows you the result before you decide what to keep. The [GitHub Action](#ci) reports savings on pull requests in any repository. The [oxlint](https://oxc.rs/docs/guide/usage/linter) and [ESLint](#quick-start-with-eslint) plugins point to the line of code that uses the image. Checks run locally with [HeyDeer's open-source WebAssembly engine](https://github.com/heydeer/slimdeer). They upload nothing and leave images unchanged.
 
-**[Add a read-only PR check](#ci)** · [Compare five example images](https://imagelint.dev/demo/) · [Set up editor warnings](#quick-start-with-oxlint)
+**[Check screenshots in pull requests](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/check-screenshots-in-pull-requests.md)** · [Copy the workflow](#ci) · [Compare five example images](https://lndgalante.github.io/oxlint-plugin-slimdeer/) · [Set up editor warnings](#quick-start-with-oxlint)
 
 ## Try it on your images
 
@@ -35,7 +35,7 @@ Add `--serve` to change the quality and apply selected changes in the browser. F
 
 ![The command's review page in a browser: public/hero.png, an arcade stick, split by a divider into before (509 kB) and after (151 kB), with "Quality 87/100: looks the same side by side" and Fit, 100% and 200% buttons. The bar at the bottom says "5 of 5 images ticked: could save 723 kB (1.0 MB → 317 kB, 70% smaller)" above the command that shrinks them and a Copy button](https://raw.githubusercontent.com/lndgalante/oxlint-plugin-slimdeer/main/docs/images/review.png)
 
-[**imagelint.dev →**](https://imagelint.dev) · [**Try the full 5-image interactive review page →**](https://imagelint.dev/demo/) (drag the divider, zoom to 200%, or hold `Space` to flicker on this repository's example images).
+[**imagelint.dev →**](https://imagelint.dev) · [**Try the full 5-image interactive review page →**](https://lndgalante.github.io/oxlint-plugin-slimdeer/) (drag the divider, zoom to 200%, or hold `Space` to flicker on this repository's example images).
 
 Here’s part of the [terminal report](#check-without-a-linter) for the example app.
 
@@ -84,7 +84,7 @@ Vite copies `public/` to the build as it is, and Astro never optimizes images th
 | | When it runs | The committed file |
 |---|---|---|
 | **Build plugins** like vite-plugin-image-optimizer | during each build, lossless by default | stays heavy |
-| **calibreapp/image-actions** | on pull requests, with write access; forks need extra setup | recompressed on the branch |
+| [**calibreapp/image-actions**](https://github.com/calibreapp/image-actions) | on pull requests | commits optimized files by default. `compressOnly: true` skips the commit and comment |
 | **Imgbot** | in pull requests it opens, lossless by default | recompressed |
 | **TinyPNG** | when someone uploads the images; its API needs a key | recompressed |
 | **Lighthouse** | on a running page, estimating savings from bytes per pixel | unchanged |
@@ -155,7 +155,7 @@ No config for your JSX yet? ESLint then lints no `.jsx` file, and the rule warns
 
 For TypeScript, [add a config object with its parser](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/rules/compressible-image.md#eslint-setup).
 
-Then run `npx eslint .`, without `--cache`: ESLint would replay old warnings for images you already shrank, and the rule would print no summary.
+Run `npx eslint --print-config src/index.js` with a real file you lint. Look for `slimdeer/compressible-image` with severity 1 or 2. Then run `npx eslint .` without `--cache` so the rule sees image changes even when the code stays the same.
 
 ## Quick start with Vite+
 
@@ -205,11 +205,13 @@ slimdeer: 4 flagged images could be 718 kB smaller in all (1.0 MB → 310 kB, 70
   public/photo.jpg             235 kB →  85 kB  150 kB       76
   src/assets/crystal-ball.png   35 kB →  11 kB   24 kB       87
 …
-slimdeer: to see the 4 flagged images before and after on one page first (1 below quality 80), run: npx oxlint-plugin-slimdeer --review --flagged
-slimdeer: to shrink the 4 flagged images in place (lossy, so commit first), run: npx oxlint-plugin-slimdeer --flagged
+slimdeer: to see the 4 flagged images before and after on one page first (1 below quality 80), run: npx oxlint-plugin-slimdeer --review --flagged --lint-id …
+slimdeer: to shrink the 4 flagged images in place (lossy, so commit first), run: npx oxlint-plugin-slimdeer --flagged --lint-id …
 ```
 
-`--review --flagged` shows exactly the images the lint flagged, at the targets it measured them at, and `--flagged` shrinks them in place. The shrink keeps each file's name and format, so no code changes, and marks what it writes, so the rule doesn't flag it again. Before it writes over an image git can't restore, it keeps the original in `node_modules/.cache/slimdeer/originals` and prints the command that puts it back ([Undo a shrink](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/cli.md#undo-a-shrink)). To keep an image as it is, add it to the rule's [`exclude` option](#options).
+The `…` after `--lint-id` stands for your selection ID. Keep that ID and the review page's `--reviewed` value in the commands you copy. If the selection or preview has changed, repeat the lint or review. [What the checks cover](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/cli.md#review-images-before-and-after)
+
+`--review --flagged` shows the images in the last saved list, at the targets it measured them at, and `--flagged` shrinks them in place. The shrink keeps each file's name and format, so no code changes, and marks what it writes, so the rule doesn't flag it again. Before it writes over an image git can't restore, it keeps the original in `node_modules/.cache/slimdeer/originals` and prints the command that puts it back ([Undo a shrink](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/cli.md#undo-a-shrink)). To keep an image as it is, add it to the rule's [`exclude` option](#options).
 
 A first lint that finds nothing to flag says so in one line, with the thresholds. No warnings where you expect one? [Go through this list](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/rules/compressible-image.md#no-warnings).
 
@@ -256,7 +258,7 @@ The editor never waits for the rule, which measures images in the background: a 
 
 ## CI
 
-Save this workflow as `.github/workflows/images.yml`. It checks PNGs and JPEGs changed in a pull request, with no project dependencies. It adds annotations and a savings table to the job summary. It cannot edit the branch or post a comment.
+Run `npx oxlint-plugin-slimdeer --init --ci` to preview this workflow. Add `--write` to create `.github/workflows/images.yml` if it’s missing. The workflow checks changed PNGs and JPEGs without installing project dependencies. The job summary shows potential savings and links to matching Markdown, MDX and CSS lines. This example has read-only permissions.
 
 ```yaml
 # .github/workflows/images.yml
@@ -312,7 +314,7 @@ With ESLint's recommended config, set the rule again in a config object after it
 
 - [Rule reference](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/rules/compressible-image.md): options, settings, ESLint setup, caching and exclusions.
 - [CLI reference](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/cli.md): `--check`, `--review`, `--staged`, `--since`, `--init`, undo, and the JSON.
-- [Programmatic API](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/api.md) for scripts and build steps requires 0.6.10 or later.
+- [Programmatic API](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/api.md) for scripts and build steps requires 0.7.0 or later.
 - [CI and pull requests](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/ci.md), [frameworks](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/frameworks.md), [WebP and AVIF](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/webp-avif.md), [questions](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/faq.md) and the [roadmap to 1.0.0](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/roadmap.md).
 - Also: [CHANGELOG.md](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/CHANGELOG.md), [FINDINGS.md](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/FINDINGS.md) (design notes) and [CONTRIBUTING.md](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/CONTRIBUTING.md).
 

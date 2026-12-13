@@ -20,6 +20,7 @@ When you use `--check --staged --format webp` or `avif`, Git's index supplies th
 | `--check [PATH...] --format webp\|avif` | Nothing: compares each copy against its shrink (default threshold: at least 4 KiB and 10% smaller than the shrink). | `--check`'s options (`--json`, `--config`, `--staged`, `--since`, `--stdin`, `--jobs`, etc.) |
 | `--review [PATH...] --format webp\|avif` | Previews and an offline comparison page. | `--review`'s options (`--open`, `--flagged`, `--config`, `--staged`, `--since`, `--stdin`, `--jobs`) |
 
+- In 0.7.0, keep `--reviewed` in a copied command. It checks each path, original, target, format and preview in that command before writing. If anything changed, run `--review` again. A plain `--format` command works on the current files. [How review works](cli.md#review-images-before-and-after)
 - `--flagged --format` is refused: use `--review --flagged --format webp` first so you can pick copies and update code intentionally.
 - Conflicting destinations (e.g., `poster.png` and `poster.jpg` both mapping to `poster.webp`) are reported as errors (exit `2` on check/review; use `-o` to give one a different name).
 - **Verified preview reuse:** if `--review --format` already wrote a verified preview for the image and target in the local cache, writing with `--format` or `-o` reuses those exact bytes immediately without running the encoder again (especially helpful for slow AVIF encodes).

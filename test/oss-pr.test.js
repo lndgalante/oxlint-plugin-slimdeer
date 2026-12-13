@@ -22,6 +22,9 @@ test("prepareOssPr filters before rounding and changes only qualifying images wi
     assert.equal(dry.totalFound, 2);
     assert.deepEqual(dry.qualified.map((r) => r.path), ["src/assets/diagram.png"]);
     assert.ok(dry.reviewHtml && existsSync(dry.reviewHtml));
+    const page = readFileSync(dry.reviewHtml, "utf8");
+    assert.match(page, /id="command"[^>]+>npx oxlint-plugin-slimdeer --check</);
+    assert.doesNotMatch(page, /npx oxlint-plugin-slimdeer src/);
     assert.match(dry.prBody, /SSIMULACRA2 >= 89\.545\/100/);
     assert.match(dry.prBody, /- \[ \] Compare each image/);
     assert.doesNotMatch(dry.prBody, /I (?:have )?(?:visually )?(?:inspected|reviewed)|6-line|<!--/);

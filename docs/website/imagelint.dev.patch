@@ -28,9 +28,12 @@
    <meta name="twitter:image" content="https://imagelint.dev/og.png">
 
    <link rel="preconnect" href="https://fonts.googleapis.com">
-@@ -38,7 +38,7 @@
+@@ -36,9 +36,9 @@
+       </a>
+       <nav aria-label="Primary">
          <ul class="nav-links">
-           <li><a href="/demo/">Interactive demo</a></li>
+-          <li><a href="/demo/">Interactive demo</a></li>
++          <li><a href="https://lndgalante.github.io/oxlint-plugin-slimdeer/">Interactive demo</a></li>
            <li class="hide-sm"><a href="#setup">Setup</a></li>
 -          <li class="hide-sm"><a href="#records">Records</a></li>
 +          <li class="hide-sm"><a href="#records">Examples</a></li>
@@ -54,8 +57,9 @@
 
 +          <p>Run in your project folder. Exit 0 means no findings, 1 means savings found, and 2 means the check was incomplete. Images stay unchanged.</p>
            <div class="hero-actions">
-             <a class="btn" href="/demo/">Open full 5-image demo</a>
+-            <a class="btn" href="/demo/">Open full 5-image demo</a>
 -            <a class="btn" href="https://github.com/lndgalante/oxlint-plugin-slimdeer">View source on GitHub</a>
++            <a class="btn" href="https://lndgalante.github.io/oxlint-plugin-slimdeer/">Open full 5-image demo</a>
 +            <a class="btn" href="#setup" id="add-check">Add the PR check</a>
            </div>
            <p class="copy-status" id="copy-status" role="status" aria-live="polite"></p>
@@ -229,7 +233,7 @@
              </div>
              <ul class="framework-list" aria-label="Supported image pipelines">
                <li class="chip">next/image</li>
-@@ -266,8 +264,9 @@
+@@ -266,11 +264,12 @@
 
            <article class="panel-cell panel-cell--7">
              <div>
@@ -240,7 +244,11 @@
 +              <p>To check staged changes, run <code class="measured">npx oxlint-plugin-slimdeer --check --staged</code>.</p>
              </div>
              <div>
-               <a class="btn btn--compact" href="/demo/">Try the static review page</a>
+-              <a class="btn btn--compact" href="/demo/">Try the static review page</a>
++              <a class="btn btn--compact" href="https://lndgalante.github.io/oxlint-plugin-slimdeer/">Try the static review page</a>
+             </div>
+           </article>
+         </div>
 @@ -280,8 +279,8 @@
      <section class="section-ledger" id="records">
        <div class="container">
@@ -261,6 +269,15 @@
        </div>
      </section>
    </main>
+@@ -359,7 +358,7 @@
+       <div class="footer-wordmark">imagelint.dev</div>
+       <div class="footer-bar">
+         <ul class="footer-links">
+-          <li><a href="/demo/">Interactive demo</a></li>
++          <li><a href="https://lndgalante.github.io/oxlint-plugin-slimdeer/">Interactive demo</a></li>
+           <li><a href="https://github.com/lndgalante/oxlint-plugin-slimdeer">GitHub</a></li>
+           <li><a href="https://www.npmjs.com/package/oxlint-plugin-slimdeer">oxlint-plugin-slimdeer</a></li>
+           <li><a href="https://www.npmjs.com/package/eslint-plugin-slimdeer">eslint-plugin-slimdeer</a></li>
 @@ -375,17 +374,21 @@
        // 1. Copy buttons with live status announcement
        const status = document.getElementById("copy-status");

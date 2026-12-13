@@ -1,0 +1,281 @@
+[
+  {
+    "repo":"cloudflare/cloudflare-docs","sha":"b442a84818788dc3474a444632f973ecf7837c19","pr":36343,"day":"2026-12-11","folder":"src/assets/images","scope":".","changes":"added webp, removed png",
+    "images": [],
+    "sources": []
+  },
+  {
+    "repo":"cloudflare/cloudflare-docs","sha":"4a385baeaf3bc7de072725266faf117665a9ec82","pr":36280,"day":"2026-12-11","folder":"src/assets/images","scope":".","changes":"added png",
+    "images": [
+      {"path":"src/assets/images/changelog/fundamentals/2026-12-10-recovery-choose-method.png","sha256":"4926e2a4cfa43c505c7f1bb63abfa487efeb24cab8ce0ad751bf15f6b3fd2aab","bytes":169442,"autoSaved":126994,"q90Saved":126994,"literal":"src/content/changelog/fundamentals/2026-12-10-self-serve-recovery-domain-verification.mdx:13"},
+      {"path":"src/assets/images/changelog/fundamentals/2026-12-10-recovery-verify-domain.png","sha256":"468bd25498f2bec054f2d5a6a80759a348edac07ba8b852a480f860eab53b047","bytes":114320,"autoSaved":86850,"q90Saved":86850,"literal":"src/content/changelog/fundamentals/2026-12-10-self-serve-recovery-domain-verification.mdx:26"}
+    ],
+    "sources": [
+      {"path":"src/content/changelog/fundamentals/2026-12-10-self-serve-recovery-domain-verification.mdx","sha256":"d8c7655676c9f8f7cd9e95b7492dfa4c1506cbf25ae1205afc69934cc0080f26"}
+    ]
+  },
+  {
+    "repo":"cloudflare/cloudflare-docs","sha":"6ffd9593c9ae616304876591e6839ea78f5d98c2","pr":36323,"day":"2026-12-11","folder":"src/assets/images","scope":".","changes":"added png",
+    "images": [
+      {"path":"src/assets/images/changelog/rules/tls-key-exchange-group-custom-rule.png","sha256":"04e82ab070bdf01a65a22002667dbf3e80eb838425e9cabf60ea43e68ec31f4e","bytes":60976,"autoSaved":43194,"q90Saved":43194,"literal":"src/content/changelog/rules/2026-12-11-tls-client-key-exchange-group.mdx:22"}
+    ],
+    "sources": [
+      {"path":"src/content/changelog/rules/2026-12-11-tls-client-key-exchange-group.mdx","sha256":"26c4f4b078192039bc389a61f2cd2ca5b0bb965328815eb161f5e617dc155b29"},
+      {"path":"src/content/docs/rules/transform/request-header-modification/reference/fields-functions.mdx","sha256":"c43c0b86a152ca9eb6494e93fccc4f860ec8864a5c64c436309525e4bf26bb12"}
+    ]
+  },
+  {
+    "repo":"cloudflare/cloudflare-docs","sha":"ea381e05adfab0ce37ee61861ed5637ea63664f2","pr":36235,"day":"2026-12-10","folder":"src/assets/images","scope":".","changes":"added png",
+    "images": [
+      {"path":"src/assets/images/radar/radar-zero-wire-cve-download.png","sha256":"391453ba03d80ecc11b8a7373a3c95f1bb882d8de465695847bf2c010f4c95fc","bytes":181835,"autoSaved":126132,"q90Saved":126132,"literal":"src/content/changelog/radar/2026-12-10-radar-zero-wire-cve-insights.mdx:53"},
+      {"path":"src/assets/images/radar/radar-zero-wire-cve-epss-history.png","sha256":"80fa4724a7b1b43028d4a9ee2f76252b5503e0f98ad4456e73fc1dc64daffda6","bytes":146423,"autoSaved":107894,"q90Saved":107894,"literal":"src/content/changelog/radar/2026-12-10-radar-zero-wire-cve-insights.mdx:46"},
+      {"path":"src/assets/images/radar/radar-zero-wire-cve-headline-stats.png","sha256":"36838a3326b9e7924e7852b111280291669f264340ea0841f34c2d7acfe95363","bytes":85272,"autoSaved":59509,"q90Saved":59509,"literal":"src/content/changelog/radar/2026-12-10-radar-zero-wire-cve-insights.mdx:20"},
+      {"path":"src/assets/images/radar/radar-zero-wire-cve-insights.png","sha256":"5a2c7054f369490efd908e88f1c42b18429577a27285512bdd9c7b7619412138","bytes":205682,"autoSaved":124372,"q90Saved":124372,"literal":"src/content/changelog/radar/2026-12-10-radar-zero-wire-cve-insights.mdx:32"},
+      {"path":"src/assets/images/radar/radar-zero-wire-cve-top-lists.png","sha256":"169de8f2b18988ecf49e7e803160fd768f49b37b135a56491278b281ca5a09a4","bytes":240987,"autoSaved":168131,"q90Saved":168131,"literal":"src/content/changelog/radar/2026-12-10-radar-zero-wire-cve-insights.mdx:36"}
+    ],
+    "sources": [
+      {"path":"src/content/changelog/radar/2026-12-10-radar-zero-wire-cve-insights.mdx","sha256":"0993f7a2cae50e8b45545c62762f61e7ba76ba2ee4ecdd630d2ee1ea77668e9e"}
+    ]
+  },
+  {
+    "repo":"cloudflare/cloudflare-docs","sha":"549d5fc490b4134ea062d0c54f26219990468b32","pr":36163,"day":"2026-12-09","folder":"src/assets/images","scope":".","changes":"added png",
+    "images": [
+      {"path":"src/assets/images/changelog/access/public-path-overrides.png","sha256":"48da1298aef026a8dae4b29a46cde4e507cf058991b94f820e724e9f2ae4e512","bytes":49192,"autoSaved":34266,"q90Saved":34266,"literal":"src/content/changelog/access/2026-12-09-access-public-path-overrides.mdx:16"}
+    ],
+    "sources": [
+      {"path":"src/content/changelog/access/2026-12-09-access-public-path-overrides.mdx","sha256":"4bdfc09a3cfaa171e1ece8ec2dbfb3b28f6db2976bf08b5a829dacc09e7e83f2"},
+      {"path":"src/content/docs/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app.mdx","sha256":"39a729902b3617cd585cacb4517d6c79541f1c8750fc75ec1a55e34bc76c39ca"},
+      {"path":"src/content/docs/cloudflare-one/access-controls/policies/app-paths.mdx","sha256":"a88fb8668998ea0529d1637151c8f0a03fb17b09c98add1378c38e391d79359b"}
+    ]
+  },
+  {
+    "repo":"cloudflare/cloudflare-docs","sha":"80ecf7dbbcf4187ead289177a3e6bbdc126151e5","pr":36211,"day":"2026-12-08","folder":"src/assets/images","scope":".","changes":"removed svg",
+    "images": [],
+    "sources": []
+  },
+  {
+    "repo":"cloudflare/cloudflare-docs","sha":"4608c80b76c9d30e2c18cb0a2fe251019688b516","pr":36005,"day":"2026-12-08","folder":"src/assets/images","scope":".","changes":"added png",
+    "images": [
+      {"path":"src/assets/images/changelog/d1/index-recommendations-card.png","sha256":"6fcc20bf8d83fbd5acaeeb9705fce8729623b841f0c0dd466e7875d2ea7c9196","bytes":42280,"autoSaved":32266,"q90Saved":32266,"literal":"src/content/changelog/d1/2026-11-25-d1-index-recommendations.mdx:17"}
+    ],
+    "sources": [
+      {"path":"src/content/changelog/d1/2026-11-25-d1-index-recommendations.mdx","sha256":"56b00484fb39ac3b10c23e8df43d8c66d3baec793729f78fe84d410e232b1532"}
+    ]
+  },
+  {
+    "repo":"supabase/supabase","sha":"74fac61c688bdd6e82f8fee048b116742a1156fd","pr":55086,"day":"2026-12-11","folder":"apps/docs/public/img","scope":"apps/docs/","changes":"added png, added svg",
+    "images": [
+      {"path":"public/img/icons/dotnet-maui-icon.png","sha256":"5ffb2c6021b89d727360c4ac8d45961278be957f788385e2e1128d763b5d020f","bytes":6386,"autoSaved":0,"q90Saved":0,"served":"https://supabase.com/docs/img/icons/dotnet-maui-icon.png"}
+    ],
+    "sources": []
+  },
+  {
+    "repo":"supabase/supabase","sha":"7d4ddcd2a630546d684d0fdb5140a0c585f8867c","pr":54319,"day":"2026-12-08","folder":"apps/docs/public/img","scope":"apps/docs/","changes":"modified png, removed png",
+    "images": [
+      {"path":"public/img/guides/platform/aws-marketplace-onboarding-page--dark.png","sha256":"3b3db78e27325f1d351759ec0023e38ede4d969ea9e00124d81032eaa2d2b51f","bytes":154788,"autoSaved":125154,"q90Saved":125154,"literal":"content/guides/platform/aws-marketplace/account-setup.mdx:13","served":"https://supabase.com/docs/img/guides/platform/aws-marketplace-onboarding-page--dark.png"},
+      {"path":"public/img/guides/platform/aws-marketplace-onboarding-page--light.png","sha256":"86a92511e223da20b68b1f72f75b3f3a6f83edf6f1cd6cbdd65a780e76c5c228","bytes":134712,"autoSaved":99123,"q90Saved":99123,"literal":"content/guides/platform/aws-marketplace/account-setup.mdx:14","served":"https://supabase.com/docs/img/guides/platform/aws-marketplace-onboarding-page--light.png"},
+      {"path":"public/img/guides/platform/credit-balance--dark.png","sha256":"f68fc5cba684d5e97fe069f59cb5607106ea1fcf12ad5a666c01b4d2977f29e3","bytes":98286,"autoSaved":80403,"q90Saved":80403,"literal":"content/guides/platform/credits.mdx:14","served":"https://supabase.com/docs/img/guides/platform/credit-balance--dark.png"},
+      {"path":"public/img/guides/platform/credit-balance--light.png","sha256":"f26cb39e623135d22983724ec1cba78d9761b59c5b8519b280539108f39173aa","bytes":88238,"autoSaved":69025,"q90Saved":69025,"literal":"content/guides/platform/credits.mdx:13","served":"https://supabase.com/docs/img/guides/platform/credit-balance--light.png"},
+      {"path":"public/img/guides/platform/credit-top-up--dark.png","sha256":"e15be54e108c1ba1af5576a2ca08e80cc70d3c38a8d06435c5b1d5d76ebe702b","bytes":164996,"autoSaved":125975,"q90Saved":125975,"literal":"content/guides/platform/credits.mdx:53","served":"https://supabase.com/docs/img/guides/platform/credit-top-up--dark.png"},
+      {"path":"public/img/guides/platform/credit-top-up--light.png","sha256":"e814e96af811255e5cd022a76d6659afcd7701de2ec6445a60d7939434779557","bytes":145120,"autoSaved":100733,"q90Saved":100733,"literal":"content/guides/platform/credits.mdx:52","served":"https://supabase.com/docs/img/guides/platform/credit-top-up--light.png"},
+      {"path":"public/img/guides/platform/upgrade-to-pro-plan-modal--dark.png","sha256":"e2e607c572dcf0cdf9debc94974ebc6ebfcf4e3cc78981782e0dddb3d293384d","bytes":339416,"autoSaved":267300,"q90Saved":267300,"literal":"content/guides/platform/manage-your-subscription.mdx:23","served":"https://supabase.com/docs/img/guides/platform/upgrade-to-pro-plan-modal--dark.png"},
+      {"path":"public/img/guides/platform/upgrade-to-pro-plan-modal--light.png","sha256":"3a634d361f9c80ae5169cb85566b3a19727442eb8eac8b2866cdf82f78cba7ad","bytes":322681,"autoSaved":0,"q90Saved":241409,"literal":"content/guides/platform/manage-your-subscription.mdx:22","served":"https://supabase.com/docs/img/guides/platform/upgrade-to-pro-plan-modal--light.png"}
+    ],
+    "sources": [
+      {"path":"content/guides/platform/aws-marketplace/account-setup.mdx","sha256":"0de57959f6683ea9bd479260e0d103ed008f111a4e14a34f24d70ce7c86a754c"},
+      {"path":"content/guides/platform/aws-marketplace/getting-started.mdx","sha256":"38f650ebdd843ac669c303608a70e9c07095b880ea567f70240e0f0fb2a61488"},
+      {"path":"content/guides/platform/billing-faq.mdx","sha256":"a8a76a3c34db1654c88deca4b51ba7978b116cb39c0020699286e64cd3ddca52"},
+      {"path":"content/guides/platform/compute-and-disk.mdx","sha256":"122ecc774874d8367db5f5de14f05761c7a2988e946242661d284654034d6c01"},
+      {"path":"content/guides/platform/credits.mdx","sha256":"30c011377cf1d13c29acb477ab526432467869c32eef15af772830adb678e27d"},
+      {"path":"content/guides/platform/manage-your-subscription.mdx","sha256":"0386b2abec73a2f67fa7ea88b38c9cde7f043ac665116270bc81c4f5bea6f76e"},
+      {"path":"content/guides/platform/manage-your-usage/compute.mdx","sha256":"9f21413d75ce09c37a0cd0956e86505b84b23e78bbad34594b862bec1ca28528"},
+      {"path":"content/guides/platform/your-monthly-invoice.mdx","sha256":"af9f9ae7a16d2abf350c4186c7b47378be189454b0c6a4d3f6a5ab92942346ac"}
+    ]
+  },
+  {
+    "repo":"supabase/supabase","sha":"b53403e1d75cadc83fbf550ad16b413e2ff156a9","pr":54088,"day":"2026-12-01","folder":"apps/docs/public/img","scope":"apps/docs/","changes":"added svg",
+    "images": [],
+    "sources": []
+  },
+  {
+    "repo":"supabase/supabase","sha":"08753bf24f48a0a3d6c23d0ce6e40f29d555e249","pr":54302,"day":"2026-11-30","folder":"apps/docs/public/img","scope":"apps/docs/","changes":"modified png, removed png",
+    "images": [
+      {"path":"public/img/guides/platform/paused-dl-backup.png","sha256":"64814b0f13ac0db2780140172b9c6e06f23bdeaf6c1e31934a33eecbb4962640","bytes":12387,"autoSaved":7349,"q90Saved":7349,"literal":"content/guides/platform/upgrading.mdx:110","served":"https://supabase.com/docs/img/guides/platform/paused-dl-backup.png"},
+      {"path":"public/img/guides/platform/paused-dl-image-version.png","sha256":"63fd9dddb7db02df1bdb90e4345ce0f5d2eff375464a7f72aa09e973b30b5c19","bytes":11414,"autoSaved":8740,"q90Saved":8740,"literal":"content/guides/local-development/restoring-downloaded-backup.mdx:20","served":"https://supabase.com/docs/img/guides/platform/paused-dl-image-version.png"}
+    ],
+    "sources": [
+      {"path":"content/guides/local-development/restoring-downloaded-backup.mdx","sha256":"967ab364d8edee50f139950f53658b9e6e7ce783cd5354e7d087447efa5ed536"},
+      {"path":"content/guides/platform/upgrading.mdx","sha256":"a8a98fe239c9872f5e8161594da3dba73e66d09bca4756b8da3f03d35c704819"}
+    ]
+  },
+  {
+    "repo":"supabase/supabase","sha":"2d502511271e2720511f7bd608d299a03f400b19","pr":53418,"day":"2026-11-22","folder":"apps/docs/public/img","scope":"apps/docs/","changes":"modified png",
+    "images": [
+      {"path":"public/img/guides/database/connecting-to-postgres/how-connection-pooling-works--light.png","sha256":"fbf83c58c34118852f0a5a64e98b822b7d50609cdc455fddb38f73fee60ef2cf","bytes":32799,"autoSaved":18826,"q90Saved":18826,"served":"https://supabase.com/docs/img/guides/database/connecting-to-postgres/how-connection-pooling-works--light.png"},
+      {"path":"public/img/guides/database/connecting-to-postgres/how-connection-pooling-works.png","sha256":"079bd5dafb6cf1796441e74734819f2bb1dff74dd916b3dda7aa78474f8b20b1","bytes":32634,"autoSaved":16127,"q90Saved":16127,"served":"https://supabase.com/docs/img/guides/database/connecting-to-postgres/how-connection-pooling-works.png"}
+    ],
+    "sources": []
+  },
+  {
+    "repo":"supabase/supabase","sha":"1eb8684d6066c9c2e5a4918d2d52ce292bf622e1","pr":53540,"day":"2026-11-20","folder":"apps/docs/public/img","scope":"apps/docs/","changes":"modified png",
+    "images": [
+      {"path":"public/img/guides/platform/project-transfer-modal--light.png","sha256":"85f7a5c71d15342fb0f6fceb3f9aab0b45154e73d05ce9a91105ec44ff8e0fdc","bytes":147097,"autoSaved":99448,"q90Saved":99448,"literal":"content/guides/platform/project-transfer.mdx:72","served":"https://supabase.com/docs/img/guides/platform/project-transfer-modal--light.png"},
+      {"path":"public/img/guides/platform/project-transfer-modal.png","sha256":"9179750f40c857cb3875fa70d3606ac392f077cf2e2b545d106aef1717efe54e","bytes":162429,"autoSaved":118615,"q90Saved":118615,"literal":"content/guides/platform/project-transfer.mdx:73","served":"https://supabase.com/docs/img/guides/platform/project-transfer-modal.png"},
+      {"path":"public/img/guides/platform/project-transfer-overview--light.png","sha256":"45962395448b6530d83685bd3753d9f938129a0a5afcc6652f3ea033834f0b6c","bytes":51687,"autoSaved":37664,"q90Saved":37664,"literal":"content/guides/platform/project-transfer.mdx:60","served":"https://supabase.com/docs/img/guides/platform/project-transfer-overview--light.png"},
+      {"path":"public/img/guides/platform/project-transfer-overview.png","sha256":"115bff572d19aa35cbebf5977d9ca0a272496857bace7e335f2b79ac47669809","bytes":56383,"autoSaved":43286,"q90Saved":43286,"literal":"content/guides/platform/project-transfer.mdx:61","served":"https://supabase.com/docs/img/guides/platform/project-transfer-overview.png"}
+    ],
+    "sources": [
+      {"path":"content/guides/platform/project-transfer.mdx","sha256":"6e85f0ba8f833ba94ab43073c142ca582b062e18e3401f7dba56f8d17c98a7df"},
+      {"path":"content/guides/platform/project-transfer/pause-project.mdx","sha256":"0a731ff086dc8a00b530c53afccd5674624ae54b11707c706122ce3c0e7e9780"},
+      {"path":"content/guides/platform/project-transfer/requirements.mdx","sha256":"7844caefa42f2434a3426f78191ff7e20d0a5a0c05677772f0e1907b9a6310ca"},
+      {"path":"content/guides/platform/project-transfer/transfer-ownership.mdx","sha256":"11a56001ee910ee5bfb15ab46ffc6a513ad3940c799639199fb5e5c1dc7e0144"},
+      {"path":"content/guides/platform/project-transfer/troubleshooting.mdx","sha256":"f6518d0f95bae3dbf105c292375e290f2e21a3951f0091981245bbf75a169e14"},
+      {"path":"content/guides/platform/project-transfer/vercel-marketplace.mdx","sha256":"831b4e9b8a676541de3183edcb50ac8bb2fa210c6de55c84a407b2a0feeaf344"},
+      {"path":"content/guides/platform/project-transfer/what-changes.mdx","sha256":"6cc9f928496cc96faa852c696ca46c8657da3e3026afc9b28902ccc8485c760d"}
+    ]
+  },
+  {
+    "repo":"supabase/supabase","sha":"00c96d23f02380d1b24add3e63953e52c68a37ca","pr":53638,"day":"2026-11-19","folder":"apps/docs/public/img","scope":"apps/docs/","changes":"removed png",
+    "images": [],
+    "sources": []
+  },
+  {
+    "repo":"expo/expo","sha":"0261d99f10779801f99a0053e147d23e1d37c44d","pr":55224,"day":"2026-12-09","folder":"docs/public/static/images","scope":"docs/","changes":"added webp, removed png",
+    "images": [],
+    "sources": []
+  },
+  {
+    "repo":"expo/expo","sha":"ec6ad27cc7b322987915dc261e12b1e1963c987c","pr":55050,"day":"2026-12-09","folder":"docs/public/static/images","scope":"docs/","changes":"added webp",
+    "images": [],
+    "sources": []
+  },
+  {
+    "repo":"expo/expo","sha":"da3c2001a65ac387533b975b6f69708152752051","pr":54714,"day":"2026-12-04","folder":"docs/public/static/images","scope":"docs/","changes":"added png, modified webp, removed png",
+    "images": [
+      {"path":"public/static/images/eas-update/build-deployment-field-dark.png","sha256":"724bcfe76353bfb4c1bf18b7568ce97d52057506c261c20b6c772d1f515bfce8","bytes":43369,"autoSaved":35151,"q90Saved":35151,"literal":"pages/eas-update/debug.mdx:53","served":"https://docs.expo.dev/static/images/eas-update/build-deployment-field-dark.png"},
+      {"path":"public/static/images/eas-update/build-deployment-field.png","sha256":"34e8fc2549e9be16fbfb9c3df9bebbad74cdf99047302d3a87410e23d5e22349","bytes":43199,"autoSaved":35412,"q90Saved":35412,"literal":"pages/eas-update/debug.mdx:52","served":"https://docs.expo.dev/static/images/eas-update/build-deployment-field.png"},
+      {"path":"public/static/images/eas-update/channel-no-updates-dark.png","sha256":"d48b1de6638fa67a6280a421531fa255f8671a523c1d5bcf1b789f6d44e65125","bytes":27765,"autoSaved":22516,"q90Saved":22516,"literal":"pages/eas-update/debug.mdx:86","served":"https://docs.expo.dev/static/images/eas-update/channel-no-updates-dark.png"},
+      {"path":"public/static/images/eas-update/channel-no-updates.png","sha256":"1a73585f4b06222024528482562c2c9679b3e7447e2e85517f10929775e987fa","bytes":53784,"autoSaved":46469,"q90Saved":46469,"literal":"pages/eas-update/debug.mdx:85","served":"https://docs.expo.dev/static/images/eas-update/channel-no-updates.png"},
+      {"path":"public/static/images/eas-update/channel-unexpected-branch-dark.png","sha256":"298f321daaef9febcbe3e00f1fa70ef0f36931c921d95ebd3c4f1c195a893591","bytes":31213,"autoSaved":25175,"q90Saved":25175,"literal":"pages/eas-update/debug.mdx:75","served":"https://docs.expo.dev/static/images/eas-update/channel-unexpected-branch-dark.png"},
+      {"path":"public/static/images/eas-update/channel-unexpected-branch.png","sha256":"ac305607fcd02486c9f3c20f45193953dc1e906f3d19b9e3a0ef0d9f38e6d8d1","bytes":59966,"autoSaved":50890,"q90Saved":50890,"literal":"pages/eas-update/debug.mdx:74","served":"https://docs.expo.dev/static/images/eas-update/channel-unexpected-branch.png"},
+      {"path":"public/static/images/eas-update/over-the-air-updates-sidebar-dark.png","sha256":"407afb11c9ba1649e8c1b614c665a96d4d9f2b2bb6c6e61059d443bd477dc61f","bytes":50310,"autoSaved":40628,"q90Saved":40628,"literal":"pages/eas-update/debug.mdx:38","served":"https://docs.expo.dev/static/images/eas-update/over-the-air-updates-sidebar-dark.png"},
+      {"path":"public/static/images/eas-update/over-the-air-updates-sidebar.png","sha256":"1ee935780ce0c0d07304fbd4342751f5f1a321f803e9768e781e3ef4b84449aa","bytes":50185,"autoSaved":41547,"q90Saved":41547,"literal":"pages/eas-update/debug.mdx:37","served":"https://docs.expo.dev/static/images/eas-update/over-the-air-updates-sidebar.png"},
+      {"path":"public/static/images/eas-update/runtime-no-updates-dark.png","sha256":"b10127c6a7b6d5395d015fe8949da825b61725bcf153b5c20484fba5c421f645","bytes":102695,"autoSaved":87421,"q90Saved":87421,"literal":"pages/eas-update/debug.mdx:64","served":"https://docs.expo.dev/static/images/eas-update/runtime-no-updates-dark.png"},
+      {"path":"public/static/images/eas-update/runtime-no-updates.png","sha256":"a74649b62338c4913f29375327666e034f55817cb65831c9fd3577539a514177","bytes":102835,"autoSaved":85502,"q90Saved":85502,"literal":"pages/eas-update/debug.mdx:63","served":"https://docs.expo.dev/static/images/eas-update/runtime-no-updates.png"}
+    ],
+    "sources": [
+      {"path":"pages/eas-update/debug.mdx","sha256":"6057671a5e6c372512b18cb465abcba26621e493d756e232d144a13992781e30"},
+      {"path":"pages/eas-update/download-updates.mdx","sha256":"8c064b93d9e74b7235e644b26458c20714c28e69a29c77a0bdd7c6fe38dc672e"},
+      {"path":"pages/eas-update/introduction.mdx","sha256":"3eafa392fc28294be8981d726d8a2d40d9189b6217cd4dab44239560cbd1792b"},
+      {"path":"pages/eas-update/standalone-service.mdx","sha256":"763ebc50cfae54b4f1da2e4e1df3526d5766fdb1fcb1ab463d8504d891296c84"},
+      {"path":"pages/eas-update/store-privacy-declarations.mdx","sha256":"a339366938bff4c70a448f9833918aa63bcfdd806282261e34244ef4f110d38e"},
+      {"path":"pages/guides/using-logrocket.mdx","sha256":"63e19615063beb6da6e7d49ffb306ae9b77e24cf02b601596df2101fe166e957"},
+      {"path":"pages/guides/using-sentry.mdx","sha256":"3e84804f883d39a28059a89a61c60f2df888a9fb8f2c2b52be65e34d7e8bf85b"},
+      {"path":"pages/workflow/overview.mdx","sha256":"521d1730d092585156186094c27ad0807bd7f5c8f50b5c7008cb7cb29dabbcc8"}
+    ]
+  },
+  {
+    "repo":"expo/expo","sha":"6fcb003120082832745bf5106468892902312b22","pr":54582,"day":"2026-12-01","folder":"docs/public/static/images","scope":"docs/","changes":"modified webp",
+    "images": [],
+    "sources": []
+  },
+  {
+    "repo":"expo/expo","sha":"489912c9ae56bb37c691b6ff480bdedd97ff2ab9","pr":54078,"day":"2026-11-23","folder":"docs/public/static/images","scope":"docs/","changes":"modified webp",
+    "images": [],
+    "sources": []
+  },
+  {
+    "repo":"expo/expo","sha":"bb477eaaa8667869ad8fb72fa0e37724fb4bb3fd","pr":53743,"day":"2026-11-19","folder":"docs/public/static/images","scope":"docs/","changes":"added webp",
+    "images": [],
+    "sources": []
+  },
+  {
+    "repo":"expo/expo","sha":"af3d0d9ff058f069ccc77c8f1dcec720bc572996","pr":53783,"day":"2026-11-19","folder":"docs/public/static/images","scope":"docs/","changes":"added webp",
+    "images": [],
+    "sources": []
+  },
+  {
+    "repo":"github/docs","sha":"69d64e92e8a688d37d2b17dd7f10e41a2eed3945","pr":64974,"day":"2026-12-11","folder":"assets/images/help","scope":".","changes":"added svg",
+    "images": [],
+    "sources": []
+  },
+  {
+    "repo":"github/docs","sha":"9784e33bc8005fe0bcfe4916572e88dab6fd6f2a","pr":64915,"day":"2026-12-11","folder":"assets/images/help","scope":".","changes":"added svg",
+    "images": [],
+    "sources": []
+  },
+  {
+    "repo":"github/docs","sha":"756dd0496b9a5f2a120eb4860ffe22245865a35f","pr":64914,"day":"2026-12-11","folder":"assets/images/help","scope":".","changes":"added svg",
+    "images": [],
+    "sources": []
+  },
+  {
+    "repo":"github/docs","sha":"e80cfc9fbc778947a02fd7fff134dbbd2649a737","pr":64942,"day":"2026-12-09","folder":"assets/images/help","scope":".","changes":"added png",
+    "images": [
+      {"path":"assets/images/help/desktop/mac-commit-account-identity.png","sha256":"51a5340605727b8f9d7a166f33015ce9cfcf9c3e414fad7be7b6a9cef6a56836","bytes":40612,"autoSaved":10859,"q90Saved":10695,"where":"content/desktop/making-changes-in-a-branch/committing-and-reviewing-changes-to-your-project-in-github-desktop.md:110","served":"https://docs.github.com/assets/images/help/desktop/mac-commit-account-identity.png"},
+      {"path":"assets/images/help/desktop/mac-git-account-identities.png","sha256":"32c4ca08006ccc5ac61fa7faa7cc479eb8e6018882980bee28a1cd3fbfa6ee03","bytes":97146,"autoSaved":39419,"q90Saved":39419,"where":"content/desktop/configuring-and-customizing-github-desktop/configuring-git-for-github-desktop.md:80","served":"https://docs.github.com/assets/images/help/desktop/mac-git-account-identities.png"},
+      {"path":"assets/images/help/desktop/mac-git-global-identity.png","sha256":"a61124c6a8474a9bf300d5b4a64ab7930053184d225736eb3502aa98b6bcfc81","bytes":82531,"autoSaved":17868,"q90Saved":17868,"where":"content/desktop/configuring-and-customizing-github-desktop/configuring-git-for-github-desktop.md:43","served":"https://docs.github.com/assets/images/help/desktop/mac-git-global-identity.png"},
+      {"path":"assets/images/help/desktop/windows-commit-account-identity.png","sha256":"3ebf1646c44a0b2318b7ed2970503b6392fedef94043cd722412443b53cc14bf","bytes":90229,"autoSaved":62775,"q90Saved":62775,"where":"content/desktop/making-changes-in-a-branch/committing-and-reviewing-changes-to-your-project-in-github-desktop.md:116","served":"https://docs.github.com/assets/images/help/desktop/windows-commit-account-identity.png"},
+      {"path":"assets/images/help/desktop/windows-git-account-identities.png","sha256":"cf5d292f5d422834ceddea6c7d3b35660ccce8651b1faa58f6a3252ba38aa1ea","bytes":233281,"autoSaved":161558,"q90Saved":161558,"where":"content/desktop/configuring-and-customizing-github-desktop/configuring-git-for-github-desktop.md:96","served":"https://docs.github.com/assets/images/help/desktop/windows-git-account-identities.png"},
+      {"path":"assets/images/help/desktop/windows-git-global-identity.png","sha256":"ec566d104aa422c4d844be26b70503ce4beedf1a41659a16943ea5359d8ece53","bytes":189149,"autoSaved":131385,"q90Saved":131385,"where":"content/desktop/configuring-and-customizing-github-desktop/configuring-git-for-github-desktop.md:58","served":"https://docs.github.com/assets/images/help/desktop/windows-git-global-identity.png"}
+    ],
+    "sources": [
+      {"path":"content/desktop/configuring-and-customizing-github-desktop/configuring-git-for-github-desktop.md","sha256":"4396aa482d769b59b4a91556349e08abca6eaebfdfbd444902cec30a1bade5a5"},
+      {"path":"content/desktop/installing-and-authenticating-to-github-desktop/using-multiple-accounts-in-github-desktop.md","sha256":"cb780aceea92ca8e00781768ac3126df2c24516d5c258553de67350b46ec4bb0"},
+      {"path":"content/desktop/making-changes-in-a-branch/committing-and-reviewing-changes-to-your-project-in-github-desktop.md","sha256":"37d9020c6e2c6a15af3cdde75f2bd3a5a251fb1327a8b4068fec3b450cb4435f"},
+      {"path":"data/reusables/desktop/select-email-git-config.md","sha256":"f3a6fa27629381de3ad50466fdeb4dcd6355caa4c7f57d671657ea210b39994e"},
+      {"path":"data/reusables/desktop/update-email-address.md","sha256":"0b954ee93d9323263097386241ec48b3ebff93545848c1fb378b81ce8cf25cc0"}
+    ]
+  },
+  {
+    "repo":"github/docs","sha":"66c29386b717fce2e6e26dc6b201607d4e951a03","pr":65089,"day":"2026-12-09","folder":"assets/images/help","scope":".","changes":"added png",
+    "images": [
+      {"path":"assets/images/help/desktop/copilot-assisted-commit-button.png","sha256":"4d960ae8ae347d3e0787f860340198a9078753ab75efa4c0b571226332063611","bytes":212106,"autoSaved":152492,"q90Saved":152492,"where":"content/desktop/making-changes-in-a-branch/committing-changes-with-github-copilot-in-github-desktop.md:35","served":"https://docs.github.com/assets/images/help/desktop/copilot-assisted-commit-button.png"},
+      {"path":"assets/images/help/desktop/copilot-assisted-commit-mode-menu.png","sha256":"efb1172fa6ad5d99df334e484fd3b8ea3a6db689ccccf307429c77ad2110f3f0","bytes":182886,"autoSaved":131612,"q90Saved":131612,"where":"content/desktop/making-changes-in-a-branch/committing-changes-with-github-copilot-in-github-desktop.md:31","served":"https://docs.github.com/assets/images/help/desktop/copilot-assisted-commit-mode-menu.png"}
+    ],
+    "sources": [
+      {"path":"content/desktop/making-changes-in-a-branch/committing-and-reviewing-changes-to-your-project-in-github-desktop.md","sha256":"46d50842d594fef901a8226d5579dfad9bc67bde43974fbfc510f4de42bb9286"},
+      {"path":"content/desktop/making-changes-in-a-branch/committing-changes-with-github-copilot-in-github-desktop.md","sha256":"a7044bc367d8bc69f866355abab1e4adff5ae8b221eda8b6a8a6ed2c02dac7bc"},
+      {"path":"content/desktop/making-changes-in-a-branch/index.md","sha256":"6f7bf961a16be6e30ff2361fca0dca21f97e55f73963e4ef849079bc013d46ae"}
+    ]
+  },
+  {
+    "repo":"github/docs","sha":"65dd7b2beef6433440fbf4d3afd02bd3be9764ad","pr":64835,"day":"2026-11-23","folder":"assets/images/help","scope":".","changes":"removed png",
+    "images": [],
+    "sources": []
+  },
+  {
+    "repo":"github/docs","sha":"9a1b3bdd6343f3dc8eb2a41a9a2fb8d116e7a829","pr":64637,"day":"2026-11-20","folder":"assets/images/help","scope":".","changes":"added png",
+    "images": [
+      {"path":"assets/images/help/desktop/mac-accounts-multiple-accounts.png","sha256":"ab45ee02d0025bc2511c4d2fde4b93e15835dc20fe4b7392d6c71f43594fbe22","bytes":163485,"autoSaved":113980,"q90Saved":111615,"where":"content/desktop/installing-and-authenticating-to-github-desktop/using-multiple-accounts-in-github-desktop.md:34","served":"https://docs.github.com/assets/images/help/desktop/mac-accounts-multiple-accounts.png"},
+      {"path":"assets/images/help/desktop/mac-clone-repository-account-picker.png","sha256":"64c8d6002fb15c47ee86d86c677a274552b4389c006f480eb223032602e76ddf","bytes":72758,"autoSaved":51493,"q90Saved":51493,"where":"data/reusables/desktop/cloning-location-tab.md:5","served":"https://docs.github.com/assets/images/help/desktop/mac-clone-repository-account-picker.png"},
+      {"path":"assets/images/help/desktop/mac-clone-repository-list.png","sha256":"3229cd020e32aa7f8857ea2bb51505c3cd55a2e114478a7420ca9c491e58d24c","bytes":74455,"autoSaved":52229,"q90Saved":52229,"where":"data/reusables/desktop/cloning-repository-list.md:5","served":"https://docs.github.com/assets/images/help/desktop/mac-clone-repository-list.png"},
+      {"path":"assets/images/help/desktop/mac-clone-repository-url-tab.png","sha256":"12e6b405717f011e9d4c47ce7e3d2cc38d1682af4a4a77288dfc03f558dd05f9","bytes":48942,"autoSaved":35203,"q90Saved":35203,"where":"data/reusables/desktop/cloning-location-url-tab.md:5","served":"https://docs.github.com/assets/images/help/desktop/mac-clone-repository-url-tab.png"},
+      {"path":"assets/images/help/desktop/mac-repository-account-dialog.png","sha256":"04c5b57afe78a709a217a75ca42c1044ca111becb53bfba727fa55f4880e0273","bytes":53616,"autoSaved":41121,"q90Saved":41121,"where":"content/desktop/installing-and-authenticating-to-github-desktop/using-multiple-accounts-in-github-desktop.md:90","served":"https://docs.github.com/assets/images/help/desktop/mac-repository-account-dialog.png"},
+      {"path":"assets/images/help/desktop/mac-repository-list-account-submenu.png","sha256":"5fbd1ecf1dac3861dcf66edd4fa0bb5a89fd58c65d8652359a19db4b4c2cb83c","bytes":109665,"autoSaved":19752,"q90Saved":0,"served":"https://docs.github.com/assets/images/help/desktop/mac-repository-list-account-submenu.png"},
+      {"path":"assets/images/help/desktop/mac-repository-settings-account.png","sha256":"1e1680d1106ab3a72e06e38f1e2a0aa69995e77db45131d95140a42d16b98ea5","bytes":95831,"autoSaved":67960,"q90Saved":67960,"where":"content/desktop/installing-and-authenticating-to-github-desktop/using-multiple-accounts-in-github-desktop.md:115","served":"https://docs.github.com/assets/images/help/desktop/mac-repository-settings-account.png"},
+      {"path":"assets/images/help/desktop/mac-sign-out-account-dialog.png","sha256":"3b5270016657f9f65f5d5a8dd63bba6bd45cc4014b22d7eb03cfc4534f01c8d1","bytes":81842,"autoSaved":64007,"q90Saved":64007,"where":"content/desktop/installing-and-authenticating-to-github-desktop/using-multiple-accounts-in-github-desktop.md:163","served":"https://docs.github.com/assets/images/help/desktop/mac-sign-out-account-dialog.png"},
+      {"path":"assets/images/help/desktop/windows-accounts-multiple-accounts.png","sha256":"7ddb036ea9f88ebf3745b120ef3ec18ab769ffaedb8ae8eb03a9c8089f26357b","bytes":146930,"autoSaved":100529,"q90Saved":96310,"where":"content/desktop/installing-and-authenticating-to-github-desktop/using-multiple-accounts-in-github-desktop.md:49","served":"https://docs.github.com/assets/images/help/desktop/windows-accounts-multiple-accounts.png"},
+      {"path":"assets/images/help/desktop/windows-clone-repository-account-picker.png","sha256":"c13bfb5fbf0d4c8e3bdc860cce75800c2e9651572affa366b1f5b68586be7257","bytes":117892,"autoSaved":79909,"q90Saved":79909,"where":"data/reusables/desktop/cloning-location-tab.md:11","served":"https://docs.github.com/assets/images/help/desktop/windows-clone-repository-account-picker.png"},
+      {"path":"assets/images/help/desktop/windows-clone-repository-list.png","sha256":"7a31e52e86922e0469addcc31157b1d64a728f0b472a869a88d707ed09316eaa","bytes":123761,"autoSaved":89012,"q90Saved":89012,"where":"data/reusables/desktop/cloning-repository-list.md:11","served":"https://docs.github.com/assets/images/help/desktop/windows-clone-repository-list.png"},
+      {"path":"assets/images/help/desktop/windows-clone-repository-url-tab.png","sha256":"7f4c92a759505a3c1eb42a1bf978f346845b3680962855a9db5decab29c63f09","bytes":83654,"autoSaved":62521,"q90Saved":62521,"where":"data/reusables/desktop/cloning-location-url-tab.md:11","served":"https://docs.github.com/assets/images/help/desktop/windows-clone-repository-url-tab.png"},
+      {"path":"assets/images/help/desktop/windows-repository-account-dialog.png","sha256":"9f0b5e04695ba7e0ff8c898fce0ce4cc968f6a65085223374f773b16d79aca32","bytes":41834,"autoSaved":31517,"q90Saved":31517,"where":"content/desktop/installing-and-authenticating-to-github-desktop/using-multiple-accounts-in-github-desktop.md:96","served":"https://docs.github.com/assets/images/help/desktop/windows-repository-account-dialog.png"},
+      {"path":"assets/images/help/desktop/windows-repository-list-account-submenu.png","sha256":"1b13b931ba9d0e2c2331724d038f4aa782453df437a044f4820e1edc5d7e3e22","bytes":66066,"autoSaved":38123,"q90Saved":38123,"where":"content/desktop/installing-and-authenticating-to-github-desktop/using-multiple-accounts-in-github-desktop.md:144","served":"https://docs.github.com/assets/images/help/desktop/windows-repository-list-account-submenu.png"},
+      {"path":"assets/images/help/desktop/windows-repository-settings-account.png","sha256":"156e675b0d51ee5aaa10a98d53d5be2c881410a8bea29ba4bc660d4fe6d83fde","bytes":84560,"autoSaved":57531,"q90Saved":57531,"where":"content/desktop/installing-and-authenticating-to-github-desktop/using-multiple-accounts-in-github-desktop.md:121","served":"https://docs.github.com/assets/images/help/desktop/windows-repository-settings-account.png"},
+      {"path":"assets/images/help/desktop/windows-sign-out-account-dialog.png","sha256":"0a16173a0211201be9092004d64496122576c350b5eb84b1f7f217c71577561e","bytes":72985,"autoSaved":54874,"q90Saved":54874,"where":"content/desktop/installing-and-authenticating-to-github-desktop/using-multiple-accounts-in-github-desktop.md:178","served":"https://docs.github.com/assets/images/help/desktop/windows-sign-out-account-dialog.png"}
+    ],
+    "sources": [
+      {"path":"content/desktop/adding-and-cloning-repositories/adding-an-existing-project-to-github-using-github-desktop.md","sha256":"8dae2e881279b1823f27858a9d5a8b18ba6f938eb0125a65cddd91f313b84156"},
+      {"path":"content/desktop/adding-and-cloning-repositories/cloning-and-forking-repositories-from-github-desktop.md","sha256":"71833cefa9157b3ee5780c08e2e61fa84f3812d279090455ced2103eda72f499"},
+      {"path":"content/desktop/installing-and-authenticating-to-github-desktop/authenticating-to-github-in-github-desktop.md","sha256":"d935d89c2c12897266b08faba059465273a7741a4da5baa9ae7bf9181231d638"},
+      {"path":"content/desktop/installing-and-authenticating-to-github-desktop/index.md","sha256":"fdf052c57ccac2359c3fdf213c6f377430403cd2c27d205a333666facb4cd116"},
+      {"path":"content/desktop/installing-and-authenticating-to-github-desktop/using-multiple-accounts-in-github-desktop.md","sha256":"4ef195e0c99b858be281c119a2a8670d75dc6936b62c39a5b325372b2eb7fa44"},
+      {"path":"content/desktop/overview/creating-your-first-repository-using-github-desktop.md","sha256":"501e1b53a52ccccd1a49d9b04c1294902a5e822d51835b339a4aedcdfc6f1fa0"},
+      {"path":"data/reusables/desktop/cloning-location-tab.md","sha256":"7f3fb8d88ec57e131b3f8d4537950a5e180bffe293cd876f8bc11fe3856773de"},
+      {"path":"data/reusables/desktop/cloning-location-url-tab.md","sha256":"b3c6eb1b0db823534254bae58e390cf3db776561aee0f07a60374623bbc7c720"},
+      {"path":"data/reusables/desktop/cloning-repository-list.md","sha256":"cebdab294bb2a2afe55cd10df6389eeb515fc8de7b99ab280c4a60fffa4eb82e"},
+      {"path":"data/reusables/desktop/mac-click-sign-into.md","sha256":"a843963025823325257a9773ccfffc13d2149a377aa7786ff80e35bf0656e4a1"},
+      {"path":"data/reusables/desktop/windows-click-sign-into.md","sha256":"8e3f9ab0a6b2e8ffdab13be17d42de664b35a9b66ef69a0a67ec6287ccacbb07"}
+    ]
+  }
+]

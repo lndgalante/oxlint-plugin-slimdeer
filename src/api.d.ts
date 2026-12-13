@@ -3,7 +3,7 @@ import type { Buffer } from "node:buffer";
 
 /**
  * oxlint-plugin-slimdeer/api: the command's shrink for PNG and JPEG bytes in memory (docs/api.md).
- * New in 0.6.10.
+ * New in 0.7.0.
  */
 
 export interface CompressOptions {

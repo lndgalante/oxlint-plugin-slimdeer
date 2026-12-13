@@ -55,6 +55,7 @@ export async function prepareOssPr({ repoDir, paths = ["."], outDir, minScore = 
     const html = page(
       {
         cwd: basename(cwd),
+        bundle: true,
         date,
         target: undefined,
         cards,

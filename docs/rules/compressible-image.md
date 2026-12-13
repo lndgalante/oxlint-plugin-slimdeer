@@ -45,6 +45,8 @@ The automatic target picks a per-image quality around TinyPNG's level and never 
 
 Outside editors, a command-line lint prints a summary table on stderr (biggest saving first), lists unreferenced or non-JS/TS images (CSS, HTML, Next.js `app/` metadata files, Markdown, or unused files), and saves `node_modules/.cache/slimdeer/flagged.json` for `--review --flagged` and `--flagged`. A first lint that measures images and flags none prints a single verdict line naming the thresholds. Machine formats (`json`, `sarif`, `junit`, `checkstyle`, `gitlab`), `--quiet`, and `eslint --cache` omit the summary.
 
+In 0.7.0 the count and savings alongside `--flagged` cover the entire saved selection, including unreferenced images requested with `"flag"` or `"error"`. Keep `--lint-id` in the suggested review and shrink commands so a different lint cannot silently replace that selection. An incomplete run or ESLint `--cache` attempts to remove the old list. A failed update gives no new bulk command. Run a full lint again before using the list, especially if the directory was read-only.
+
 ## No warnings?
 
 Check in order:
@@ -113,11 +115,16 @@ Shared across files under `settings.slimdeer` (in `.oxlintrc.json`, an ESLint co
 | `aliases` | `tsconfig.json` / `jsconfig.json` `paths` (through `extends` & `references`) + `package.json` `"imports"` (`#...`), else `{ "@/": "src/", "~/": "src/" }` | Prefix-to-folder map, each folder relative to the project root or absolute (e.g., `"$lib/": "src/lib/"`, `"#assets/": "src/assets/"`). Setting it overrides automatic tsconfig/package.json reading. |
 | `cacheDir` | `node_modules/.cache/slimdeer` | Root-relative cache folder. Commit a custom folder like `.slimdeer` (Prettier-formatted JSON) to keep CI and fresh clones warm. |
 
+An exact local package import such as `"imports": { "#logo": "./src/logo.png" }` in `package.json` also works in 0.7.0. Use `import logo from "#logo"`, a re-export, a literal dynamic import or `require("#logo")`. An unrelated string like a fragment link `"#logo"` gets no diagnostic.
+
+[`settings.slimdeer.documentation`](../ci.md#optional-settings-in-070) controls links in GitHub check reports read with `--config`. The linter still resolves code using its own settings.
+
 ## The cache
 
 - **Content-addressed:** entries are keyed by SHA-256 of image bytes + engine output identity + target + format. Renamed or copied images reuse cached entries.
+- Cached measurements are checked for consistent sizes, outcomes, scores and targets. Lint and format comparisons can measure invalid entries again. A damaged same-format measurement can make `--check` exit 2. Remove that measurement and retry. Keep the `originals/` backup folder intact.
 - **Parallelism & memory:** uses up to 8 worker threads (`SLIMDEER_JOBS` overrides the worker cap) within an estimated memory budget of `min(totalMemory / 4, 4 GB)` (one core fewer in editors).
-- **Locking & timeouts:** one batch runs per project at a time under a heartbeat-refreshed lock (stale locks are taken over after 1 minute). A first run exceeding 15 minutes stops, caches completed work, and reports an `incomplete` diagnostic at the rule's severity.
+- **Locking & timeouts:** one batch runs per project at a time under a heartbeat-refreshed lock (stale locks are taken over after 1 minute). A first run exceeding 15 minutes stops and caches completed work. In 0.7.0 command-line lint reports a failed measurement batch, including a timeout or unexpected failure to decode an image, at the rule's severity. The diagnostic names one failed image when the worker could identify it. Incomplete runs withhold the bulk list. With `measure: "never"`, an uncached file is deliberately left unmeasured. Editors keep their background behavior.
 - **Git safety:** the default `node_modules/.cache/slimdeer` automatically gets a `.gitignore` (`*`); custom `cacheDir` folders do not.
 - For CI caching recipes (`cacheDir`, `actions/cache`, `--since`), see [CI and Pull Requests](../ci.md).
 
@@ -136,7 +143,7 @@ Shared across files under `settings.slimdeer` (in `.oxlintrc.json`, an ESLint co
 - **One-off inline suppression:** `// oxlint-disable-next-line slimdeer/compressible-image` or `/* oxlint-disable slimdeer/compressible-image */` … `/* oxlint-enable slimdeer/compressible-image */` (or `eslint-` equivalents). That reference stays out of the summary and `--flagged`. A different reference can still flag the same image.
 - **ESLint 9.24+ bulk suppressions** apply to errors. With the rule set to `"error"`, `npx eslint . --suppress-rule slimdeer/compressible-image` writes `eslint-suppressions.json`. Review and commit the file if you want the same allowances in CI. ESLint counts reports per source file and rule. Exceeding a count brings back every report in that group.
 
-In this checkout, the ESLint CLI summary and `--flagged` list honor those counts after all lint workers finish. An unsuppressed source can still flag a shared image. Use a JSON file for `--suppressions-location`. If the file cannot be read or a directory contains several suppression files, Slimdeer omits referenced images from the write list and prints a warning.
+The ESLint CLI summary and `--flagged` list honor those counts after all lint workers finish. An unsuppressed source can still flag a shared image. Use a JSON file for `--suppressions-location`. If the file cannot be read or a directory contains several suppression files, Slimdeer omits referenced images from the write list and prints a warning.
 
 The rule cannot see ESLint's final severity. An old allowance can still keep an image out of the list after you switch to warnings. Run ESLint without `--cache` to refresh the list, then check `--review --flagged` before a bulk shrink. Use `exclude` to keep an image out of the rule across sources.
 

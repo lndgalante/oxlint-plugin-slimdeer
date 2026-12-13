@@ -126,6 +126,8 @@ test("root action.yml runs zero-install PR image checks, emits ::warning annotat
     INPUT_SINCE: "",
     INPUT_CONFIG: "",
     INPUT_TARGET: "",
+    INPUT_MIN_SAVED_BYTES: "",
+    INPUT_MIN_SAVED_PERCENT: "",
     INPUT_FORMAT: "",
     INPUT_EXCLUDE: "",
     INPUT_CACHE_DIR: "",
@@ -154,6 +156,14 @@ test("root action.yml runs zero-install PR image checks, emits ::warning annotat
   });
   assert.equal(nonBlocking.status, 0, nonBlocking.stderr || nonBlocking.stdout);
   assert.equal(readFileSync(output, "utf8").trim(), "code=1");
+
+  // A team can explicitly reduce the number of findings without changing rule defaults.
+  for (const thresholds of [{ INPUT_MIN_SAVED_BYTES: "32768" }, { INPUT_MIN_SAVED_PERCENT: "100" }]) {
+    writeFileSync(output, "");
+    const quiet = spawnSync("bash", ["-e", "-c", script], { cwd, encoding: "utf8", env: { ...baseEnv, ...thresholds } });
+    assert.equal(quiet.status, 0, quiet.stderr || quiet.stdout);
+    assert.equal(readFileSync(output, "utf8").trim(), "code=0");
+  }
 
   // Paths containing spaces and code=2 LFS pointer error reporting in slimdeer.md
   mkdirSync(join(cwd, "public/my photos"), { recursive: true });

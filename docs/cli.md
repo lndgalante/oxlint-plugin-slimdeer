@@ -4,7 +4,7 @@
 
 [Check (`--check`)](#check-images-without-changing-them) · [JSON (`--json`)](#json) · [Review (`--review`)](#review-images-before-and-after) · [Shrink (`IMAGE...` / `--flagged`)](#how-to-fix-it) · [JSON with `-o`](#json-with--o) · [Undo a shrink](#undo-a-shrink) · [Setup (`--init`)](#setup-helper---init) · [WebP and AVIF](webp-avif.md) · [API for scripts](api.md)
 
-The Git range, preview verification and CI setup details below describe this checkout. See the [changelog](../CHANGELOG.md#unreleased) for changes pending release.
+See the [0.7.0 release notes](releases/0.7.0.md) for changes to Git ranges, preview verification and CI setup.
 
 ## Check images without changing them
 
@@ -27,7 +27,7 @@ npx oxlint-plugin-slimdeer --check --jobs 2 --json > images.json
 | `--min-saved-percent N` | `10` | Minimum saving in percent. With `--format`, of the shrink's size. |
 | `--exclude PATTERN` | none | File, folder or glob (`*`, `**`, `?`) relative to each image's package or current folder. Repeatable. |
 | `--cache-dir PATH` | `node_modules/.cache/slimdeer` | Cache folder from each package, or an absolute path. Copies existing local results into it. |
-| `--config FILE` | none | Read `target`, `minSavedBytes`, `minSavedPercent`, `exclude`, and `settings.slimdeer.cacheDir` from an oxlint JSON/JSONC config. Relative or absolute `extends` paths must resolve without a cycle. Package specifiers are skipped. Explicit CLI flags override the config (`--exclude` appends). |
+| `--config FILE` | none | Read `target`, `minSavedBytes`, `minSavedPercent`, `exclude`, `settings.slimdeer.cacheDir` and [source link settings](ci.md#optional-settings-in-070) for GitHub summaries from an oxlint JSON/JSONC config. Relative or absolute `extends` paths must resolve without a cycle. Package specifiers are skipped. Explicit CLI flags override the config (`--exclude` appends). |
 | `--staged` | off | Measure the PNG and JPEG bytes in Git's index (scoped to `cwd` or optional `[PATH...]`), including an image you edited or removed locally after staging it. |
 | `--since REF` | none | Check only PNGs and JPEGs added or changed since git `REF` (scoped to `cwd` or optional `[PATH...]`). A single ref is compared from its merge-base with `HEAD` to the working tree, untracked images that `.gitignore` doesn't leave out included; where there is no merge-base (a shallow clone), it warns on stderr and compares with `REF` itself. `A..B` compares A with B. `A...B` compares the merge base with B. Both read images and check for existing WebP or AVIF siblings in B, even if the working tree has changed. A pure rename isn't a change. |
 | `--stdin` | off | Read file or folder paths from stdin (NUL-separated if any NUL byte is present, else one per line, preserving spaces in filenames; a line in C's quotes, as `git diff --name-only` writes a non-ASCII name, is unquoted). |
@@ -43,6 +43,10 @@ In GitHub Actions (`GITHUB_ACTIONS=true`), a printed line that would start with 
 ### Packages, exclusions and odd files
 
 Without `--config`, `--check` does not load linter configuration. It walks nested packages (folders with their own `package.json`, unless it only sets `type` or `sideEffects`), using each package's own cache and lock. It skips hidden folders, `node_modules` and test snapshots everywhere, and build output, coverage and vendor folders (`dist`, `build`, `out`, `target`, `coverage`, `vendor`, `test-results`, `playwright-report`, `storybook-static`, `cypress`) in each package's own folder and its `public/` (Laravel's `public/build`); deeper, like `src/assets/vendor`, they are checked. Name a skipped folder to check it. Gatsby `public/` build output is left out unless named explicitly. Files inside slimdeer's cache folder (including kept originals) are skipped and listed in `leftOut[]`.
+
+**In 0.7.0**, these default folder exclusions also apply to Git candidates. Explicitly name a skipped folder or file to opt in. `--staged` uses package boundaries and framework dependencies from the index. Fixed ranges use those in B. A single ref includes untracked files and replacements of links by regular images, using the current working tree. The config file and GitHub source links still come from the checkout.
+
+Quote patterns when you want Slimdeer to expand them. `'public/*.png'` matches files directly in `public`. A directory named `art.png` does not bring its JPEG descendants into that match. `'public/**/*.png'` includes nested PNGs. An existing path is taken literally, even when its name contains `*` or `?`. Excluding a matching directory excludes its descendants. If a matching subtree cannot be read, a check reports an error and exits 2. A write stops before touching any image when expansion is incomplete.
 
 slimdeer 0.3.1's two known bugs (flat-color JPEGs, [slimdeer#10](https://github.com/heydeer/slimdeer/pull/10); PNG fades to transparent at explicit targets, [slimdeer#9](https://github.com/heydeer/slimdeer/pull/9)) are printed once on stderr with their `--exclude` escape hatch and do not cause exit `2`.
 
@@ -107,11 +111,13 @@ npx oxlint-plugin-slimdeer --review --staged --open
 
 For `--review --staged`, the working copy must match the staged image. For `--review --since A..B` or `A...B`, it must match the image in B. If it differs or is missing, review reports an error (exit `2`). You can still measure the snapshot with `--check`. For Git LFS, both commands need a checked-out image whose SHA-256 matches the pointer.
 
+**Copied commands in 0.7.0** include `--reviewed` with a value for each selected path. Copy the entire command and run it in the folder shown on the page. The CLI checks all originals, resolved paths, targets, formats and preview fingerprints in that command before starting a write. A changed file or unavailable preview requires a fresh review. The writer checks the file and resulting bytes again. Separate commands run independently. A later write failure does not roll back completed writes. Plain paths without `--reviewed` intentionally operate on the files currently on disk.
+
 A live review checks the original when serving it, switching quality and applying a selection. Each path in a duplicate group must still match. If a file changed, run `--review` again. Apply checks the last previewed target and verifies the output against that preview before writing. The page reports failures per card, so other selected cards can still succeed.
 
 - **Comparison controls:** drag the divider, focus it and use arrow keys, or **hold `Space` / `B` / “Hold for before”** to flicker cleanly between Before and After. Switch between Fit, 100%, 200% (up to 800% for small icons), and checks/white/black transparency backgrounds.
 - **Selection & follow-up:** tick or untick cards, filter or untick images below quality 80, and copy the generated shrink command (split automatically past 6000 characters for Windows). Unticked images surface a collapsed helper in the footer with a `--review ... --target 90` command and a ready-to-paste JSON `"exclude"` snippet.
-- **Preview reuse** checks the SHA-256 of the final file, including metadata and any mark. A missing, altered or older preview without a digest is regenerated as needed. Preview files and their digests stay in the local cache.
+- **Preview reuse** checks the SHA-256 of the final file, including metadata and any mark. Running review again regenerates a missing, altered or older preview without a digest. Preview files and their digests stay in the local cache.
 - **`--review --flagged`** shows only what the last lint in the current folder flagged, at each image's lint target, skipping images whose bytes changed since the lint.
 - **Exit codes:** `0` when the page was written or nothing needed review; `2` on usage errors, missing `--flagged` list, unreadable images, or a symlinked/unwritable review folder.
 
@@ -135,7 +141,8 @@ For scripts and build steps that write images themselves, the same shrink is an 
 
 - **Verified preview reuse:** if `--review` already generated a verified preview matching the image's bytes and target in the local cache, shrinking reuses those exact bytes immediately without re-running WASM.
 - **`-o OUT`:** writes to `OUT` (overwriting an existing file there, refusing the input image itself). `OUT`'s extension selects the output format (`.png`/`.jpg`/`.jpeg` for same-format shrink, `.webp`/`.avif` for copies). A PNG or JPEG `OUT` that git can't restore, and that isn't the command's own output, is copied first, as an image shrunk in place is ([Undo a shrink](#undo-a-shrink)), with the line that puts it back.
-- **`--flagged`:** reads `node_modules/.cache/slimdeer/flagged.json` written by the last lint in the same folder, skips images whose bytes changed since, and skips shared images with conflicting targets.
+- **`--flagged`** reads the last list saved to `node_modules/.cache/slimdeer/flagged.json` in this folder and skips images with changed bytes. The list omits shared images with conflicting targets.
+- **`--lint-id`** accompanies the bulk commands printed by lint in 0.7.0. It checks that the saved paths, keys, targets and cache locations still match that summary. A missing or different list stops the command with exit 2. Plain `--flagged` accepts whichever usable list is present. After an incomplete run, ESLint `--cache` or a warning about saving the list, run a full lint without `--cache` and copy the new command. If the directory is read-only, an older list may remain.
 - **Safety:** atomic temp-file writes, read-only files left untouched, duplicate/case-alias paths shrunk once, and symlinks preserved while updating their target.
 - **Exit codes:** `0` when every image was shrunk or skipped for a stated reason; `1` when an image failed, changed since lint, or hit a known engine bug; `2` on argument errors.
 
@@ -180,7 +187,7 @@ Prints instructions to enable editor warnings or image checks with the project's
 
 With `--write`, it merges into the `.oxlintrc.json` that governs the folder, looking up to the git repository's top (else the workspace's root): in a workspace package, that's the root's config, which a new one in the package would replace. Without one, it creates `.oxlintrc.json`. For ESLint, it creates `eslint.config.mjs` / `eslint.config.cjs` (adding JSX parsing when JSX or React/Preact/Solid/Qwik is detected) where no ESLint config governs the folder. For Biome, it adds `"check:images"` to `package.json`, keeping its indent and line endings. It never edits a config in code (`eslint.config.*`, `oxlint.config.ts`, `vite.config.ts`), nor JSONC with comments or trailing commas, and it creates no `eslint.config.mjs` next to an old-style `.eslintrc*` or a `package.json` `eslintConfig`, which ESLint 8.57 and later would then stop reading.
 
-Setup reuses a named Oxlint plugin, including one declared in a relative `extends` file. For example, an existing plugin named `photos` gets `photos/compressible-image`. Setup preserves any inherited rule severity and options. ESLint setup uses the package available to the config owner, including a project that only installs `eslint-plugin-slimdeer`. Install the dependency shown by `--init` before running the linter. If the shared config belongs to the workspace root, run the install command there.
+Setup reuses a named Oxlint plugin, including one declared in a relative `extends` file. For example, an existing plugin named `photos` gets `photos/compressible-image`. Setup preserves any inherited rule severity and options. ESLint setup uses the package available to the config owner, including a project that only installs `eslint-plugin-slimdeer`. Only an exact match to the generated ESLint starter counts as already set up. For a custom config, run `npx eslint --print-config src/index.js` with a real file and look for `slimdeer/compressible-image` at severity `1` or `2`. Install the dependency shown by `--init` before running the linter. If the shared config belongs to the workspace root, run the install command there.
 
 With `--skill`, copies the bundled `SKILL.md` into `.agents/skills/oxlint-plugin-slimdeer/SKILL.md` at the workspace or project root on Node 20+ without needing an external installer, and into `.claude/skills/oxlint-plugin-slimdeer/SKILL.md` too where that root has a `.claude` folder (Claude Code reads skills there). A `SKILL.md` there that differs from the bundled one (edited, or another version's) is left as it is unless `--force` is given.
 
@@ -191,9 +198,8 @@ Whenever it writes nothing, its output starts with `Nothing written:`, then says
 The [starter workflow](ci.md#0-zero-install-github-action) gives the job read access to the repository. It runs at quality 90 and reports findings without blocking a PR. Incomplete checks fail.
 
 ```sh
-# From this plugin checkout, pending release
-node bin/slimdeer.js --init --ci
-node bin/slimdeer.js --init --ci --write
+npx oxlint-plugin-slimdeer --init --ci
+npx oxlint-plugin-slimdeer --init --ci --write
 ```
 
 The first command prints the workflow. The second creates `.github/workflows/images.yml` at the Git root, falling back to the workspace or project folder outside Git. It leaves an existing `images.yml` or `images.yaml` untouched. If yours differs, compare the two and merge the changes you want. This mode only accepts `--write` and leaves linter configuration and skills alone.

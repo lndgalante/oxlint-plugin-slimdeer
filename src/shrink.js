@@ -36,7 +36,7 @@ export function shrink(input, output, target, lint, committed, reviewed) {
   if (inPlace && refused) return { text: `${refused}; left as is` };
   if (!inPlace) protectOriginal(named);
   const bytes = readFileSync(input);
-  assertReviewed(bytes, reviewed);
+  assertReviewed(bytes, reviewed, input);
   // -o's file that can't be written is named, or the line would blame the image, which is never written
   const put = (data) => {
     try {
@@ -320,7 +320,7 @@ function cachedPreview(bytes, target, folders, output) {
   const type = kind(bytes);
   if (!type) return null;
   const k = key(bytes, target);
-  const entry = readFirst(k, ...folders);
+  const entry = readFirst(k, { original: bytes.length }, ...folders);
   if (!entry || !valid(entry, bytes.length) || !saves(entry.outcome) || entry.compressed >= bytes.length) return null;
   const [w1, h1, f1] = dimensions(bytes, type);
   // slimdeer's file for this image: marked, of its size, turned or not as keepMetadata() turns it

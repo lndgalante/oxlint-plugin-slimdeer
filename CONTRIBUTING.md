@@ -45,10 +45,12 @@ Each release publishes two packages at the same version: oxlint-plugin-slimdeer,
 
 If the wrapper didn't publish, fix the cause (usually its trusted publisher) and use "Re-run failed jobs": the main package is skipped because npm has it, and the wrapper is published. If both packages published but a later step failed, run the Release workflow by hand (Actions > Release > Run workflow) with that tag. It verifies the published packages and creates the GitHub Release if needed. A manual run does not publish packages.
 
+The publish job serializes npm releases. Before either upload, `scripts/release-plan.js` checks both public npm records, verifies the wrapper pin and skips exact versions already present. A registry failure, inconsistent metadata or an older unpublished stable version stops the job. Check both `latest` tags before retrying. A partial release can resume if the missing package is still safe to publish. No credentials are needed for the read-only lookups.
+
 A stable release can advance its major Action tag when the new commit descends from the old one. Rerunning an older release leaves the newer tag alone. Investigate a version or history mismatch before considering a separate manual rollback.
 
 ### Check the public instructions
 
 - Run `npm run check:published` at the released commit. It installs both exact versions into a temporary project, compiles the API types and runs the CLI, rule, workflow preview and wrapper-only setup. Compare `npm view oxlint-plugin-slimdeer version` and `npm view eslint-plugin-slimdeer version` with the intended stable release.
 - For a stable release, check `git ls-remote --tags origin refs/tags/v0` against the intended stable commit. Check the hook tag in [the CI guide](docs/ci.md) and remove pending-release labels only for features people can install.
-- Compare the [homepage instructions](docs/website/README.md) and [demo](https://imagelint.dev/demo/) with the installed CLI. Verify the copy buttons, complete workflow and available quality controls. The homepage and demo have separate deployment paths.
+- Run `npm run check:demo` to verify the served page and every original and preview against a fresh build. Compare the [homepage instructions](docs/website/README.md) and [demo](https://lndgalante.github.io/oxlint-plugin-slimdeer/) with the installed CLI. Verify the copy buttons, complete workflow and available quality controls. The homepage and demo have separate deployment paths.

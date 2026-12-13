@@ -1,6 +1,6 @@
 {
   "name": "oxlint-plugin-slimdeer",
-  "version": "0.6.10",
+  "version": "0.7.0",
   "description": "Image linter: an oxlint plugin and ESLint plugin that flags PNG and JPEG images that could be at least 10% and 4 KiB smaller (lossy, local, no upload). Its CLI shows before and after, shrinks the ones you pick, or writes WebP and AVIF copies.",
   "keywords": [
     "oxlint",
@@ -62,8 +62,10 @@
     "lint": "oxlint --deny-warnings src bin scripts packages test bench .github",
     "check:package": "node scripts/check-package.js",
     "build:demo": "node scripts/build-demo.js",
+    "check:demo": "node scripts/check-demo.js",
     "oss:pr": "node scripts/prepare-oss-pr.js",
     "bench": "node bench/run.js",
+    "bench:startup": "node bench/startup.js",
     "check:published": "node scripts/check-package.js --published",
     "version": "node scripts/sync-version.js"
   },
@@ -81,7 +83,7 @@
   },
   "devDependencies": {
     "@types/node": "24.19.2",
-    "eslint": "10.14.0",
+    "eslint": "10.17.0",
     "oxlint": "1.90.0",
     "typescript": "5.9.3",
     "vue-eslint-parser": "10.5.1"

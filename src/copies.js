@@ -56,7 +56,7 @@ export function firstCopy(seen, output, image, entry = image) {
  * per image, then what still names the originals. Resolves the exit code: with `output`, 0 only when
  * it wrote that file; else 0 when each image was written or left out for a reason it named.
  */
-export async function writeCopies(images, { format, target, output, jobs: maxWorkers }) {
+export async function writeCopies(images, { format, target, output, jobs: maxWorkers, proofs }) {
   const { name } = FORMATS[format];
   const mode = output === undefined ? "sibling" : "named";
   const several = images.length > 1;
@@ -86,7 +86,7 @@ export async function writeCopies(images, { format, target, output, jobs: maxWor
 
   const jobs = images.map((image) => {
     const out = several || output === undefined ? copyOf(image, format) : output;
-    return { image, out, file: image, message: { file: image, target, format, out, mode } };
+    return { image, out, file: image, message: { file: image, target, format, out, mode, reviewed: proofs?.get(image) } };
   });
   const died = await eachImage(jobs, { done: (job, result) => report(job.image, job.out, result), format, workers: maxWorkers });
   if (died) {

@@ -2,7 +2,7 @@
 
 `oxlint-plugin-slimdeer/api` compresses PNG and JPEG bytes in memory with the command's engine, targets and output ([CLI Reference](cli.md)), for build steps and scripts that write images themselves. It reads and writes no file, keeps no cache, and asks git nothing.
 
-**Requires 0.6.10 or later.** Earlier packages support the [CLI](cli.md#how-to-fix-it). See [Stability](#stability) for what may change.
+**Requires 0.7.0 or later.** Earlier packages support the [CLI](cli.md#how-to-fix-it). See [Stability](#stability) for what may change.
 
 ```js
 import { readFile, writeFile } from "node:fs/promises";
@@ -21,6 +21,32 @@ if (["hit", "lossless", "exact"].includes(result.outcome)) {
 TypeScript projects need Node declarations for the returned `Buffer`. Install them with `npm install --save-dev @types/node` if your project doesn't have them yet.
 
 The API copies the input synchronously, so you can reuse or transfer your buffer immediately. The first call also loads and compiles the WebAssembly module on the calling thread. A shared worker handles compression one call at a time, in submission order. An idle engine doesn't keep the process running, but it keeps the memory its biggest image needed (WebAssembly memory never shrinks) until [`close()`](#close).
+
+## Process a folder without queuing every image
+
+Await one image before reading the next. Queuing a whole folder at once would retain a copy of every pending input while the worker processes one at a time. This script prints candidates and leaves files alone.
+
+```js
+import { readFile, readdir } from "node:fs/promises";
+import { join } from "node:path";
+import { close, compress } from "oxlint-plugin-slimdeer/api";
+
+const folder = "public";
+try {
+  for (const entry of await readdir(folder, { withFileTypes: true })) {
+    if (!entry.isFile() || !/\.(png|jpe?g)$/i.test(entry.name)) continue;
+    const file = join(folder, entry.name);
+    const result = await compress(await readFile(file), { target: 90 });
+    if (["hit", "lossless", "exact"].includes(result.outcome)) {
+      console.log(file, result.original - result.compressed, "bytes smaller");
+    }
+  }
+} finally {
+  await close();
+}
+```
+
+Call `close()` only when your script owns the worker and all callers have finished.
 
 ## `compress(input, options?)`
 

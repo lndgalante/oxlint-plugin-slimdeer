@@ -10,6 +10,18 @@ import { loadConfig } from "../src/config.js";
 import { initGuide, quickStart, writeInit } from "../src/setup.js";
 import { board, eslint, names, oxlint, plugin, project, slimdeer } from "./helpers.js";
 
+test("source link settings accept declared prefixes and components, never an external base URL", () => {
+  const dir = project({ images: [] });
+  const file = join(dir, ".oxlintrc.json");
+  const configure = (documentation) => {
+    writeFileSync(file, JSON.stringify({ settings: { slimdeer: { documentation, aliases: { "~/": "src/" } } } }));
+    return loadConfig(file);
+  };
+  assert.deepEqual(configure({ basePath: "/docs", components: ["Image"] }).documentation, { basePath: "/docs", components: ["Image"], aliases: { "~/": "src/" } });
+  for (const value of ["..", "//host/", "/../", "https://site/", "/bad?x"]) assert.throws(() => configure({ basePath: value }), /documentation\.basePath/);
+  for (const value of ["Image", [42], ["*"]]) assert.throws(() => configure({ components: value }), /documentation\.components/);
+});
+
 test("loadConfig parses JSONC, relative extends, renamed jsPlugins and settings.slimdeer.cacheDir", () => {
   const dir = project({
     images: [],
@@ -347,6 +359,25 @@ test("--init --write in a workspace package merges into the config above it, whi
   assert.equal(readFileSync(join(eslintDir, "eslint.config.js"), "utf8"), config);
 });
 
+test("ESLint setup verifies the generated starter but never treats comments or unused imports as proof", () => {
+  const dir = project({ images: [], files: { "package.json": JSON.stringify({ devDependencies: { eslint: "^10" } }) } });
+  unlinkSync(join(dir, ".oxlintrc.json"));
+  unlinkSync(join(dir, "eslint.config.js"));
+  const file = join(dir, "eslint.config.mjs");
+  assert.equal(writeInit(dir, {}).done, true);
+  assert.match(writeInit(dir, {}).text, /matches Slimdeer's starter config/);
+  for (const text of ["// npm install eslint-plugin-slimdeer", 'import slimdeer from "oxlint-plugin-slimdeer";', 'throw new Error("never execute user config");']) {
+    const contents = text + "\nexport default [{}];\n";
+    writeFileSync(file, contents);
+    const run = slimdeer(dir, "--init", "--write");
+    assert.equal(run.status, 1, run.stderr);
+    assert.match(run.stdout, /--print-config src\/index\.js/);
+    assert.match(run.stdout, /slimdeer\/compressible-image/);
+    assert.doesNotMatch(run.stdout, /already references|already configures/);
+    assert.equal(readFileSync(file, "utf8"), contents);
+  }
+});
+
 test("--init --write leaves an old-style ESLint config alone, which a new eslint.config.mjs would switch off", () => {
   for (const [files, named] of [
     [{ ".eslintrc.json": JSON.stringify({ rules: { eqeqeq: "error" } }) }, /^Nothing written: \.eslintrc\.json is an old-style ESLint config/],
@@ -517,7 +548,7 @@ test("--init --ci previews the same read-only PR workflow as the guides, and --w
   assert.match(preview.stdout, /on: pull_request\npermissions:\n  contents: read/);
   assert.match(preview.stdout, /fail-on-findings: "false"/);
   assert.doesNotMatch(preview.stdout, /pull-requests: write|npm install|comment:|pull_request_target/);
-  for (const file of ["README.md", "docs/ci.md"]) {
+  for (const file of ["README.md", "docs/ci.md", "docs/check-screenshots-in-pull-requests.md"]) {
     const guide = readFileSync(join(plugin, file), "utf8").replaceAll("\r\n", "\n");
     assert.ok(guide.includes(preview.stdout), file);
   }
@@ -525,6 +556,7 @@ test("--init --ci previews the same read-only PR workflow as the guides, and --w
   const patch = readFileSync(join(plugin, "docs/website/imagelint.dev.patch"), "utf8");
   const additions = patch.split(/\r?\n/).filter((line) => line.startsWith("+")).map((line) => line.slice(1)).join("\n");
   assert.ok(additions.includes(`<pre><code>${preview.stdout.trimEnd()}</code></pre>`));
+  assert.equal(additions.split('href="https://lndgalante.github.io/oxlint-plugin-slimdeer/"').length - 1, 4);
   assert.doesNotMatch(additions, /\bnpx slimdeer\b|data-copy=|--skill --write/);
   for (const args of [["--ci"], ["--init", "--ci", "--force"], ["--init", "--ci", "--skill"], ["--init", "--ci", "--check"], ["--init", "--ci", "public"]]) {
     assert.equal(slimdeer(cwd, ...args).status, 2, args.join(" "));

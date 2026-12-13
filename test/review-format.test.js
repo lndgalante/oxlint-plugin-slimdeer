@@ -18,7 +18,7 @@ import { flaggedList } from "../src/flagged.js";
 import { mark } from "../src/marker.js";
 import { page } from "../src/review-page.js";
 import { shrinkCommand, size, smaller } from "../src/text.js";
-import { gradient, oxlintSummary, plugin, project, slimdeer } from "./helpers.js";
+import { gradient, oxlintSummary, plugin, project, slimdeer, visibleCommand } from "./helpers.js";
 
 const BALL = "src/assets/crystal-ball.png";
 const HERO = "public/hero.png";
@@ -146,8 +146,8 @@ test("--review --format webp writes a page of the copies that beat their own shr
   // the bar: the tally, the command --check gives to write them, and what it does
   assert.ok(text.includes(`<p id="tally" aria-live="polite">3 of 3 images ticked: as WebP, could save 641 kB (793 kB → 152 kB, 81% smaller)</p>`));
   const check = slimdeer(dir, "--check", "--format", "webp");
-  assert.equal(command, check.stdout.trim().split("\n").at(-1).replace(/^.*?, run: /, ""));
-  assert.equal(command, "npx oxlint-plugin-slimdeer public/hero.png src/assets/diagram.png src/assets/crystal-ball.png --format webp");
+  assert.equal(visibleCommand(command), check.stdout.trim().split("\n").at(-1).replace(/^.*?, run: /, ""));
+  assert.equal(visibleCommand(command), "npx oxlint-plugin-slimdeer public/hero.png src/assets/diagram.png src/assets/crystal-ball.png --format webp");
   assert.ok(text.includes(`<span id="say">To write them, run this</span>`));
   assert.ok(text.includes(`</pre><button type="button" id="copy">Copy</button></div>\n<p class="writes">It writes each one as a new .webp file next to its original, which stays, then lists the lines of code that still name the originals.</p>`));
   // what isn't here, as the terminal says it, with the sizes
@@ -163,7 +163,7 @@ test("--review --format webp writes a page of the copies that beat their own shr
   // the page's own script: as the bar changes
   const { commands, tally, instruction } = run(script);
   assert.equal(spaced(tally(data, [true, false, true])), "2 of 3 images ticked: as WebP, could save 448 kB (545 kB → 97 kB, 82% smaller)");
-  assert.equal(commands(data, [false, true, false]).lines[0], shrinkCommand([DIAGRAM], undefined, process.platform, "webp").text);
+  assert.equal(visibleCommand(commands(data, [false, true, false]).lines[0]), shrinkCommand([DIAGRAM], undefined, process.platform, "webp").text);
   assert.equal(instruction(data, 1, 1, ""), "To write it, run this");
   assert.equal(instruction(data, 0, 0, ""), "Tick the images to write, and the command that writes them appears here.");
   // the policy stays as strict: no inline handler, nothing from the network
@@ -210,7 +210,7 @@ test("the page's command names the copies in the order --check's does: the bigge
   const args = ["--format", "webp", "--min-saved-bytes", "0", "--min-saved-percent", "0"];
   assert.equal(review(dir, ...args).status, 0);
   const { command } = parse(html(dir));
-  assert.equal(command, slimdeer(dir, "--check", ...args).stdout.trim().split("\n").at(-1).replace(/^.*?, run: /, ""));
+  assert.equal(visibleCommand(command), slimdeer(dir, "--check", ...args).stdout.trim().split("\n").at(-1).replace(/^.*?, run: /, ""));
   // the photo saves more in all than the crystal ball, which saves more beyond its shrink
   assert.match(command, / src\/assets\/crystal-ball\.png public\/photo\.jpg /);
 });
@@ -250,7 +250,7 @@ test("an image with a file where its copy would go isn't on the page, which says
   const { data, script, cards, command } = parse(text);
   assert.deepEqual(cards.map(({ path, also, pick }) => [path, also, pick]), [[DIAGRAM, [], "Write as WebP"], ["public/ball-copy.png", [BALL], "Write all 2 as WebP"]]);
   assert.equal(cards[1].facts, "87% smaller, 35 kB → 4.8 kB each · Quality 87/100: looks the same side by side · Shrunk as PNG at the same quality: 11 kB");
-  assert.equal(command, "npx oxlint-plugin-slimdeer src/assets/diagram.png public/ball-copy.png src/assets/crystal-ball.png --format webp");
+  assert.equal(visibleCommand(command), "npx oxlint-plugin-slimdeer src/assets/diagram.png public/ball-copy.png src/assets/crystal-ball.png --format webp");
   assert.ok(text.includes(`<p id="tally" aria-live="polite">3 of 3 images ticked: as WebP, could save 254 kB (319 kB → 64 kB, 80% smaller)</p>`), text);
   // each copy of the ball counts, as it would be shrunk in place too
   assert.ok(text.includes(`<p class="sum">319 kB → 64 kB, 80% smaller; shrunk in place at the same quality, they would be 85 kB</p>`), text);
@@ -262,7 +262,7 @@ test("an image with a file where its copy would go isn't on the page, which says
 
   // the ball's card ticked alone: its command writes both copies as its one preview
   const [ball] = run(script).commands(data, [false, true]).lines;
-  assert.equal(ball, "npx oxlint-plugin-slimdeer public/ball-copy.png src/assets/crystal-ball.png --format webp");
+  assert.equal(visibleCommand(ball), "npx oxlint-plugin-slimdeer public/ball-copy.png src/assets/crystal-ball.png --format webp");
   runCommand(dir, ball);
   for (const copy of ["public/ball-copy.webp", "src/assets/crystal-ball.webp"]) assert.equal(sha(join(dir, copy)), sha(join(reviewFolder(dir), cards[1].after)), copy);
 });
@@ -374,7 +374,7 @@ test("as AVIF at a target given, a tiny image's page names the target, the shrin
   assert.ok(text.includes("<div><dt>Format</dt><dd>AVIF, written next to the original, which stays</dd></div>\n<div><dt>Target</dt><dd>quality 80 (<code>--target 80</code>)</dd></div>"));
   assert.match(cards[0].facts, /^\d+% smaller, .* · Quality \d+\/100: looks .* · As PNG, no smaller file reaches --target 80$/);
   assert.equal(cards[0].labels[1], `After (AVIF) ${size(copy)}`);
-  assert.equal(command, "npx oxlint-plugin-slimdeer public/og-image.png --target 80 --format avif");
+  assert.equal(visibleCommand(command), "npx oxlint-plugin-slimdeer public/og-image.png --target 80 --format avif");
   assert.ok(text.includes(`<ul class="cautions"><li>This project depends on vite-imagetools, which can serve images as WebP by itself; convert only images it doesn't serve, or they go through a second lossy pass.</li><li><code>public/og-image.png</code> looks like a share image or an icon by its name; in a December 2024 test, link previews on X, LinkedIn, Slack and iMessage didn't show AVIF, so keep a PNG or JPEG for those.</li></ul>`));
   // where the browser can't show AVIF, the page script says so in the image's place: no inline handler
   assert.match(script, /image\.addEventListener\("error", say\)/);
@@ -402,7 +402,14 @@ test("--review --flagged --format webp after a lint shows what the lint flagged 
   assert.deepEqual(flagged.stdout.split("\n").slice(0, 2), ["slimdeer: as WebP, 1 image could be 31 kB smaller (35 kB → 4.8 kB, 87% smaller); shrunk in place at the same quality, it would be 11 kB. Images unchanged.", fire]);
   const { cards, command } = parse(html(linted));
   assert.deepEqual(cards.map(({ path }) => path), [BALL]);
-  assert.equal(command, "npx oxlint-plugin-slimdeer src/assets/crystal-ball.png --format webp");
+  assert.equal(visibleCommand(command), "npx oxlint-plugin-slimdeer src/assets/crystal-ball.png --format webp");
+  const saved = readFileSync(join(linted, BALL));
+  writeFileSync(join(linted, BALL), Buffer.concat([saved, Buffer.from("changed")]));
+  const stale = slimdeer(linted, ...command.split(" ").slice(2));
+  assert.equal(stale.status, 2, stale.stderr);
+  assert.match(stale.stderr, /changed since review/);
+  assert.equal(existsSync(join(linted, "src/assets/crystal-ball.webp")), false);
+  writeFileSync(join(linted, BALL), saved);
   runCommand(linted, command);
   assert.equal(sha(join(linted, "src/assets/crystal-ball.webp")), sha(join(reviewFolder(linted), cards[0].after)));
 
@@ -432,7 +439,7 @@ test("a review with only conflicting WebP destinations can review either origina
   for (const file of ["poster.jpg", "poster.png"]) {
     const one = review(dir, ...args, file);
     assert.equal(one.status, 0, one.stderr);
-    assert.equal(parse(html(dir)).command, `npx oxlint-plugin-slimdeer ${file} --format webp`);
+    assert.equal(visibleCommand(parse(html(dir)).command), `npx oxlint-plugin-slimdeer ${file} --format webp`);
   }
   runCommand(dir, parse(html(dir)).command);
   assert.equal(existsSync(join(dir, "poster.webp")), true);
@@ -452,7 +459,7 @@ test("a flagged review catches conflicting copy names across different quality t
   assert.match(shown.stderr, /^poster\.png: .*poster\.webp/m);
   const { cards, command } = parse(html(dir));
   assert.deepEqual(cards.map(({ path }) => path), ["other/poster.png"]);
-  assert.equal(command, "npx oxlint-plugin-slimdeer other/poster.png --target 75 --format webp");
+  assert.equal(visibleCommand(command), "npx oxlint-plugin-slimdeer other/poster.png --target 75 --format webp");
   assert.ok(html(dir).includes("poster.jpg also writes poster.webp"));
 });
 
@@ -479,7 +486,7 @@ test("--review --flagged --format names what it leaves out at each target the li
   assert.ok(text.includes(`<summary>1 image isn&#39;t here: as WebP it would be no smaller than shrinking it in place.</summary>\n<ul><li><code>public/a.png</code>: ${size(a - 19000)} as WebP, ${size(a - 20000)} shrunk in place</li></ul>\n<p>To see it shrunk in place first (below quality 80), run:</p>\n<pre>npx oxlint-plugin-slimdeer --review public/a.png --target 70</pre>\n<p>Then, to shrink it in place, run:</p>\n<pre>npx oxlint-plugin-slimdeer public/a.png --target 70</pre>`), text);
   assert.ok(text.includes(`<summary>1 image isn&#39;t here: as WebP, no file reaches --target 80.</summary>\n<ul><li><code>public/b.png</code>: best quality 78/100</li></ul>`), text);
   assert.ok(text.includes(`<ul class="cautions"><li>This project depends on astro, which can serve images as WebP by itself; convert only images it doesn't serve, or they go through a second lossy pass.</li></ul>`), text);
-  assert.equal(parse(text).command, "npx oxlint-plugin-slimdeer public/c.png --target 80 --format webp");
+  assert.equal(visibleCommand(parse(text).command), "npx oxlint-plugin-slimdeer public/c.png --target 80 --format webp");
 
   // with c's copy there, no page: --check's words, each target's, then the caution
   writeFileSync(join(dir, "public/c.webp"), "");

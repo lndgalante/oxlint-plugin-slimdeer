@@ -2,6 +2,8 @@
 
 The GitHub Action checks changed images without installing project dependencies. It works in any repository. You can also run [the CLI](#1-fast-pr-only-check-no-committed-cache-needed) or your existing linter.
 
+[Try one screenshot and check the last month of changes](check-screenshots-in-pull-requests.md) before adding a workflow.
+
 ## 0. Zero-install GitHub Action
 
 Save this file as `.github/workflows/images.yml` and open a pull request that changes a PNG or JPEG. Check the annotations on the diff and the savings table in the job summary. The job reads the checkout, runs the bundled WebAssembly engine on the runner, and leaves every image unchanged.
@@ -33,15 +35,23 @@ The example uses the **report-only** setting and a quality target of 90 for scre
 - **Git LFS** projects should add `lfs: true` to the checkout step. Include `paths` under the image step to focus on a folder, such as `docs`.
 - **Versions** follow stable releases of major zero via `@v0`. For reproducible builds, replace it with a reviewed commit SHA. Full checkout history also supports older Action versions and private repos with persisted credentials disabled.
 
-**In this checkout, pending release**, `node bin/slimdeer.js --init --ci` prints this workflow. Add `--write` to create it. An existing workflow stays untouched.
+`npx oxlint-plugin-slimdeer --init --ci` prints this workflow. Add `--write` to create it. An existing workflow stays untouched.
 
 ### Which changes count
 
-The Action in this checkout compares a PR merge commit with its first parent (`HEAD^1..HEAD`). On `push` it starts from `github.event.before` and on `merge_group` from `base_sha`. On a new branch's first push or an event without a base, it checks every image and says so. The `since` input selects another ref, or `all`. GitHub-hosted runners include Node. On other runners, install Node first.
+The Action compares a PR merge commit with its first parent (`HEAD^1..HEAD`). On `push` it starts from `github.event.before` and on `merge_group` from `base_sha`. On a new branch's first push or an event without a base, it checks every image and says so. The `since` input selects another ref, or `all`. GitHub-hosted runners include Node. On other runners, install Node first.
 
-For a fixed Git range such as `HEAD^1..HEAD`, the check measures the image blobs from the right-hand commit. Worktree edits and removals leave those measurements unchanged. The review command in a GitHub report names up to ten images with the biggest savings, so contributors can run it on their own branch. Run it on a checkout containing those files.
+For a fixed Git range such as `HEAD^1..HEAD`, the check measures the image blobs from the right-hand commit. Worktree edits and removals leave those measurements unchanged. In 0.7.0, the check also reads package boundaries and framework dependencies from that commit. Inferred Git paths skip the same build folders, hidden directories and test snapshots as the regular walk. Name a skipped folder or file explicitly to include it. The review command in a GitHub range report names up to ten images with the biggest savings, so contributors can run it on their own branch. Run it on a checkout containing those files.
 
-In this checkout, a **Where** column appears when the report finds an explicit local image reference in Markdown, MDX or CSS. The link points to the first matching source line in the runner checkout. For example, `![Billing](../images/billing.png)` in `docs/plans.md` can link a reviewer to `docs/plans.md:12`. Ambiguous root URLs, missing matches and remote URLs get no link. This is a best-effort lookup in the checked-out sources, even for a historical range. It reads files up to 1 MB each with a 24 MiB total limit. A missing reference has no effect on the check result.
+A **Where** column appears when the report finds an explicit local image reference in Markdown, MDX or CSS. The link points to the first matching source line in the runner checkout. For example, `![Billing](../images/billing.png)` in `docs/plans.md` can link a reviewer to `docs/plans.md:12`. Ambiguous root URLs, missing matches and remote URLs get no link. This is a best-effort lookup in the checked-out sources, even for a historical range. It reads files up to 1 MB each with a 24 MiB total limit. A missing reference has no effect on the check result.
+
+### Optional settings in 0.7.0
+
+When a complete GitHub check finds more than three candidates, **Review the biggest three** offers a second command for the largest savings. Use the longer command for the rest of a small PR and check the job log for paths beyond the summary limit.
+
+- To configure the [MDX example](check-screenshots-in-pull-requests.md#link-from-a-finding-to-the-page), add `config: ".oxlintrc.json"` to the Action's `with`, or run `--check --github --config .oxlintrc.json`. Explicit `settings.slimdeer.aliases` override TypeScript or JavaScript path mappings. There are no guessed alias prefixes. Set `publicDirs` if the project uses a folder other than `public` or `static`.
+- Set `settings.slimdeer.documentation.basePath` to strip a matching site prefix such as `/docs/` from an absolute URL. Add names to `documentation.components` for MDX components that use quoted `src`, `lightSrc` or `darkSrc` props, or a literal pair such as `src={{light: "/docs/a.png", dark: "/docs/b.png"}}`. Expressions are never evaluated. The scan skips fenced examples and comments. Check the linked source and confirm how the site serves that file.
+- Start with both defaults of 4,096 bytes and 10%. If small findings distract reviewers, add `min-saved-bytes: "32768"` to the Action's `with` for a 32 KiB minimum. `min-saved-percent: "10"` controls the other threshold. Explicit inputs override matching config values. Try it locally with `npx oxlint-plugin-slimdeer --check --target 90 --min-saved-bytes 32768`. The [sample](audits/2026-12-13/growth.md#3-make-each-finding-easier-to-act-on) retained 49 of 59 findings, but three changes lost every finding.
 
 ### What a finding looks like
 
@@ -51,7 +61,7 @@ At the workflow's target of 90, a local check of the six [example files](../exam
 | --- | ---: | ---: | ---: | ---: |
 | `src/assets/diagram.png` | 248 kB | 71 kB | 177 kB | 91 |
 
-The [demo](https://imagelint.dev/demo/) uses Auto. Its `public/hero.png` qualifies at Auto and misses at 90. Compare previews at your chosen target before deciding. These figures describe files on disk. Check how your site serves them before claiming a reduction in transfer bytes.
+The [demo](https://lndgalante.github.io/oxlint-plugin-slimdeer/) uses Auto. Its `public/hero.png` qualifies at Auto and misses at 90. Compare previews at your chosen target before deciding. These figures describe files on disk. Check how your site serves them before claiming a reduction in transfer bytes.
 
 After the first useful finding, run `npx oxlint-plugin-slimdeer --init` in your project. It prints setup instructions for the linter it detects. For images used only in Markdown or CSS, keep the changed-image check.
 
@@ -190,7 +200,7 @@ Or with `pre-commit` (`.pre-commit-config.yaml`, works in non-JS repositories to
 ```yaml
 repos:
   - repo: https://github.com/lndgalante/oxlint-plugin-slimdeer
-    rev: v0.6.9
+    rev: v0.7.0
     hooks:
       - id: slimdeer-check
 ```

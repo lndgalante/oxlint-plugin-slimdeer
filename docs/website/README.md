@@ -16,13 +16,14 @@ git -C "$site" apply "$patch"
 git -C "$site" diff -- index.html
 ```
 
-The patch was tested against the public HTML fetched on 12 December 2026. Its SHA-256 before patching was `2122b7d4111d75b8f7aa128aff834ecf8d28aa4216e09d2e91945b99363b0b48`. If the site uses a template to generate HTML or has changed since that date, port the edits to the template and rebuild the site. Keep the existing build and hosting setup.
+The patch was tested against the public HTML fetched on 13 December 2026. Its SHA-256 before patching was `2122b7d4111d75b8f7aa128aff834ecf8d28aa4216e09d2e91945b99363b0b48`. If the site uses a template to generate HTML or has changed since that date, port the edits to the template and rebuild the site. Keep the existing build and hosting setup.
 
 ## Verify before publishing
 
 - Run `node --test test/config-init.test.js` here. It checks that the homepage patch, CLI, README and CI guide carry the same workflow.
 - Open the site preview. Check that **Add the PR check** selects the Action tab, even after visiting the editor or skill tabs. Navigate the tabs with the arrow keys, Home and End. Copy the workflow and compare it with `src/images.yml`.
 - Check the local command from a clean project. Exit 0 means no findings, 1 means savings found and 2 means an incomplete check. Confirm `--init` prints setup instructions without changing the project.
-- Check that `/demo/` shows five examples with a comparison slider and the command `npx oxlint-plugin-slimdeer --check`. Deploy the [demo build](../../.github/workflows/pages.yml) separately if needed.
+- Follow the [demo link](https://lndgalante.github.io/oxlint-plugin-slimdeer/) from the navigation, hero, review and footer. Run `npm run check:demo` to compare the public command and all ten image files with a fresh build. Try the comparison slider in a browser. The [demo deployment](../../.github/workflows/pages.yml) is separate from the homepage.
+- Keep the links on GitHub Pages until the custom `/demo/` route serves those same assets and a read-only command. The custom path still offered a write on 13 December.
 
 Applying the patch locally changes one HTML file. Publishing the homepage is a separate step.

@@ -6,10 +6,10 @@
 // rows, and the commands that review and shrink the flagged images; the other hints stay on stderr.
 import { readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
-import { isMainThread, threadId } from "node:worker_threads";
+import { getEnvironmentData, isMainThread, setEnvironmentData, threadId } from "node:worker_threads";
 import { cacheDir, entryKind, fileKey, floored, makeDir, read, reportable } from "./cache.js";
 import { notice, pending } from "./compat.js";
-import { writeFlagged } from "./flagged.js";
+import { discardFlagged, writeFlagged } from "./flagged.js";
 import { eslintCache, eslintCommand, forPeople } from "./linter.js";
 import { appendJobSummary, block, capital, code, inCheckout, table } from "./markdown.js";
 import { DOCS, namedIn, SOURCES } from "./mentions.js";
@@ -27,9 +27,6 @@ const UNNAMED_ROWS = 5;
 const REPORT_ROWS = 200;
 const REPORT_UNNAMED_ROWS = 50;
 const NOWHERE = "nothing names it";
-// The command that shows the flagged images before and after on one page (review.js), from the list
-// this lint leaves, as --flagged shrinks them.
-const REVIEW_FLAGGED = { text: `${runner()} --review --flagged`, shell: "" };
 const SHARE_HOURS = 1; // a thread's share older than this was left by a run that died
 // When this process started, in ms by the clock that never jumps, which each of its threads reads
 // alike to within microseconds: a thread's share says which run it's from.
@@ -100,7 +97,17 @@ const FIELDS = {
   // whether a comment keeps a reportable image from its warning
   kept: { empty: () => false, join: either("kept") },
 };
-const run = Object.fromEntries(Object.entries(FIELDS).map(([name, { empty }]) => [name, empty()]));
+const fresh = () => Object.fromEntries(Object.entries(FIELDS).map(([name, { empty }]) => [name, empty()]));
+let run = fresh();
+let sequence = 0;
+const watched = new Set();
+const watchedKinds = new Set();
+
+// Count attempted records independently of the files. A failed first write, a lost last
+// record or even a missing threads directory must not publish a partial bulk list.
+const COUNTER = "slimdeer.summary.records";
+if (isMainThread && eslintCommand(process.argv)) setEnvironmentData(COUNTER, new Int32Array(new SharedArrayBuffer(4)));
+const records = getEnvironmentData(COUNTER);
 let dirty = false;
 let sharedNotices = 0;
 
@@ -142,13 +149,15 @@ export function requireTarget(file, target) {
 /** Notes a project the lint ran in, the options it ran with, and the file it lints, to find images nothing names. */
 export function watch(root, options, from) {
   const key = JSON.stringify([root, options]);
-  if (!run.roots.has(key)) {
+  if (!watched.has(key)) {
+    watched.add(key);
     run.roots.set(key, { root, options });
     dirty = true;
   }
   if (from) {
     const ext = extname(from).toLowerCase();
-    if (!run.kinds.has(ext)) {
+    if (!watchedKinds.has(ext)) {
+      watchedKinds.add(ext);
       run.kinds.add(ext);
       dirty = true;
     }
@@ -215,51 +224,72 @@ export function keep() {
  * and only the main thread prints. oxlint runs every rule on its main thread.
  */
 export function share(cwd = process.cwd()) {
-  if (isMainThread || run.roots.size === 0 || (!dirty && pending.length === sharedNotices)) return;
+  if (isMainThread || !watched.size || (!dirty && pending.length === sharedNotices)) return;
+  if (records) Atomics.add(records, 0, 1);
   try {
     const dir = join(cacheDir(cwd), "threads");
-    makeDir(dir);
-    // once this thread flagged or kept an image the run won't end with noneFlagged()'s line, and the
-    // paths its batches measured, as many as the project's images on a first run, would only make each
-    // share bigger
-    const done = run.flagged.size > 0 || run.kept;
-    const state = { ...run, measuring: { ...run.measuring, files: done ? [] : run.measuring.files } };
-    const json = JSON.stringify({ started: STARTED, notices: pending, run: state }, (key, value) => (value instanceof Set || value instanceof Map ? [...value] : value));
-    writeFileSync(join(dir, `${process.pid}-${threadId}.json`), json);
-    dirty = false;
+    if (!sequence) makeDir(dir);
+    const path = join(dir, `${process.pid}-${threadId}-${Math.round(STARTED)}.jsonl`);
+    // Each completed file contributes only new references. The main thread merges them
+    // using the same rules as before (including suppressions and multiple targets).
+    const state = { started: STARTED, sequence, notices: pending.slice(sharedNotices), run };
+    const json = JSON.stringify(state, (_, value) => value instanceof Set || value instanceof Map ? [...value] : value);
+    writeFileSync(path, json + "\n", { flag: sequence ? "a" : "wx" });
+    sequence++;
+    // A suppressed diagnostic can still be owed to the next file in this worker.
+    run = { ...fresh(), owed: run.owed };
     sharedNotices = pending.length;
-  } catch {
-    // that thread's images go untold
+    dirty = false;
+  } catch (error) {
+    if (!records) {
+      discardFlagged(cwd);
+      throw new Error(`slimdeer: could not save the lint worker's summary: ${error.message}`, { cause: error });
+    }
   }
 }
 
-/** Takes in what this process's lint threads left, and drops shares a dead run left behind. */
+/** Merge complete records, including those before an interrupted write. Return false on any gap. */
 function gather(cwd) {
   const dir = join(cacheDir(cwd), "threads");
   let names;
+  const expected = records && Atomics.load(records, 0);
   try {
     names = readdirSync(dir);
   } catch {
-    return;
+    return !expected;
   }
+  let received = 0;
+  let complete = true;
   for (const name of names) {
+    if (!/^\d+-\d+(?:-\d+)?\.jsonl?$/.test(name)) continue;
     const path = join(dir, name);
+    const mine = name.startsWith(`${process.pid}-`);
     try {
-      const mine = name.startsWith(`${process.pid}-`);
-      const state = mine ? JSON.parse(readFileSync(path, "utf8")) : null;
-      // A share with this PID that names another start (or none, from 0.5.0) is a dead run's, whose
-      // process had the same PID (routine in containers), and whose images aren't this run's. That
-      // run started a whole run earlier: 100 ms is room for a pause between the clock's two reads.
-      if (mine && Math.abs(state.started - STARTED) < 100) {
-        for (const [field, value] of Object.entries(state.run)) FIELDS[field].join(value);
-        // said here, once each, however many threads hold them
-        for (const [key, text] of state.notices) notice(key, text);
-      } else if (!mine && Date.now() - statSync(path).mtimeMs < SHARE_HOURS * 3600e3) continue;
+      if (!mine && Date.now() - statSync(path).mtimeMs < SHARE_HOURS * 3600e3) continue;
+      if (mine && name.endsWith(".jsonl")) {
+        let next = 0;
+        const lines = readFileSync(path, "utf8").split("\n");
+        // The last record is only committed once its newline is on disk.
+        if (lines.pop() !== "") complete = false;
+        for (const line of lines) {
+          const state = JSON.parse(line);
+          if (!(Math.abs(state.started - STARTED) < 100)) break; // stale PID
+          if (state.sequence !== next++) complete = false;
+          for (const [field, value] of Object.entries(state.run)) FIELDS[field].join(value);
+          for (const [key, text] of state.notices) notice(key, text);
+          received++;
+        }
+      }
+    } catch {
+      if (mine) complete = false;
+    }
+    try {
       rmSync(path, { force: true });
     } catch {
-      // a share half written or already gone
+      // Older files are collected on later runs.
     }
   }
+  return complete && (expected === undefined || expected === received);
 }
 
 /** ESLint suppresses a file's reports for a rule only while their count stays within its allowance.
@@ -319,7 +349,12 @@ function applySuppressions(cwd) {
 /** Prints the table on stderr and leaves the list in `cwd`; once, as the lint exits, on the main thread. */
 export function summarize(cwd = process.cwd()) {
   if (!isMainThread) return;
-  gather(cwd);
+  const complete = gather(cwd);
+  if (!complete) {
+    run.measuring.stopped = true;
+    process.exitCode ||= 1;
+    process.stderr.write("slimdeer: this lint is incomplete because a worker report is missing or damaged. Run again without --concurrency.\n");
+  }
   // every file linted after a run that ran out of time turned the rule off at its first line, where
   // the problem would go (rule.js), and no other lint thread reported one: the lint still fails
   if (run.owed && !run.settled) {
@@ -329,14 +364,16 @@ export function summarize(cwd = process.cwd()) {
   // ESLint's --cache replays cached warnings without running the rule: they may be stale, and this run
   // saw only the files that changed, if any, so neither a table nor a new --flagged list would be right
   if (eslintCache()) {
-    if (forPeople()) {
-      process.stderr.write("slimdeer: with eslint --cache, warnings can be stale and there is no summary; run without --cache to update both\n");
+    const discarded = discardFlagged(cwd);
+    if (forPeople() || !discarded) {
+      const note = discarded ? "" : " An older list may remain. Avoid --flagged until a full lint succeeds.";
+      process.stderr.write(`slimdeer: with eslint --cache, warnings can be stale and there is no summary; run without --cache before using --flagged.${note}\n`);
     }
     return;
   }
   // a process that linted nothing (ESLint's main thread, when worker threads did the linting and
   // left nothing) has nothing to say, and mustn't empty the list the last lint left
-  if (run.roots.size === 0) return;
+  if (complete && run.roots.size === 0) return;
   // ESLint applies its bulk suppressions after rule visitors finish, including on the run that
   // creates the file. Wait for all the threads and the final counts before making a write list.
   if (run.flagged.size && eslintCommand(process.argv)) applySuppressions(cwd);
@@ -350,7 +387,6 @@ export function summarize(cwd = process.cwd()) {
     .filter(([, , , options]) => options.unreferenced === "flag" || options.unreferenced === "error")
     .map(([file, entry, root, { dir }]) => [file, {
       ...entry,
-      key: fileKey(file, entry.target)?.key,
       cacheDir: dir === cacheDir(root) ? undefined : dir,
     }]);
   const failedUnnamed = unnamed.filter(([, , , options]) => options.unreferenced === "error");
@@ -362,26 +398,34 @@ export function summarize(cwd = process.cwd()) {
   // --flagged says there's nothing to shrink rather than asking for the lint that just ran; it makes
   // no folder just for that
   const combinedFlagged = bySaving([...images, ...flaggedUnnamed]);
-  writeFlagged(cwd, combinedFlagged, run.flagged.size > 0 || flaggedUnnamed.length > 0);
+  const incomplete = Boolean(run.owed) || run.settled || run.measuring.stopped;
+  const published = incomplete
+    ? { stale: !discardFlagged(cwd) }
+    : writeFlagged(cwd, combinedFlagged, run.flagged.size > 0 || flaggedUnnamed.length > 0);
+  const problem = published.error ? `Could not refresh the flagged list (${published.error.code ?? "write failed"}).` : "";
+  const stale = published.stale ? "An older list may remain. Avoid --flagged until a full lint succeeds." : "";
+  const warning = [problem, stale].filter(Boolean).join(" ");
+  if (warning) process.stderr.write(`slimdeer: ${warning}\n`);
   if (!forPeople()) return;
 
   if (images.length === 0 && unnamed.length === 0 && held.length === 0) {
     const line = noneFlagged(scan);
     if (line) process.stderr.write(`slimdeer: ${line}\n`);
-    return;
+    if (!warning && !incomplete) return;
   }
   // GitHub Actions names a file for each step's job summary
   const report = process.env.GITHUB_STEP_SUMMARY;
   // the unnamed images say where they're named, as no warning can point there
   const places = unnamed.slice(0, report ? REPORT_UNNAMED_ROWS : UNNAMED_ROWS).map(place);
-  const found = { images, unnamed, places, held, says: sentences(images, unnamed, held) };
+  const found = { images, unnamed, places, held, incomplete, warning, says: sentences(images, unnamed, held, combinedFlagged, published.id) };
   // a file name's control characters (an escape sequence, a line break) would restyle the terminal or
   // break a row: replaced, as in the job summary, by a character as wide
-  process.stderr.write(`${terminal(cwd, found).map(printable).join("\n")}\n`);
+  const lines = terminal(cwd, found);
+  if (lines.length) process.stderr.write(`${lines.map(printable).join("\n")}\n`);
   // GitHub annotates a step's first 10 warnings only, and the table above is deep in its log
   if (report) {
     try {
-      appendJobSummary(report, markdown(cwd, { ...found, incomplete: Boolean(run.owed) || run.settled }));
+      appendJobSummary(report, markdown(cwd, found));
     } catch {
       // the table on stderr still tells
     }
@@ -393,15 +437,23 @@ export function summarize(cwd = process.cwd()) {
  * terminal's lines and the job summary: `flagged`, `unnamed` and `held`, the sentences that lead
  * their lists, and `shrink`, the command that shrinks the flagged images ({ say, command }).
  */
-function sentences(images, unnamed, held) {
+function sentences(images, unnamed, held, selection, id) {
   const says = {};
   if (images.length) {
     // an image named in many files warns in each: say so, or the counts look wrong
     const warnings = images.reduce((sum, [, image]) => sum + image.files.size, 0);
     const often = warnings > images.length ? ` (${count(warnings, "warning")})` : "";
     const { saved, detail } = total(images);
-    says.flagged = `${count(images.length, "flagged image")}${often} could be ${saved} smaller in all (${detail})`;
-    says.shrink = { say: `to shrink the ${images.length === 1 ? "flagged image" : `${images.length} flagged images`} in place (lossy, so commit first)`, command: { text: `${runner()} --flagged`, shell: "" } };
+    says.flagged = `${count(images.length, selection.length > images.length ? "referenced image" : "flagged image")}${often} could be ${saved} smaller in all (${detail})`;
+  }
+  if (id && selection.length) {
+    const which = selection.length === 1 ? "flagged image" : `${selection.length} flagged images`;
+    if (selection.length > images.length) {
+      const { saved, detail } = total(selection);
+      says.total = `the ${which} in --flagged could be ${saved} smaller in all (${detail}), including ${count(selection.length - images.length, "image")} with no warning`;
+    }
+    says.preview = preview(selection, id);
+    says.shrink = { say: `to shrink the ${which} in place (lossy, so commit first)`, command: { text: `${runner()} --flagged --lint-id ${id}`, shell: "" } };
   }
   if (unnamed.length) {
     // no warning points at these: they're named in CSS, HTML and the like, in JS or TS the rule
@@ -419,7 +471,7 @@ function sentences(images, unnamed, held) {
  * images with no warning, the commands that review and shrink them and the hints only a terminal gets
  * (a file extension the run didn't lint, the "exclude" that leaves them out, an image nothing names).
  */
-function terminal(cwd, { images, unnamed, places, held, says }) {
+function terminal(cwd, { images, unnamed, places, held, says, incomplete }) {
   const shownUnnamed = unnamed.slice(0, UNNAMED_ROWS);
   const row = ([file, entry]) => [pathFrom(cwd, file), ...numbers(entry)];
   const header = ["image", "now", "after", "saves", "quality"];
@@ -440,10 +492,11 @@ function terminal(cwd, { images, unnamed, places, held, says }) {
     if (unnamed.length > UNNAMED_ROWS) lines.push(`  ${more(unnamed, UNNAMED_ROWS)}`);
   }
   if (images.length || unnamed.length) lines.push(`slimdeer: ${LEGEND}`);
-  if (images.length) {
-    for (const { say, command } of [preview(images), says.shrink]) lines.push(`slimdeer: ${say}, run${command.shell}: ${command.text}`);
+  if (says.total) lines.push(`slimdeer: ${says.total}`);
+  if (says.preview) {
+    for (const { say, command } of [says.preview, says.shrink]) lines.push(`slimdeer: ${say}, run${command.shell}: ${command.text}`);
   }
-  if (unnamed.length) lines.push(...unnamedLines(cwd, { images, unnamed, places }));
+  if (unnamed.length && !incomplete) lines.push(...unnamedLines(cwd, { images, unnamed, places }));
   if (held.length) {
     lines.push(`slimdeer: ${says.held}:`);
     lines.push(...held.slice(0, ROWS).map((file) => `  ${pathFrom(cwd, file)}`));
@@ -461,8 +514,10 @@ function unnamedLines(cwd, { images, unnamed, places }) {
   const lines = [];
   const shownUnnamed = unnamed.slice(0, UNNAMED_ROWS);
   const which = unnamed.length === 1 ? "it" : "them";
+  const separate = ([, , , options]) => !options.unreferenced || options.unreferenced === "summary";
+  const separateCount = unnamed.filter(separate).length;
   const commands = new Map(); // the commands' options -> the paths they name, and how many are below quality 80
-  for (const [file, entry, root, { minSavedBytes, minSavedPercent, dir }] of shownUnnamed) {
+  for (const [file, entry, root, { minSavedBytes, minSavedPercent, dir }] of shownUnnamed.filter(separate)) {
     // as the project's scan found it, the image is in that package, where --cache-dir starts
     const settings = { target: entry.target, minSavedBytes, minSavedPercent, cacheDir: dir === cacheDir(root) ? undefined : pathFrom(root, dir) };
     const id = JSON.stringify(settings);
@@ -472,8 +527,9 @@ function unnamedLines(cwd, { images, unnamed, places }) {
     commands.set(id, group);
   }
   // the command takes the rows shown, as --check's takes its 10 biggest
-  const shrunk = unnamed.length > UNNAMED_ROWS ? `the ${UNNAMED_ROWS} biggest of ${unnamed.length}` : which;
+  const groups = separateCount !== unnamed.length || commands.size > 1;
   for (const { settings, paths, low } of commands.values()) {
+    const shrunk = groups ? `the ${count(paths.length, "listed image")} in this command` : unnamed.length > UNNAMED_ROWS ? `the ${UNNAMED_ROWS} biggest of ${unnamed.length}` : which;
     // below quality 80, the page first, as a warning gives it: no warning points at these, and after
     // the flagged images' lines, "it" would read as one of those
     if (low) {
@@ -513,11 +569,12 @@ function unnamedLines(cwd, { images, unnamed, places }) {
  * The summary in Markdown, for a GitHub Actions job summary: every row up to REPORT_ROWS, each path
  * as code (a file name can hold | or `), and each command in a block GitHub gives a copy button.
  */
-function markdown(cwd, { images, unnamed, places, held, says, incomplete }) {
+function markdown(cwd, { images, unnamed, places, held, says, incomplete, warning }) {
   // a monorepo's packages may each lint in their own folder, where their commands run
   const folder = inCheckout(cwd);
   const blocks = [`### slimdeer${folder ? ` in ${code(folder)}` : ""}`];
   // the lint's output says so too, but a table here would pass for the whole story
+  if (warning) blocks.push(warning);
   if (incomplete) {
     blocks.push("This lint is incomplete: slimdeer stopped measuring before it had measured every image, so these totals leave some out. Run it again to carry on, and keep the cache between CI runs (`settings.slimdeer.cacheDir`).");
   }
@@ -533,12 +590,13 @@ function markdown(cwd, { images, unnamed, places, held, says, incomplete }) {
     if (unnamed.length > places.length) blocks.push(`${more(unnamed, places.length)}.`);
   }
   if (images.length || unnamed.length) blocks.push(`${capital(LEGEND)}.`);
-  if (images.length) {
+  if (says.total) blocks.push(`${capital(says.total)}.`);
+  if (says.preview) {
     // the reader's machine doesn't have the list that --review --flagged and --flagged read, which a
     // lint leaves where it ran: both run there after a lint, and a page has no "this folder", so the
     // folder is named
     const where = folder ? code(folder) : "the folder CI linted";
-    for (const { say, command } of [preview(images), says.shrink]) {
+    for (const { say, command } of [says.preview, says.shrink]) {
       blocks.push(`${capital(say)}, lint in ${where}, then run${command.shell}:\n\n${block(command.text)}`);
     }
   }
@@ -625,7 +683,7 @@ function scanned() {
   return [...run.roots.values()].filter(({ options }) => options.scan !== "referenced").flatMap(({ root, options }) =>
     projectImages(root, options.minSavedBytes, options.exclude).map((file) => {
       const image = fileKey(file, options.target);
-      return { file, root, options, image, entry: image && read(options.dir, image.key) };
+      return { file, root, options, image, entry: image && read(options.dir, image.key, { original: image.size }) };
     }));
 }
 
@@ -655,13 +713,13 @@ function checkedImages(scan) {
 function unnamedImages(scan) {
   const found = new Map();
   let known; // the physical paths of the images linted code names, read once one is needed
-  for (const { file, root, options, entry } of scan) {
+  for (const { file, root, options, image, entry } of scan) {
     if (run.named.has(file) || run.flagged.has(file) || !reportable(entry, options)) continue;
     known ??= new Set([...run.named, ...run.flagged.keys()].map(physical));
     const path = physical(file);
     if (known.has(path)) continue;
     const previous = found.get(path);
-    const candidate = [file, { ...entry, target: options.target }, root, options];
+    const candidate = [file, { ...entry, key: image.key, target: options.target }, root, options];
     if (!previous) {
       found.set(path, candidate);
       continue;
@@ -720,10 +778,10 @@ function said(cwd, { what, page }) {
  * its own target, for one image too, as it shows exactly what --flagged writes; with how many of them
  * score below quality 80, the ones to look at first.
  */
-function preview(images) {
+function preview(images, id) {
   const one = images.length === 1;
   const low = belowReview(images.filter(([, entry]) => seeFirst(entry)).length, images.length);
-  return { say: `to see ${one ? "the flagged image before and after" : `the ${images.length} flagged images before and after on one page`} first${low}`, command: REVIEW_FLAGGED };
+  return { say: `to see ${one ? "the flagged image before and after" : `the ${images.length} flagged images before and after on one page`} first${low}`, command: { text: `${runner()} --review --flagged --lint-id ${id}`, shell: "" } };
 }
 
 function meetsTargets(file, target) {

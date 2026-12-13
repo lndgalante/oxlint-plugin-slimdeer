@@ -40,6 +40,13 @@ export interface SlimdeerSettings {
   publicDirs?: string[];
   /** Path prefixes and the folders they stand for, from the project root or absolute. Default: the project's tsconfig/jsconfig paths, else { "@/": "src/", "~/": "src/" }. */
   aliases?: Record<string, string | string[]>;
+  /** Source links in --check --github summaries, read with --config. */
+  documentation?: {
+    /** Site prefix before a public image URL, for example /docs/. */
+    basePath?: string;
+    /** MDX components with static image props or a literal light/dark src pair. */
+    components?: string[];
+  };
   /** Where results are kept, relative to the project root: a folder you can commit. Default node_modules/.cache/slimdeer. */
   cacheDir?: string;
 }

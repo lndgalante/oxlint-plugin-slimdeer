@@ -83,6 +83,17 @@ assert.equal(result.outcome, "hit");
 assert.ok(result.compressed < input.length && marked(result.output));
 `);
   run(join(app, "api.mjs"));
+  // Run the sequential example exactly as a reader would, against the installed export.
+  const docs = readFileSync(join(root, "docs", "api.md"), "utf8").replaceAll("\r\n", "\n");
+  const example = docs.split("## Process a folder")[1].split("```js\n")[1].split("```")[0];
+  const diagram = join(app, "public", "diagram.png");
+  const sourceDiagram = join(root, "example", "src", "assets", "diagram.png");
+  mkdirSync(join(app, "public"));
+  copyFileSync(sourceDiagram, diagram);
+  writeFileSync(join(app, "public", "notes.txt"), "not an image");
+  writeFileSync(join(app, "folder.mjs"), example);
+  assert.match(run(join(app, "folder.mjs")), /^public[\\/]diagram\.png [1-9]\d* bytes smaller\s*$/);
+  assert.deepEqual(readFileSync(diagram), readFileSync(sourceDiagram), "the API example leaves files alone");
   assert.equal(command("--version").trim(), version, "the installed CLI shim works");
   assert.equal(run(npm, [...npmArgs, "exec", "--no", "--", "slimdeer", "--version"]).trim(), version, "the short slimdeer CLI alias works");
   assert.equal(run(npm, [...npmArgs, "exec", "--no", "--", wrapper.name, "--version"]).trim(), version, "the wrapper's CLI works");
@@ -121,7 +132,17 @@ export default [slimdeer.configs.recommended, { rules: { "slimdeer/compressible-
   checkImages(1);
   assert.equal(oxlintWarnings(), 1, "the WebP copy does not change the oxlint count");
   assert.equal(eslintWarnings(), 1, "the WebP copy does not change the ESLint count");
-  command("src/image.png");
+  command("--review", "src/image.png");
+  const review = join(cache, "review");
+  const page = readFileSync(join(review, "index.html"), "utf8");
+  const proof = /--reviewed ([a-f0-9]{32}) src\/image\.png<\/pre>/.exec(page)?.[1];
+  assert.ok(proof, "the installed preview offers a command bound to the original and preview");
+  const previews = readdirSync(review).filter((file) => /^[a-f0-9]{64}\.png$/.test(file));
+  assert.equal(previews.length, 1);
+  const expected = readFileSync(join(review, previews[0]));
+  assert.deepEqual(readFileSync(image), before, "--review leaves the input unchanged");
+  command("--reviewed", proof, "src/image.png");
+  assert.deepEqual(readFileSync(image), expected, "the copied command writes exactly the previewed bytes");
   assert.ok(statSync(image).size < before.length, "the installed command compresses the image with its bundled engine");
   checkImages(0);
   assert.equal(oxlintWarnings(), 0, "oxlint recognizes the compressed image");
@@ -134,6 +155,8 @@ export default [slimdeer.configs.recommended, { rules: { "slimdeer/compressible-
   writeFileSync(join(app, "package.json"), JSON.stringify({ private: true, type: "module", devDependencies: { eslint: "*", [wrapper.name]: version } }));
   run(join(wrapperPath, "bin.js"), ["--init", "--write"]);
   assert.match(readFileSync(join(app, "eslint.config.mjs"), "utf8"), /from "eslint-plugin-slimdeer"/);
+  const resolved = JSON.parse(run(join(root, "node_modules", "eslint", "bin", "eslint.js"), ["--print-config", "src/app.js"]));
+  assert.equal(resolved.rules["slimdeer/compressible-image"][0], 1, "the generated rule applies to the consumer's file");
   assert.equal(eslintWarnings(), 0, "generated config runs with only the ESLint wrapper available");
   console.log(`${published ? "Published package" : "Package"} check passed: ${name}@${version} and ${wrapper.name}@${version}, import, typed API, CLI, PR workflow, WASM, agent skill, WebP copy, oxlint, ESLint and the isolated wrapper.`);
 } finally {

@@ -15,12 +15,13 @@
 // skip-worktree, one its stat cache gets wrong, or one a filter or an end-of-line rule rewrites.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { closeSync, lstatSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import { closeSync, lstatSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, extname, join, resolve } from "node:path";
+import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import { EXTENSIONS, pointer } from "./images.js";
 import { CASELESS, inside, physical, within } from "./paths.js";
-import { excluded, inputGlob } from "./scan.js";
+import { dependencies, dependencyNames, manifestKind, parseManifest, projectFolders, projectRoot } from "./project.js";
+import { diskGlob, inputGlob, skipEntry } from "./scan.js";
 import { pathFrom } from "./text.js";
 
 // A git that hangs (a network drive, a filter waiting on a server) mustn't hold the command: past
@@ -154,18 +155,7 @@ function ask(folder, images) {
     // :(literal) keeps *, [ and : as they are
     const letters = new Map(); // path -> ls-files -v's letter: lowercase for assume-unchanged, S or s for skip-worktree
     const left = tracked.filter(({ file }) => !answers.has(file));
-    const runs = [[]];
-    let length = 0;
-    for (const { path } of left) {
-      if (length + path.length > 8000 && runs.at(-1).length) {
-        runs.push([]);
-        length = 0;
-      }
-      runs.at(-1).push(`:(literal)${path}`);
-      length += path.length + 12;
-    }
-    for (const run of runs) {
-      if (run.length === 0) continue;
+    for (const run of literalRuns(left.map(({ path }) => path))) {
       const listed = git(root, ["ls-files", "-v", "-z", "--", ...run]);
       if (listed.error) return fail(listed.error);
       for (const entry of listed.stdout.split("\0")) if (entry.length > 2) letters.set(entry.slice(2), entry[0]);
@@ -240,7 +230,7 @@ export function changedImages(cwd, { staged = false, since, inputs = [] } = {}) 
   }
   if (!since || since.startsWith("-")) return { error: `invalid git revision ${since ?? ""}`.trim() };
   // -M whatever diff.renames says, so that a pure rename comes as one R100 record, left out
-  const changes = ["diff", "--name-status", "-z", "-M", "--diff-filter=ACMR"];
+  const changes = ["diff", "--name-status", "-z", "-M", "--diff-filter=ACMRT"];
   let diff;
   let warning;
   let untracked = "";
@@ -281,7 +271,7 @@ export function changedImages(cwd, { staged = false, since, inputs = [] } = {}) 
     if (!name || !EXTENSIONS.includes(extname(name).toLowerCase())) continue;
     const full = join(root, name);
     try {
-      if (!statSync(full).isFile()) continue;
+      if (!lstatSync(full).isFile()) continue;
     } catch {
       continue;
     }
@@ -314,7 +304,7 @@ function changed(raw) {
 }
 
 /** A working-tree link must not move an indexed or committed name out of its Git scope. */
-function scopeMatcher(cwd, inputs, pinned) {
+function scopeMatcher(cwd, inputs, pinned, projects = { projectRoot, dependencies }) {
   const here = physical(cwd);
   const fold = (p) => (CASELESS ? p.toLowerCase() : p);
   const absolute = (input) => {
@@ -324,15 +314,27 @@ function scopeMatcher(cwd, inputs, pinned) {
   };
   const filters = (inputs.length ? inputs : ["."]).map((input) => {
     const path = absolute(input);
-    const glob = pinned && inputGlob(input);
-    // A changed image or folder with a literal * or ? in its name takes precedence.
-    if (!glob || pinned.some(({ full }) => within(path, fold(full)))) return (file) => within(path, file);
-    const base = absolute(glob.folder);
-    return (file) => within(base, file) && excluded(base, file, [glob.pattern]);
+    // An unchanged literal name in the index/tree takes precedence too.
+    const glob = pinned ? inputGlob(input) : diskGlob(input, resolve(here, input));
+    return !glob || pinned?.(resolve(here, input)) ? { base: path } : { base: absolute(glob.folder), glob };
   });
   return (candidate) => {
     const file = fold(candidate);
-    return filters.some((matches) => matches(file));
+    return filters.some(({ base, glob }) => {
+      if (!within(base, file)) return false;
+      if (base === file) return !glob;
+      if (glob && !glob.matches(relative(base, file))) return false;
+      // A named folder opts into that subtree, but its children still follow the
+      // same hidden, build and snapshot rules as a walk from that folder.
+      for (let path = candidate; fold(path) !== base; path = dirname(path)) {
+        const parent = dirname(path);
+        if (path === parent) return false;
+        const root = projects.projectRoot(parent, here);
+        if (skipEntry(basename(path), path !== candidate, parent === root || parent === join(root, "public"))) return false;
+        if (path === join(root, "public") && projects.dependencies(root).has("gatsby")) return false;
+      }
+      return true;
+    });
   };
 }
 
@@ -350,7 +352,13 @@ function snapshot(raw, root, cwd, inputs, revision) {
     if (!mode.startsWith("100") || !EXTENSIONS.includes(extname(name).toLowerCase())) continue;
     candidates.push({ full: resolve(root, name), oid });
   }
-  const inScope = scopeMatcher(cwd, inputs, candidates);
+  const projects = snapshotProjects(root, cwd, candidates, revision, readGit);
+  const literal = (path) => {
+    if (!within(root, path)) return false;
+    const args = revision ? ["ls-tree", "-z", revision] : ["ls-files", "-z"];
+    return Boolean(readGit([...args, "--", `:(literal)${pathFrom(root, path)}`]));
+  };
+  const inScope = scopeMatcher(cwd, inputs, literal, projects);
   const blobs = new Map();
   const byFull = new Map();
   for (const { full, oid } of candidates) {
@@ -372,6 +380,7 @@ function snapshot(raw, root, cwd, inputs, revision) {
     blobs.get(pathFrom(here, file)) ??
     byFull.get(CASELESS ? physical(file).toLowerCase() : physical(file));
   const index = {
+    ...projects,
     read(file, review) {
       const oid = lookupOid(file);
       let disk;
@@ -412,6 +421,61 @@ function snapshot(raw, root, cwd, inputs, revision) {
     },
   };
   return { files: [...blobs.keys()], index };
+}
+
+/** Keep literal Git pathspecs short enough for Windows. */
+function literalRuns(paths) {
+  const runs = [];
+  let length = 0;
+  for (const path of paths) {
+    if (!runs.length || length + path.length > 8000) {
+      runs.push([]);
+      length = 0;
+    }
+    runs.at(-1).push(`:(literal)${path}`);
+    length += path.length + 12;
+  }
+  return runs;
+}
+
+/** Read only regular package manifests above candidate images. Unstaged and untracked
+ * manifests must not change exclusions, framework checks or package-relative output. */
+function snapshotProjects(root, cwd, candidates, revision, readGit) {
+  const paths = new Set();
+  for (const { full } of candidates) {
+    for (let dir = dirname(full); within(root, dir); dir = dirname(dir)) {
+      const path = pathFrom(root, join(dir, "package.json"));
+      if (paths.has(path)) break; // its ancestors have already been added
+      paths.add(path);
+      if (dir === root) break;
+    }
+  }
+  const ids = new Map();
+  for (const run of literalRuns(paths)) {
+    const args = revision ? ["ls-tree", "-z", revision] : ["ls-files", "-z", "--stage"];
+    for (const row of readGit([...args, "--", ...run]).split("\0")) {
+      if (!row.startsWith("100")) continue;
+      const tab = row.indexOf("\t");
+      const [, kind, last] = row.slice(0, tab).split(" ");
+      const path = row.slice(tab + 1);
+      if (!paths.has(path) || (!revision && last !== "0")) continue;
+      ids.set(dirname(resolve(root, path)), revision ? last : kind);
+    }
+  }
+  const manifests = new Map();
+  const manifest = (dir) => {
+    const id = ids.get(dir);
+    if (!id) return null;
+    if (!manifests.has(id)) manifests.set(id, parseManifest(readGit(["cat-file", "blob", id])));
+    return manifests.get(id);
+  };
+  const nearest = projectFolders((dir) => ids.has(dir) ? manifestKind(manifest(dir)) : null);
+  const here = physical(cwd);
+  const canonical = (dir) => within(cwd, dir) ? resolve(here, pathFrom(cwd, dir)) : dir;
+  return {
+    projectRoot: (dir, fallback) => nearest(canonical(dir)) ?? fallback,
+    dependencies: (dir) => dependencyNames(manifest(canonical(dir))),
+  };
 }
 
 function matchesBlob(bytes, oid) {

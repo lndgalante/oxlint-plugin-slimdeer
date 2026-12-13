@@ -37,6 +37,27 @@ export function loadConfig(file) {
   const settings = object(merged.settings) ?? {};
   const own = object(settings[pluginName] ?? settings.slimdeer ?? settings[OLD_SETTINGS]);
   if (typeof own?.cacheDir === "string" && own.cacheDir.trim()) out.cacheDir = own.cacheDir;
+  // These options only affect links in the GitHub summary. Keep them separate from
+  // measurements so CLI-generated review commands work without the config file.
+  const docs = own?.documentation;
+  if (docs != null) {
+    if (!object(docs)) throw new Error(`${file}: documentation must be an object`);
+    const { basePath, components } = docs;
+    if (basePath !== undefined && (typeof basePath !== "string" || !/^\/[\w./-]*$/.test(basePath) || basePath.includes("//") || basePath.split("/").some((part) => part === "." || part === ".."))) {
+      throw new Error(`${file}: documentation.basePath must be a site path like /docs/`);
+    }
+    if (components !== undefined && (!Array.isArray(components) || !components.every((item) => typeof item === "string" && /^[A-Z][\w.]*$/.test(item)))) {
+      throw new Error(`${file}: documentation.components must list MDX component names like ["Screenshot"]`);
+    }
+    out.documentation = { basePath, components };
+  }
+  if (own?.aliases != null || own?.publicDirs != null) {
+    const strings = (list) => Array.isArray(list) && list.every((item) => typeof item === "string");
+    const aliases = object(own.aliases);
+    const links = out.documentation ??= {};
+    if (aliases && Object.values(aliases).every((value) => typeof value === "string" || strings(value))) links.aliases = aliases;
+    if (strings(own.publicDirs)) links.publicDirs = own.publicDirs;
+  }
   return out;
 }
 

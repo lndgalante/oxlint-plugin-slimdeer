@@ -385,6 +385,11 @@ test("buildDemo produces a self-contained static review site with valid CSP hash
   writeFileSync(join(out, MARKER), "");
   writeFileSync(join(out, "stale.txt"), "from an older build");
   const built = await buildDemo(out);
+  const { verifyDemo } = await import("../scripts/check-demo.js");
+  const read = (path) => readFileSync(join(out, decodeURIComponent(path) || "index.html"));
+  await verifyDemo(out, read);
+  await assert.rejects(verifyDemo(out, (path) => path ? Buffer.from("stale") : read(path)), /Stale demo asset/);
+  await assert.rejects(verifyDemo(out, (path) => read(path).toString().replace("--check</pre>", "public/hero.png</pre>")), /read-only/);
   assert.ok(built.cards >= 4);
   assert.equal(existsSync(join(out, ".nojekyll")), true);
   assert.equal(existsSync(join(out, "stale.txt")), false);

@@ -13,7 +13,7 @@ import { flaggedList } from "../src/flagged.js";
 import { measureAll } from "../src/measure.js";
 import { opener } from "../src/review.js";
 import { quote, shrinkCommand } from "../src/text.js";
-import { fade, flatJpeg, oxlintSummary, plugin, slimdeer, project } from "./helpers.js";
+import { fade, flatJpeg, oxlintSummary, plugin, slimdeer, project, visibleCommand } from "./helpers.js";
 
 // a name with what a shell, HTML and a URL each read specially; Windows refuses " < > ? in names
 const ODD = process.platform === "win32" ? "public/odd dir/it's a & c #1 50% [x].png" : `public/odd dir/it's "a" <b> & c #1 50%?.png`;
@@ -115,8 +115,8 @@ test("review writes each preview and a page into the project's cache, and change
   // every copy in the command, its card ticking them together
   assert.deepEqual(plain(data.images.map(({ args, count }) => [args, count])), [[[quote(PHOTO)], 1], [[quote(ODD), quote(BALL)], 2]]);
   const { commands, tally } = run(script);
-  assert.equal(commands(data, [true, true]).lines[0], shrinkCommand([PHOTO, ODD, BALL]).text);
-  assert.equal(commands(data, [false, true]).lines[0], shrinkCommand([ODD, BALL]).text);
+  assert.equal(visibleCommand(commands(data, [true, true]).lines[0]), shrinkCommand([PHOTO, ODD, BALL]).text);
+  assert.equal(visibleCommand(commands(data, [false, true]).lines[0]), shrinkCommand([ODD, BALL]).text);
   assert.equal(spaced(tally(data, [true, false])), "1 of 3 images ticked: could save 150 kB (235 kB → 85 kB, 64% smaller)");
   // nothing but the page's own folder and file URLs: no network
   assert.doesNotMatch(html, /(?:src|href)="(?:https?:)?\/\//);
@@ -182,6 +182,46 @@ test("a second review reuses the previews still wanted, writes the ones that wen
   assert.equal(parse(readFileSync(join(folder, "index.html"), "utf8")).cards.length, 1);
 });
 
+test("a copied command checks every selected path and preview before any writes, including members of a duplicate card", () => {
+  const dir = project({ images: [BALL] });
+  const folder = join(cacheDir(dir), "review");
+  const original = readFileSync(join(dir, BALL));
+  for (const path of ["a.png", "b.png", "other.png"]) writeFileSync(join(dir, path), original);
+  const review = slimdeer(dir, "--review", "a.png", "b.png");
+  assert.equal(review.status, 0, review.stderr);
+  const { data, script, cards } = parse(readFileSync(join(folder, "index.html"), "utf8"));
+  const command = run(script).commands(data, [true]).lines[0];
+  assert.equal(visibleCommand(command), "npx oxlint-plugin-slimdeer a.png b.png");
+  const args = command.split(" ").slice(2);
+  const refuse = (...values) => {
+    const result = slimdeer(dir, ...values);
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stderr, /changed since review/);
+    assert.deepEqual(readFileSync(join(dir, "a.png")), original);
+  };
+  refuse(...args.slice(0, -1));
+  refuse(...args.slice(0, -1), "other.png");
+  refuse(...args, "--target", "80");
+  refuse(...args, "--format", "webp");
+  const changed = Buffer.from(original);
+  changed[changed.length - 1] ^= 1;
+  writeFileSync(join(dir, "b.png"), changed);
+  refuse(...args);
+  assert.deepEqual(readFileSync(join(dir, "b.png")), changed);
+  writeFileSync(join(dir, "b.png"), original);
+  const preview = join(folder, cards[0].after);
+  const expected = readFileSync(preview);
+  writeFileSync(preview, Buffer.alloc(expected.length));
+  refuse(...args);
+  rmSync(preview);
+  refuse(...args);
+  writeFileSync(preview, expected);
+  const accepted = slimdeer(dir, ...args);
+  assert.equal(accepted.status, 0, accepted.stderr);
+  for (const path of ["a.png", "b.png"]) assert.deepEqual(readFileSync(join(dir, path)), expected);
+  assert.deepEqual(readFileSync(join(dir, "other.png")), original);
+});
+
 test("a long list's page gives several commands, and the terminal says so", () => {
   // one picture under 121 long names: one card, measured once, whose command the page splits
   const long = project({ images: [BALL] });
@@ -193,6 +233,15 @@ test("a long list's page gives several commands, and the terminal says so", () =
   const review = slimdeer(long, "--review");
   assert.equal(review.status, 0, review.stderr);
   assert.match(readFileSync(join(cacheDir(long), "review/index.html"), "utf8"), /<span id="say">[^<]*, run these \d+ commands/);
+  const { data, script } = parse(readFileSync(join(cacheDir(long), "review/index.html"), "utf8"));
+  const lines = run(script).commands(data, [true]).lines;
+  assert.equal(lines.flatMap((line) => visibleCommand(line).split(" ").slice(2)).length, 121);
+  for (const line of lines) {
+    assert.ok(line.length <= data.limit);
+    const [, , flag, ids, ...paths] = line.split(" ");
+    assert.equal(flag, "--reviewed");
+    assert.equal(ids.split(".").length, paths.length);
+  }
   assert.match(review.stdout, /^slimdeer: open it in a browser, and if the after looks right, run the commands it gives\.$/m);
 });
 
@@ -356,7 +405,7 @@ test("--review --flagged shows the images the last lint flagged, each at its own
   assert.equal(before.stderr, noList);
 
   // the photo, at target 70, scores below 80
-  assert.match(oxlintSummary(linted), /^slimdeer: to see the 2 flagged images before and after on one page first \(1 below quality 80\), run: npx oxlint-plugin-slimdeer --review --flagged$/m);
+  assert.match(oxlintSummary(linted), /^slimdeer: to see the 2 flagged images before and after on one page first \(1 below quality 80\), run: npx oxlint-plugin-slimdeer --review --flagged --lint-id [a-f0-9]{24}$/m);
   const review = slimdeer(linted, "--review", "--flagged");
   assert.equal(review.status, 0, review.stderr);
   assert.match(review.stdout, /^slimdeer: 2 images could be \d+ kB smaller /);
@@ -370,14 +419,14 @@ test("--review --flagged shows the images the last lint flagged, each at its own
   const { commands } = run(script);
   const lines = plain(commands(data, [true, true]).lines);
   // the paths ticked, never --flagged, so a later lint can't change what the command does
-  assert.deepEqual(lines, [shrinkCommand([PHOTO], 70).text, shrinkCommand([BALL]).text]);
+  assert.deepEqual(lines.map(visibleCommand), [shrinkCommand([PHOTO], 70).text, shrinkCommand([BALL]).text]);
 
   // a --target given here wins for every image
   const fixed = slimdeer(linted, "--review", "--flagged", "--target", "70");
   assert.equal(fixed.status, 0, fixed.stderr);
   assert.match(fixed.stdout, /^slimdeer: open it in a browser, untick any image to keep as it is, and run the command it gives\.$/m);
   const one = parse(readFileSync(join(reviewFolder, "index.html"), "utf8"));
-  assert.deepEqual(plain(run(one.script).commands(one.data, [true, true]).lines), [shrinkCommand([PHOTO, BALL], 70).text]);
+  assert.deepEqual(plain(run(one.script).commands(one.data, [true, true]).lines).map(visibleCommand), [shrinkCommand([PHOTO, BALL], 70).text]);
 
   // the page's commands write what it shows, byte for byte
   assert.equal(slimdeer(linted, "--review", "--flagged").status, 0);

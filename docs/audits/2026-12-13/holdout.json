@@ -1,0 +1,398 @@
+[
+  {
+    "repo":"cloudflare/cloudflare-docs","sha":"9014b86b187fd7c0c094efb784eb074c49be32ca","day":"2026-12-08","scope":".","cohort":"next",
+    "images": [
+      {"path":"src/assets/images/api/new-api-docs-create-dns-record.png","sha256":"795baee0e9b50d6b0529e85387b6f443cee0c44c4fec39b9e6f9f56856442e8c","bytes":167927,"q90Saved":110368,"autoSaved":110444,"literal":"src/content/changelog/api/2026-12-08-new-api-docs.mdx:11"}
+    ],
+    "sources": [
+      {"path":"src/content/changelog/api/2026-12-08-new-api-docs.mdx","sha256":"fbac0041995165d7dc9364c7b310a8989ebf63d2b50d0737efdec8e7e8c187ec","bytes":1824}
+    ]
+  },
+  {
+    "repo":"cloudflare/cloudflare-docs","sha":"e5f6d07a53a9a499457479c2f1461162679cd799","day":"2026-12-08","scope":".","cohort":"next",
+    "images": [],
+    "sources": []
+  },
+  {
+    "repo":"cloudflare/cloudflare-docs","sha":"294e59fbf6919b8cb1525fc097e45649691951f6","day":"2026-12-04","scope":".","cohort":"next",
+    "images": [
+      {"path":"src/assets/images/ai-gateway/policies-block-policy.png","sha256":"a7b2a9ec4b3e8f294a1e957532e49dd3091419e91818e89dce69d2b794a25143","bytes":206940,"q90Saved":0,"autoSaved":151423},
+      {"path":"src/assets/images/ai-gateway/policies-create-policy.png","sha256":"1d87e64726ce74b0d927564348ae0f0088fd62cf8567bb9390a27e5fa3124b26","bytes":203249,"q90Saved":150895,"autoSaved":155440,"literal":"src/content/docs/ai-gateway/features/policies.mdx:190"},
+      {"path":"src/assets/images/ai-gateway/policies-list.png","sha256":"a9c803e5bc94c88ceee6fba93fd93d078df7f6dbcca96414347e71959ec5f9d1","bytes":102938,"q90Saved":73386,"autoSaved":73386,"literal":"src/content/docs/ai-gateway/features/policies.mdx:25"},
+      {"path":"src/assets/images/ai-gateway/policies-test.png","sha256":"9f3057a83b73398ba6b6eaa161962a73f24dabdfe32465138467efedf3d7c787","bytes":119375,"q90Saved":82543,"autoSaved":85674,"literal":"src/content/docs/ai-gateway/features/policies.mdx:212"}
+    ],
+    "sources": [
+      {"path":"src/content/changelog/ai-gateway/2026-12-04-policies.mdx","sha256":"e180a555603aa02d53b93f82635d825a0141144d6526dd7c4443a2fda63c2918","bytes":1960},
+      {"path":"src/content/docs/ai-gateway/configuration/cloudflare-access.mdx","sha256":"98d0bff463448ae31f85200fa9bccbb15f2cc2379f04bd5de284e106cfea8931","bytes":4926},
+      {"path":"src/content/docs/ai-gateway/features/index.mdx","sha256":"0d6e28809c04b810ba99d21a41392a92a855d2634fb1b7c73d0e9976f1c93615","bytes":8214},
+      {"path":"src/content/docs/ai-gateway/features/policies.mdx","sha256":"4ea770076cc7c07042d347d8eafd35b02e19ce6a2d1520fb009da4590bd6c951","bytes":29466},
+      {"path":"src/content/docs/ai-gateway/features/routing/dynamic-routing/index.mdx","sha256":"52fca9799275588f2524e904510c9435abac5ee66e6291067afa985c44e28e1d","bytes":4748},
+      {"path":"src/content/docs/ai-gateway/features/routing/dynamic-routing/json-configuration.mdx","sha256":"8cbaaf7de9136e219a7dd2c6ec0e362129e7bc5afde28b2b36edba2f3d5223ee","bytes":6500},
+      {"path":"src/content/docs/ai-gateway/features/spend-limits.mdx","sha256":"7a602fecbae6a270f7792da3a07a4bbd9c508db46f9ffd83fe98df5bb9cee073","bytes":8367},
+      {"path":"src/content/docs/ai-gateway/features/unified-billing.mdx","sha256":"dc7d315013e29d403e3d1f0761dde13f19d370f468e0880a7fb23c675c5b1ebd","bytes":11930}
+    ]
+  },
+  {
+    "repo":"cloudflare/cloudflare-docs","sha":"edefc0e8dc7199ee4c1a415e4ee774a8d9027b53","day":"2026-12-04","scope":".","cohort":"next",
+    "images": [],
+    "sources": []
+  },
+  {
+    "repo":"cloudflare/cloudflare-docs","sha":"b3b8d064dc644e2388b45ae41f5a0a06450e5773","day":"2026-12-04","scope":".","cohort":"next",
+    "images": [
+      {"path":"src/assets/images/k2/k2-consume-latency.png","sha256":"ae38fb47ea3bb55c06cfb436ef04c1b420d38b28d249579cd650680833f83881","bytes":253690,"q90Saved":201067,"autoSaved":201067,"literal":"src/content/changelog/k2/2026-12-04-consume-latency.mdx:10"}
+    ],
+    "sources": [
+      {"path":"src/content/changelog/k2/2026-12-04-consume-latency.mdx","sha256":"4f77a6d70199d04e2e6837467199c8dac91cf8bf311a91fcc42c6a73b69351cc","bytes":1914}
+    ]
+  },
+  {
+    "repo":"expo/expo","sha":"9a2e8f5c2df0396c34e38cefa5dc59332469ee36","day":"2026-11-19","scope":"docs/","cohort":"next",
+    "images": [],
+    "sources": []
+  },
+  {
+    "repo":"expo/expo","sha":"13086fbc327a58625998aaf9036ae6a4334b2001","day":"2026-11-19","scope":"docs/","cohort":"next",
+    "images": [],
+    "sources": []
+  },
+  {
+    "repo":"expo/expo","sha":"30f0b921846cefec040f739d823ae8f24cf53b57","day":"2026-11-19","scope":"docs/","cohort":"next",
+    "images": [],
+    "sources": []
+  },
+  {
+    "repo":"expo/expo","sha":"21fc4894144a1d4eac32348c794327fe92eb487a","day":"2026-11-19","scope":"docs/","cohort":"next",
+    "images": [],
+    "sources": []
+  },
+  {
+    "repo":"expo/expo","sha":"c26aa1fcf4f22b49dc8ebfe089ea5cae41ec4e77","day":"2026-11-19","scope":"docs/","cohort":"next",
+    "images": [],
+    "sources": []
+  },
+  {
+    "repo":"github/docs","sha":"841308525efb1a0f005369d83c54183068bb65d2","day":"2026-11-18","scope":".","cohort":"next",
+    "images": [
+      {"path":"assets/images/help/repository/actions-quickstart-job.png","sha256":"08be683113eb56fbcd6ea0c107414052ef60856dfb961f64d275c01f9812a3ae","bytes":39338,"q90Saved":30335,"autoSaved":30335}
+    ],
+    "sources": [
+      {"path":"content/actions/get-started/quickstart.md","sha256":"ca95d9326902939c92defb475b51716b848c52c69daf98de8ce7d7a7bea0076a","bytes":8012}
+    ]
+  },
+  {
+    "repo":"cloudflare/cloudflare-docs","sha":"be5773c7b8addf675179ba8a641217ee246efdf1","day":"2026-11-11","scope":".","cohort":"october",
+    "images": [
+      {"path":"src/assets/images/cloudflare-one/access/leaked-service-token-rotation.png","sha256":"85bdea28e51f0a1db4110b0cd58e5cab779c46172dfc2e1b05eac29688a52279","bytes":57784,"q90Saved":39116,"autoSaved":39116,"literal":"src/content/changelog/access/2026-11-11-leaked-service-token-recovery.mdx:16"}
+    ],
+    "sources": [
+      {"path":"src/content/changelog/access/2026-11-11-leaked-service-token-recovery.mdx","sha256":"580fcec3fb963d6cbcadd0ac7fd97cf82e7e9e207bafc92089da686064174f37","bytes":1347},
+      {"path":"src/content/docs/cloudflare-one/access-controls/service-credentials/service-tokens.mdx","sha256":"e409392397fbf26bcf281beaf8288ca2fdeffe8bdd97a1b98c94d48ce4ad314a","bytes":21543}
+    ]
+  },
+  {
+    "repo":"cloudflare/cloudflare-docs","sha":"f76631219cc1bdfbdbed7ee0a9655a3efc18456f","day":"2026-11-10","scope":".","cohort":"october",
+    "images": [
+      {"path":"src/assets/images/changelog/workers/github-repository-access.png","sha256":"110e5710efdc9f1b7036f40850b2de7c60146af098c6fa6b0fd73b783a55c040","bytes":65332,"q90Saved":41662,"autoSaved":41662,"literal":"src/content/changelog/workers/2026-11-10-user-scoped-github-repositories.mdx:13"},
+      {"path":"src/assets/images/workers/ci-cd/builds/github-authorize-vs-install.png","sha256":"8eba62943c6f24c233e64644f82ef9a907fc3ab278b3e041f5a4ec8f2517d771","bytes":43789,"q90Saved":30098,"autoSaved":30098,"literal":"src/content/changelog/workers/2026-11-10-user-scoped-github-repositories.mdx:27"}
+    ],
+    "sources": [
+      {"path":"src/content/changelog/workers/2026-11-10-user-scoped-github-repositories.mdx","sha256":"a1de5897b2c9a1f75eaf037497075dbb07b341edb2c0d8a84235a5ee7d900b5a","bytes":3289},
+      {"path":"src/content/docs/pages/configuration/git-integration/github-integration.mdx","sha256":"4c64586108137311254f7eb33a5505dc0debfbabdcfd0cc0df97d1830746a97e","bytes":11100},
+      {"path":"src/content/docs/workers/ci-cd/builds/git-integration/github-integration.mdx","sha256":"517c8ff1ed49234018275f1be0bfd316b45ba23cdec9901f6cc81f5643c9c4a3","bytes":10480},
+      {"path":"src/content/partials/pages/get-started-git-connect-pages.mdx","sha256":"2a859edb9779ee3ae540a40755ed5fbf9961dd6098e2030cdeccc72d873ddfc4","bytes":1769}
+    ]
+  },
+  {
+    "repo":"cloudflare/cloudflare-docs","sha":"2fe8fb81ebad54f5561d7f8e365888a965a0d455","day":"2026-11-10","scope":".","cohort":"october",
+    "images": [],
+    "sources": []
+  },
+  {
+    "repo":"cloudflare/cloudflare-docs","sha":"b85d654856fe6b1cefa23ea5747110ec267b7387","day":"2026-11-10","scope":".","cohort":"october",
+    "images": [],
+    "sources": []
+  },
+  {
+    "repo":"cloudflare/cloudflare-docs","sha":"8d5757cc7c9b01808057c4896ed036c643b8a515","day":"2026-11-09","scope":".","cohort":"october",
+    "images": [
+      {"path":"src/assets/images/changelog/email-security/new_email_search_investigation.png","sha256":"03038ac6c71413a2f671e783534094fab3326dd4c7eb34780f601e21ac29834d","bytes":129669,"q90Saved":87260,"autoSaved":77613,"literal":"src/content/changelog/email-security-cf1/2026-11-09-improved-investigation-search.mdx:14"}
+    ],
+    "sources": [
+      {"path":"src/content/changelog/email-security-cf1/2026-11-09-improved-investigation-search.mdx","sha256":"2d8d259e62ab1463bcc1022a4bd211c5c8d15b5f26ced9f75710c4bd13992ead","bytes":931}
+    ]
+  },
+  {
+    "repo":"supabase/supabase","sha":"5a3e1fd8713bcf27f76fb4024343d69cabf70dc6","day":"2026-11-09","scope":"apps/docs/","cohort":"october",
+    "images": [
+      {"path":"public/img/guides/observability/cli-logs/details.jpg","sha256":"4b2114989ec3b5f7092acbd42697f39763e816803428f15a5ede484696be2d2f","bytes":28889,"q90Saved":0,"autoSaved":14316},
+      {"path":"public/img/guides/observability/cli-logs/explorer.jpg","sha256":"a7ea778012b698695e30368a2ad0a51d89f09a3f83c23887f4b6879255705a12","bytes":53510,"q90Saved":0,"autoSaved":21310}
+    ],
+    "sources": [
+      {"path":"content/guides/observability/advanced-log-filtering.mdx","sha256":"4e3a0a4a05447448983ef16d33751d91d00ae0f7deabe2caaa91861bae20ad0f","bytes":7656},
+      {"path":"content/guides/observability/cli-logs.mdx","sha256":"fcbf909c34dabd7a4bf9e5e039bd5595d3ffe51ae7055707121f505e2350b21c","bytes":17847},
+      {"path":"content/guides/observability/logs.mdx","sha256":"909c821f5596be8f494f3868191a43951502260d5d4b4a1d604b07e3835c5f50","bytes":5208}
+    ]
+  },
+  {
+    "repo":"supabase/supabase","sha":"b123d74008109e28d1d8dc46587af715657b2977","day":"2026-10-26","scope":"apps/docs/","cohort":"october",
+    "images": [],
+    "sources": []
+  },
+  {
+    "repo":"supabase/supabase","sha":"e4ee46854ac07a16c59456e3f2ecf238158d2d13","day":"2026-10-16","scope":"apps/docs/","cohort":"october",
+    "images": [],
+    "sources": []
+  },
+  {
+    "repo":"expo/expo","sha":"cfbedb28df12e0534b4852d3f000c82942b72d9f","day":"2026-10-30","scope":"docs/","cohort":"october",
+    "images": [],
+    "sources": []
+  },
+  {
+    "repo":"expo/expo","sha":"e3f582bc3bf3e17e3cc03569bc5b1b6125b9f794","day":"2026-10-30","scope":"docs/","cohort":"october",
+    "images": [],
+    "sources": []
+  },
+  {
+    "repo":"expo/expo","sha":"bfff616d7595875e27ec0af2f02749153307f447","day":"2026-10-27","scope":"docs/","cohort":"october",
+    "images": [],
+    "sources": []
+  },
+  {
+    "repo":"expo/expo","sha":"481912bbc5e7758d647e48cc32f7a03eb9812d51","day":"2026-10-27","scope":"docs/","cohort":"october",
+    "images": [],
+    "sources": []
+  },
+  {
+    "repo":"expo/expo","sha":"39d80fbdd55c0159249e8bddc4a0b4292face798","day":"2026-10-23","scope":"docs/","cohort":"october",
+    "images": [],
+    "sources": []
+  },
+  {
+    "repo":"cloudflare/cloudflare-docs","sha":"07eabf077cce50b0c3c4e29bddcf07550ea4f9d5","day":"2026-12-04","scope":".","cohort":"november",
+    "images": [
+      {"path":"src/assets/images/fundamentals/recovery-center.png","sha256":"074408d0de6da8eecf6b296d0ff56ece983376da282f702b8ace03d585a522ca","bytes":281675,"q90Saved":0,"autoSaved":206056}
+    ],
+    "sources": [
+      {"path":"src/content/changelog/fundamentals/2026-12-03-self-serve-user-recovery.mdx","sha256":"c455c942f6edbcc8c9841b7e18d4eded6ba84e5dfaabf7334d187af212f66d52","bytes":1953}
+    ]
+  },
+  {
+    "repo":"cloudflare/cloudflare-docs","sha":"151382389c3bd750d9907326c5b323e8d01d5982","day":"2026-12-04","scope":".","cohort":"november",
+    "images": [],
+    "sources": []
+  },
+  {
+    "repo":"cloudflare/cloudflare-docs","sha":"3807fab9a6296d9335170f00e590c1f04a97c506","day":"2026-12-03","scope":".","cohort":"november",
+    "images": [],
+    "sources": []
+  },
+  {
+    "repo":"cloudflare/cloudflare-docs","sha":"c2927621099455bc35af3f91762b9167d2a38b62","day":"2026-12-03","scope":".","cohort":"november",
+    "images": [
+      {"path":"src/assets/images/changelog/cloudflare-tunnel/tunnel-rotate-token-disconnect-replicas.png","sha256":"2f6be5a6b64770e4482a9d794948e6d327ad0e6209911877e845d1bed75b0988","bytes":96004,"q90Saved":72783,"autoSaved":72783,"literal":"src/content/changelog/tunnel/2026-12-03-disconnect-replicas-dashboard.mdx:19"}
+    ],
+    "sources": [
+      {"path":"src/content/changelog/tunnel/2026-12-03-disconnect-replicas-dashboard.mdx","sha256":"21eba38bf9b621f64492f7539ce46432b0621c7cbc28a264f966c2620f662ca0","bytes":1513},
+      {"path":"src/content/docs/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/remote-tunnel-permissions.mdx","sha256":"b06143e193a0a187bd3ff9194ba93208955ab62dcb95865f2703ad0964f0089f","bytes":8706},
+      {"path":"src/content/docs/tunnel/reference/tunnel-tokens.mdx","sha256":"4b8519c2b3df2997f4cc7c3aed0f8919481009f4b941695854e13685db87fe4a","bytes":3246}
+    ]
+  },
+  {
+    "repo":"cloudflare/cloudflare-docs","sha":"d1bd1254826de610b14c91a4c165bb3bf5bc396c","day":"2026-12-03","scope":".","cohort":"november",
+    "images": [
+      {"path":"src/assets/images/basin-catalog/basin-rbac-picker.png","sha256":"c2a053423a168a12d9470b800464233f772bd4e20ffbe61109821dee400fc74e","bytes":335493,"q90Saved":246867,"autoSaved":0,"literal":"src/content/changelog/basin-catalog/2026-12-03-basin-catalog-object-rbac.mdx:14"}
+    ],
+    "sources": [
+      {"path":"src/content/changelog/basin-catalog/2026-12-03-basin-catalog-object-rbac.mdx","sha256":"759dc507456b69a315673604d317aea7b1e4882e9af595c47f4f97f5ba25fabd","bytes":1674},
+      {"path":"src/content/docs/basin-catalog/manage-catalogs.mdx","sha256":"1eee2c60ae18ca644cf7edf9519d94f36a2641a25c1be997cb091e2d2c27aca4","bytes":14060},
+      {"path":"src/content/docs/basin-catalog/platform/index.mdx","sha256":"2c2179e20ec262c986e4de61b4a77044667df30738883e27f3456baa1da269ad","bytes":223},
+      {"path":"src/content/docs/basin-catalog/platform/role-based-access-control.mdx","sha256":"a2fdfa111eacbe77d0436993953bbadec3e4c7abc21b086428909f67eca5bc01","bytes":6403}
+    ]
+  },
+  {
+    "repo":"cloudflare/cloudflare-docs","sha":"57f03ef808a19b517c7b4ee0c7e2c8b308ad13d8","day":"2026-12-02","scope":".","cohort":"november",
+    "images": [
+      {"path":"src/assets/images/reference-architecture/connect-offices-with-cloudflare-wan/connect-offices-with-cloudflare-wan.png","sha256":"49a24f12ed1785d57e1e2055bfe2dc88e16cba3fe66ba0118d6e91421bde230f","bytes":420792,"q90Saved":0,"autoSaved":319545}
+    ],
+    "sources": [
+      {"path":"src/content/docs/reference-architecture/implementation-guides/connect-offices-with-cloudflare-wan.mdx","sha256":"aaa12f80e3836ed54acae6efa5a87e10486026e3fa7940e492a34d384e61fef2","bytes":48735},
+      {"path":"src/content/docs/reference-architecture/implementation-guides/index.mdx","sha256":"35e19685b1528db88e7e3c45679dc54e5fc20f4590d39ba5109db1533b09ee3d","bytes":1269}
+    ]
+  },
+  {
+    "repo":"cloudflare/cloudflare-docs","sha":"7363d57540315821c9251599fa666e1b05f4a2da","day":"2026-12-02","scope":".","cohort":"november",
+    "images": [
+      {"path":"src/assets/images/turnstile/china-widget-region.png","sha256":"ee525e95e36de37341cd688c5f17547143d35be1e499672a9172bcb15efa4da9","bytes":31663,"q90Saved":22543,"autoSaved":22543,"literal":"src/content/changelog/turnstile/2026-12-02-turnstile-in-china.mdx:15"}
+    ],
+    "sources": [
+      {"path":"src/content/changelog/turnstile/2026-12-02-turnstile-in-china.mdx","sha256":"d8048c43b292b9d8af2abd9e4c468fca7db9469f88a73d4a9048c474e606c2a6","bytes":1997}
+    ]
+  },
+  {
+    "repo":"cloudflare/cloudflare-docs","sha":"5a50cb0899252e829dae0b82980d8f33ba54ef02","day":"2026-12-01","scope":".","cohort":"november",
+    "images": [],
+    "sources": []
+  },
+  {
+    "repo":"cloudflare/cloudflare-docs","sha":"26e0d51b6b104834b1da6cb4fe0cea875fe27ee1","day":"2026-12-01","scope":".","cohort":"november",
+    "images": [
+      {"path":"src/assets/images/r2/r2-bandwidth-limit.png","sha256":"a876b8f50cca09f8786002a71a12a2a106fdbf1331b7314a6433dd541646660e","bytes":333663,"q90Saved":232534,"autoSaved":233573,"literal":"src/content/changelog/r2/2026-12-01-r2-bandwidth-limit.mdx:18"}
+    ],
+    "sources": [
+      {"path":"src/content/changelog/r2/2026-12-01-r2-bandwidth-limit.mdx","sha256":"0306f8858d1d70b8803ccfe171731c36fa63a106a1935f2a7e94686024462c14","bytes":1522},
+      {"path":"src/content/docs/r2/platform/limits.mdx","sha256":"c4d9e7a9f628b7bba985c3002fb7566086739e1e89bda8de9c72145d72c77854","bytes":5690},
+      {"path":"src/content/docs/r2/platform/metrics-analytics.mdx","sha256":"615a2db3227538b337b449c2f1b6972ade5e7f81a356b2e9555d643b65eceb99","bytes":11518}
+    ]
+  },
+  {
+    "repo":"cloudflare/cloudflare-docs","sha":"d48d455d4534ad89320dddc2d4039ab62728e158","day":"2026-11-30","scope":".","cohort":"november",
+    "images": [],
+    "sources": []
+  },
+  {
+    "repo":"cloudflare/cloudflare-docs","sha":"6978ef9cea756dc444be637c6d943d67b82275d4","day":"2026-11-28","scope":".","cohort":"november",
+    "images": [],
+    "sources": []
+  },
+  {
+    "repo":"cloudflare/cloudflare-docs","sha":"df9ee2a64795cdd0385d2bcce1f278e0c039fc28","day":"2026-11-26","scope":".","cohort":"november",
+    "images": [],
+    "sources": []
+  },
+  {
+    "repo":"cloudflare/cloudflare-docs","sha":"886724bd1ec955180151a704a93294fe0aa6add6","day":"2026-11-26","scope":".","cohort":"november",
+    "images": [
+      {"path":"src/assets/images/pipelines/pipeline-failed-update.png","sha256":"a2abbdadf134ed027a3ba7330d13e2a69e2786aaa7837c19deb5f941415e63c9","bytes":14668,"q90Saved":0,"autoSaved":0},
+      {"path":"src/assets/images/pipelines/sink-update-credentials.png","sha256":"25cef7796f591a1cd5dd612c101f70a32bf52da560cfba72d311b1e76055121d","bytes":21564,"q90Saved":0,"autoSaved":0}
+    ],
+    "sources": [
+      {"path":"src/content/changelog/basin-pipelines/2026-11-25-update-sink-credentials-and-pipelines.mdx","sha256":"41fe391f701333e44292715b5764fff6180948768c3136f967c0afbe50ddd232","bytes":2340},
+      {"path":"src/content/docs/basin-pipelines/pipelines/manage-pipelines.mdx","sha256":"0e6d79d6876caa6dfa950195c09eff6e516d1ded8e080b622af4848a95df1713","bytes":6385},
+      {"path":"src/content/docs/basin-pipelines/sinks/manage-sinks.mdx","sha256":"005d5b25874f3075a08b11282eeb17b8d21988535ca9e00daa595c849c9a0adc","bytes":3936}
+    ]
+  },
+  {
+    "repo":"cloudflare/cloudflare-docs","sha":"b493285fe5c7108a935cb9fedabfbf5764f7415d","day":"2026-11-25","scope":".","cohort":"november",
+    "images": [
+      {"path":"src/assets/images/ai-search/search-for-agents.png","sha256":"b34888b31e1536e654e0b2c114b99f064a86c2c9447d029d8a9f549af2b5d250","bytes":44513,"q90Saved":33521,"autoSaved":33521,"literal":"src/content/changelog/ai-search/2026-11-25-search-for-agents.mdx:9"}
+    ],
+    "sources": [
+      {"path":"src/content/changelog/ai-search/2026-11-25-search-for-agents.mdx","sha256":"e416b0bd07025113a32f5a9f652f285b8bf45105225acd2318d59d827b307eb5","bytes":1636},
+      {"path":"src/content/docs/ai-search/how-to/index.mdx","sha256":"c674c391f8ffb02c8f035fa5946922d615417d8533f739068ec17e0850f4fe2b","bytes":3064},
+      {"path":"src/content/docs/ai-search/how-to/search-for-agents.mdx","sha256":"79b86a38ba7706e7d093eea0c829d6667e274a4f7e3c8b4ebe777c2c019e5843","bytes":9043},
+      {"path":"src/content/docs/fundamentals/reference/markdown-for-agents.mdx","sha256":"dff76a5d234920bd8ff2845c2401db85854ac119aaac4f739d54f1b7c90b32fb","bytes":18305}
+    ]
+  },
+  {
+    "repo":"cloudflare/cloudflare-docs","sha":"c053ec26d74ab2d67e4d013c018a8b5201e3a062","day":"2026-11-25","scope":".","cohort":"november",
+    "images": [],
+    "sources": []
+  },
+  {
+    "repo":"cloudflare/cloudflare-docs","sha":"d8db6b9200c71f0eb5a1082a0fa9fb12f7388ca0","day":"2026-11-25","scope":".","cohort":"november",
+    "images": [
+      {"path":"src/assets/images/changelog/workers-for-platforms/individual-namespace-member-role-ui.png","sha256":"e5e6dab3918f66cb9b0341646b655028fc42a9b496a47fe507414a4580156118","bytes":215042,"q90Saved":156112,"autoSaved":156112,"literal":"src/content/changelog/workers-for-platforms/2026-11-23-namespace-scoped-roles.mdx:21"},
+      {"path":"src/assets/images/changelog/workers-for-platforms/specified-namespaces-permission-policy-ui.png","sha256":"4702afbaf2ea68146263b4992eb134ab4ad70faebca704a3709d1a5f39b18cd6","bytes":135192,"q90Saved":104695,"autoSaved":104695,"literal":"src/content/changelog/workers-for-platforms/2026-11-23-namespace-scoped-roles.mdx:45"},
+      {"path":"src/assets/images/changelog/workers-for-platforms/specified-namespaces-scope-picker.png","sha256":"a517f34f5db236a43c2f5a327f2c313c19caa7716b1a41fd303694375876fd6b","bytes":397189,"q90Saved":278463,"autoSaved":289080,"literal":"src/content/changelog/workers-for-platforms/2026-11-23-namespace-scoped-roles.mdx:41"}
+    ],
+    "sources": [
+      {"path":"src/content/changelog/workers-for-platforms/2026-11-23-namespace-scoped-roles.mdx","sha256":"f0709ff805cb08069f95c1b662bf6ff6cfcd2cd795c530b6ee24b00a460a129f","bytes":3472},
+      {"path":"src/content/docs/cloudflare-for-platforms/workers-for-platforms/how-workers-for-platforms-works.mdx","sha256":"787009c2220554af8338772e03d9a9d8119166a2b584a9b55bdd76a3259ffd97","bytes":5831},
+      {"path":"src/content/docs/workers/authorization/index.mdx","sha256":"8760d295a50df76fe155ec5f3689cef9d95fe71d5764644fc9b75cf4b76cfd26","bytes":11271},
+      {"path":"src/content/docs/workers/authorization/workers-for-platforms.mdx","sha256":"4d478ade06dd784b14e195f292029a9f5d7101d09fdaf10001855694baf99f41","bytes":5650},
+      {"path":"src/content/docs/workers/authorization/workers.mdx","sha256":"e864d7885fc2a12efe7a4a5826f9f70aa3d7af3d10a9799f5dfefda080f24a15","bytes":10982}
+    ]
+  },
+  {
+    "repo":"cloudflare/cloudflare-docs","sha":"5ed0a9ca4beaaff2d07055e380552549df7068dd","day":"2026-11-23","scope":".","cohort":"november",
+    "images": [
+      {"path":"src/assets/images/changelog/email-security/recent-searches-email.jpg","sha256":"d6ae79dbfdbac740f903773a51d27560aa9e50f178f4d18b310620d2d62df185","bytes":189146,"q90Saved":81504,"autoSaved":142811,"literal":"src/content/changelog/email-security-cf1/2026-11-19-recent-investigation-searches.mdx:12"}
+    ],
+    "sources": [
+      {"path":"src/content/changelog/email-security-cf1/2026-11-19-recent-investigation-searches.mdx","sha256":"aec9627462e7964c94f77b19bb83f99d9e821f2e854f59e9294c9e4c311d3282","bytes":635}
+    ]
+  },
+  {
+    "repo":"cloudflare/cloudflare-docs","sha":"6dbb243e1f6b107f10d64887b006b85dc99c08f1","day":"2026-11-23","scope":".","cohort":"november",
+    "images": [
+      {"path":"src/assets/images/k2/k2-stream-metrics.png","sha256":"c07e2b4c60588fff217c32e680d4aac5e53772bc3be9d4973c81cd90dbbbee09","bytes":26947,"q90Saved":0,"autoSaved":0}
+    ],
+    "sources": [
+      {"path":"src/content/changelog/k2/2026-11-23-k2-metrics.mdx","sha256":"4d72b2e6d56878e428334a741c80aded5b191e5a0e6d835a03204b3bdd75624f","bytes":3225}
+    ]
+  },
+  {
+    "repo":"cloudflare/cloudflare-docs","sha":"6ef58e783e08cb9e5fa95c20a13ec1fc259e3550","day":"2026-11-23","scope":".","cohort":"november",
+    "images": [
+      {"path":"src/assets/images/images/examples/consistent-optimization-interfaces/new-interface.png","sha256":"c3db921100ba0e227dd6251debe536d3b260cedac0fe3a75e6ec718602b90dbf","bytes":48009,"q90Saved":30471,"autoSaved":30471},
+      {"path":"src/assets/images/images/examples/consistent-optimization-interfaces/old-interface.png","sha256":"ca17e30fb71d77c9b919df3a20fb5e633874c2a42666fed3d17424e79cd8e1ef","bytes":40204,"q90Saved":25204,"autoSaved":25204}
+    ],
+    "sources": [
+      {"path":"src/content/changelog/images/2026-11-17-tiff-input-support.mdx","sha256":"fac0c0535bd50c60d55c043926f6d028f7ccad11d734791036569bbc34778095","bytes":1337},
+      {"path":"src/content/changelog/images/2026-11-19-configurable-sharpening.mdx","sha256":"29ea3a342c93f78b444515066cef219db2e91be272a911aef30b1570f1c4d835","bytes":3844},
+      {"path":"src/content/changelog/images/2026-11-20-hosted-image-delivery-analytics.mdx","sha256":"ee8e826a6b3d298b79ed507aaa0d412c64852d9af44ee62506165ee39449df93","bytes":2513},
+      {"path":"src/content/changelog/images/2026-11-23-expanded-metadata-preservation.mdx","sha256":"ed51f40b736792c955408f3bc630a5a8244d7b7902af081503d7f7970345e5b2","bytes":3548},
+      {"path":"src/content/docs/images/optimization/preserve-content-credentials.mdx","sha256":"a7379deeb49c835936d24a7fe94b6cc90899f567deece3ee48e8987b0a4a5cdc","bytes":3990},
+      {"path":"src/content/partials/images/metadata.mdx","sha256":"6b94eb151a199f4a1d3cfb398c5ddd3d447d89ec8d9bf6e4bd9615983ae158f5","bytes":3379}
+    ]
+  },
+  {
+    "repo":"cloudflare/cloudflare-docs","sha":"5f658eadc32c3cee5c418715ed5ef0c077610bb6","day":"2026-11-23","scope":".","cohort":"november",
+    "images": [
+      {"path":"src/assets/images/changelog/workers/observability/2026-11-23-previews-profiling.png","sha256":"f711a7c7388e13c3945f67d78425c413eb9e6fd90a6b20c5d1499a656731c3ac","bytes":102857,"q90Saved":0,"autoSaved":0},
+      {"path":"src/assets/images/workers/previews/profile-capture.png","sha256":"021016aef66e31cd541c9bd893840c808e4bf08313693ba9b3385a7c40056b1b","bytes":75702,"q90Saved":51943,"autoSaved":51943,"literal":"src/content/docs/workers/previews/test-and-debug.mdx:132"},
+      {"path":"src/assets/images/workers/previews/profile-flamegraph.png","sha256":"f711a7c7388e13c3945f67d78425c413eb9e6fd90a6b20c5d1499a656731c3ac","bytes":102857,"q90Saved":0,"autoSaved":0}
+    ],
+    "sources": [
+      {"path":"src/content/changelog/workers/2026-11-23-previews-profiling.mdx","sha256":"513cec6ee3c0d1ce7401a56907ac25d15e31d7f230dea30aafb63d77c4fb49e7","bytes":3620},
+      {"path":"src/content/docs/workers/observability/profiling-in-production.mdx","sha256":"4b5c8d24e1c416e1640df3bb3b9a83e9010b536b2c2918f3308115e9ad533507","bytes":12424},
+      {"path":"src/content/docs/workers/previews/test-and-debug.mdx","sha256":"46086c3cafe8f4bcdc3222a15b1eafd608a5e6961e0a1a87f216f27b8a41ca71","bytes":9087}
+    ]
+  },
+  {
+    "repo":"supabase/supabase","sha":"9946747579ebfb3010953bfd8a2082309904e7bd","day":"2026-09-30","scope":"apps/docs/","cohort":"september",
+    "images": [
+      {"path":"public/img/database/orioledb-tpc-c-5120-warehouse.png","sha256":"1797bbf5696bb63ae1ea2d4d4c9a62b4acc0e3ef380eccc226529d74375bbf59","bytes":61241,"q90Saved":44380,"autoSaved":44380,"literal":"content/guides/database/orioledb.mdx:13"}
+    ],
+    "sources": [
+      {"path":"content/guides/database/orioledb.mdx","sha256":"0ffab8b8bd8d993eb44897478356971091fd4b6eef276060fea8235a23186993","bytes":11069}
+    ]
+  },
+  {
+    "repo":"supabase/supabase","sha":"f1b7c0aa4d071ff530ef71501afe83afc3e0a758","day":"2026-09-23","scope":"apps/docs/","cohort":"september",
+    "images": [
+      {"path":"public/img/guides/platform/compute-size-selection--dark.png","sha256":"d9aa37e3ad0fab26528d3b6d59124646f3f4171cd3951d81aeb22914dfe39936","bytes":241486,"q90Saved":192167,"autoSaved":192167,"literal":"content/guides/platform/compute-and-disk.mdx:46"},
+      {"path":"public/img/guides/platform/compute-size-selection--light.png","sha256":"d8df871d1b1118b1e0adcd97f7215681b14d89489eeadf925166140d0f0d4f4e","bytes":208912,"q90Saved":159240,"autoSaved":159240,"literal":"content/guides/platform/compute-and-disk.mdx:45"}
+    ],
+    "sources": [
+      {"path":"content/guides/platform/compute-and-disk.mdx","sha256":"91816e0ffe1e7d9306416b601c9628d600529bda39ba8bfe61b8c5002654b692","bytes":16712}
+    ]
+  },
+  {
+    "repo":"supabase/supabase","sha":"68d7387e942667037212639f50fda8e04d0095a7","day":"2026-09-17","scope":"apps/docs/","cohort":"september",
+    "images": [],
+    "sources": []
+  },
+  {
+    "repo":"expo/expo","sha":"27e3605da998dd4ed982ce82a76b54fe28dfb4b9","day":"2026-10-12","scope":"docs/","cohort":"september",
+    "images": [],
+    "sources": []
+  },
+  {
+    "repo":"expo/expo","sha":"f36303fc923ef390962d84618b3cb06158967214","day":"2026-10-12","scope":"docs/","cohort":"september",
+    "images": [],
+    "sources": []
+  },
+  {
+    "repo":"expo/expo","sha":"5729befbfdb34e4be8880c19b3c5eff99bd04795","day":"2026-10-09","scope":"docs/","cohort":"september",
+    "images": [],
+    "sources": []
+  },
+  {
+    "repo":"expo/expo","sha":"189b09b6ffb5967d16e27b7a7b819e20d285663d","day":"2026-10-07","scope":"docs/","cohort":"september",
+    "images": [],
+    "sources": []
+  }
+]

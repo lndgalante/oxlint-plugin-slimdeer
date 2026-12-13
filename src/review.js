@@ -8,12 +8,12 @@ import { dirname, isAbsolute, join, relative, resolve, sep, win32 } from "node:p
 import { pathToFileURL } from "node:url";
 import { peakOf, pool } from "./batch.js";
 import { convertKey, key, makeDir, read, write } from "./cache.js";
-import { cautionsOf, checkCopyNames, knownLines, knownText, listing, notes, print, saving } from "./check.js";
+import { bySaving, cautionsOf, checkCopyNames, knownLines, knownText, listing, notes, print, saving } from "./check.js";
 import { measureAll, shortened } from "./measure.js";
 import { cautions, FORMATS } from "./convert.js";
 import { dimensions, kind, transparent } from "./images.js";
 import { physical, within } from "./paths.js";
-import { firstLink, linked, ours, previewName, readPreview, reviewFolder } from "./previews.js";
+import { firstLink, linked, ours, previewName, readPreview, reviewFolder, reviewProofs } from "./previews.js";
 import { counter, firstLine } from "./progress.js";
 import { projectRoot } from "./project.js";
 import { commandCount, page } from "./review-page.js";
@@ -36,7 +36,7 @@ const SETTLE = 2000;
  * written or there's nothing to review, 2 when an image couldn't be measured or previewed (the page
  * still shows the rest); an image a known bug of the engine keeps from being measured is neither.
  */
-export async function review(inputs, { cwd = process.cwd(), target, minSavedBytes, minSavedPercent, exclude, cacheDir: customCacheDir, open = false, serve = false, flagged, format, jobs, source, since, filterPaths, index: snapshot } = {}) {
+export async function review(inputs, { cwd = process.cwd(), target, minSavedBytes, minSavedPercent, exclude, cacheDir: customCacheDir, open = false, serve = false, flagged, lintId, format, jobs, source, since, filterPaths, index: snapshot } = {}) {
   cwd = resolve(cwd);
   // what an error that may clear on its own says to run again: this review, not --check
   const staged = Boolean(snapshot) && since === undefined;
@@ -68,7 +68,7 @@ export async function review(inputs, { cwd = process.cwd(), target, minSavedByte
   // --review where a note gives the same run again (a lint's list names each image, so it gets none)
   const unlisted = (review) => lists.flatMap(({ inputs, settings, result }) => notes(inputs, result, settings, { review }));
   // with a format, what to keep in mind before converting, as --check says it of the same images
-  const caution = (show) => cautionsOf(result, { cwd }, show);
+  const caution = (show) => cautionsOf(result, { cwd, index: snapshot }, show);
   // what couldn't be checked, before the previews take their time; then what a known bug of the engine
   // keeps from being measured, which is no error (for a lint's list, at a target given here)
   const knownAs = { flagged: Boolean(flagged), typed: target !== undefined };
@@ -114,7 +114,7 @@ export async function review(inputs, { cwd = process.cwd(), target, minSavedByte
     cwd, date: stamp(new Date()), target, cards, declined: result.declined, missed: result.missed, known, errors, settings,
     ...(format
       ? { format, notWorthIt: result.notWorthIt, leftOut: result.leftOut, existing: result.existing, cautions: caution }
-      : { hint: hint(inputs, rows, options, flagged) }),
+      : { hint: hint(inputs, rows, options, flagged, lintId, snapshot) }),
   };
   const html = page(pageModel);
   writable(cwd, folder, () => {
@@ -194,12 +194,12 @@ async function measureFlagged(flagged, options) {
  * framework that converts images itself (convert.js cautions()), where a copy would go through a
  * second lossy pass.
  */
-function hint(inputs, rows, settings, flagged) {
-  if (cautions(rows.map(({ root }) => root), "webp", []).length) return null;
+function hint(inputs, rows, settings, flagged, lintId, snapshot) {
+  if (cautions(rows.map(({ root }) => root), "webp", [], undefined, settings.cwd, snapshot?.dependencies).length) return null;
   const { cwd } = settings;
   if (flagged) {
     const command = reviewCommand([], { ...settings, format: "webp" });
-    return { ...command, text: command.text.replace(" --review", " --review --flagged") };
+    return { ...command, text: command.text.replace(" --review", ` --review --flagged${lintId ? ` --lint-id ${lintId}` : ""}`) };
   }
   // as typed, but none for the folder it runs in, as --check gives it
   const paths = settings.staged || settings.since !== undefined ? (settings.filterPaths ?? []) : inputs.length === 1 && resolve(cwd, inputs[0]) === cwd ? [] : inputs;
@@ -316,10 +316,7 @@ async function previews(rows, folder, root, cwd, again, format, error, maxWorker
   const local = dirname(folder);
   const cards = new Map(); // preview name -> its card
   const jobs = new Map(); // preview name -> what writes it, for its card
-  // biggest saving first; copies, which save alike, by path, so the first named is the same each time
-  const saved = (row) => (row.base ?? row.original) - row.compressed;
-  const order = (a, b) => saved(b) - saved(a) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
-  for (const row of [...rows].sort(order)) {
+  for (const row of bySaving(rows)) {
     try {
       const bytes = readFileSync(row.file);
       if (bytes.length !== row.original) throw new Error(`changed while reviewing; run ${again} again`);
@@ -335,7 +332,7 @@ async function previews(rows, folder, root, cwd, again, format, error, maxWorker
         // a copy listed reached its target
         const { original, compressed, outcome = "hit", score, sameFormat, base } = row;
         const ownKey = format ? key(bytes, target) : k;
-        const previewHash = row.previewHash ?? read(local, k)?.previewHash;
+        const previewHash = row.previewHash ?? read(local, k, { original, format, target: row.equal })?.previewHash;
         const card = { previewHash, paths: [], excludes: [], files: [], links: [], rows: [], k, ownKey, before: href(folder, row.file), after: name, width, height, alpha: transparent(bytes, type), original, compressed, outcome, score, equal: row.equal, target, type, sameFormat, base, total: { original: 0, compressed: 0 } };
         cards.set(name, card);
         const message = format
@@ -408,9 +405,10 @@ async function previews(rows, folder, root, cwd, again, format, error, maxWorker
   // Mirror each preview's measurement into the local cache next to review/, so shrinking or writing
   // copies reuses the preview even when the review read from a custom cacheDir or --cache-dir.
   for (const card of ready) {
+    card.proofs = reviewProofs(card.files, card.ownKey, format, card.k, card.previewHash);
     try {
-      if (format && !read(local, card.ownKey)) write(local, card.ownKey, { original: card.original, ...card.sameFormat });
-      const previous = read(local, card.k);
+      if (format && !read(local, card.ownKey, { original: card.original })) write(local, card.ownKey, { original: card.original, ...card.sameFormat });
+      const previous = read(local, card.k, { original: card.original, format, target: card.equal });
       if (previous && previous.previewHash === card.previewHash) continue;
       const { original, compressed, outcome, score, previewHash } = card;
       write(local, card.k, { original, compressed, outcome, score, previewHash, ...(format && { format, target: card.equal }) });

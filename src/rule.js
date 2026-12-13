@@ -90,6 +90,7 @@ const rule = {
       again: "{{name}} could be {{percent}}% smaller ({{before}} → {{after}}), as warned where it's first used.{{note}} Run{{shell}}: {{command}}",
       reviewAgain: "{{name}} could be {{percent}}% smaller ({{before}} → {{after}}), as warned where it's first used.{{note}} {{steps}}",
       lossless: "{{name}} could be {{percent}}% smaller ({{before}} → {{after}}), losslessly.{{note}} Run{{shell}}: {{command}}",
+      failed: "slimdeer could not finish measuring images, so this lint is incomplete. {{reason}}",
       incomplete: "slimdeer stopped measuring after {{after}} with {{left}} not measured yet, so this lint is incomplete. Run it again to carry on; in CI, keep the cache between runs (settings.slimdeer.cacheDir).",
     },
     schema: SCHEMA,
@@ -120,7 +121,8 @@ const rule = {
       !needsScan &&
       !run.owing() &&
       !(id !== OLD_RULE && sourceText.includes(OLD_RULE)) &&
-      !MAY_NAME_IMAGE.test(sourceText)
+      !MAY_NAME_IMAGE.test(sourceText) &&
+      !(project.exact.size && sourceText.includes("#"))
     ) {
       run.share();
       return {};
@@ -157,14 +159,20 @@ const rule = {
     }
 
     function check(node, text, extract = imagesIn) {
-      for (const { file, part, offset } of extract(text, find)) {
+      // An exact package import can omit the extension. A fragment in an href
+      // or a color string with the very same text must remain an ordinary string.
+      const parent = node.parent;
+      const subpath = project.exact.has(text) && (parent?.source === node ||
+        (parent?.type === "CallExpression" && parent.callee?.name === "require" && parent.arguments[0] === node));
+      const refs = subpath ? find(text).map((file) => ({ file })) : extract(text, find);
+      for (const { file, part, offset } of refs) {
         if (off(file)) continue;
         const image = fileKey(file, target);
         const loc = part && within(node, part, text, offset);
         run.name(file);
         if (!disabled(loc?.start ?? node.loc.start)) run.requireTarget(file, target);
         // a file smaller than minSavedBytes can't save that much: not worth measuring
-        if (image && image.size >= minSavedBytes) found.push({ node, file, k: image.key, frames: image.frames, loc });
+        if (image && image.size >= minSavedBytes) found.push({ node, file, k: image.key, size: image.size, frames: image.frames, loc });
       }
     }
 
@@ -236,8 +244,8 @@ const rule = {
 
     // When the lint waits for measuring, says once per image what the warnings can't: why one is
     // missing. A known bug of the engine is said plainly, with the rule's option that leaves it out,
-    // once a run however many lint threads name the image (compat.js notice()), and fails nothing,
-    // as no failure does; with measure "never" too, outside editors, as it is that image's result.
+    // once a run however many lint threads name the image (compat.js notice()). Known bugs alone
+    // stay advisory, including with measure "never" outside editors.
     function tell(file, result) {
       if (!result?.skipped || (!wait && EDITOR)) return;
       const path = physical(file);
@@ -285,7 +293,7 @@ const rule = {
           const old = directives(context.sourceCode).filter((directive) => directive.kind !== "enable" && directive.rules.includes(OLD_RULE) && !disabled(covered(directive)));
           run.oldCommentLines(from, old.map(({ comment }) => ({ line: comment.loc.start.line })), context.cwd);
         }
-        // the problem of a run that ran out of time, which the file that measured turned off (measureNow)
+        // A measurement problem that the first file turned off (measureNow).
         const owed = run.owing();
         if (owed && !disabled(START)) incomplete(owed);
         const first = scan === "project" && measure !== "never" && !scanned.has(group);
@@ -298,7 +306,7 @@ const rule = {
         // so the editor and the command line leave the same files in a cache folder someone commits
         const unmeasured = (file) => {
           const image = fileKey(file, target);
-          return image && !image.marked && !lookup(image.key, file);
+          return image && !image.marked && !lookup(image.key, file, image.size);
         };
         // with measure "never" only --check fills the cache: an empty one would report nothing, without a word
         const named = new Set(found.map(({ file }) => file));
@@ -330,7 +338,7 @@ const rule = {
         for (const ref of found) {
           // Identical bytes can live in packages with different cache folders.
           const key = `${ref.file}\0${ref.k}`;
-          const result = results.get(key) ?? lookup(ref.k, ref.file);
+          const result = results.get(key) ?? lookup(ref.k, ref.file, ref.size);
           if (result) results.set(key, result);
           tell(ref.file, result);
           run.seen(ref.file, result, target, thresholds);
@@ -367,10 +375,19 @@ const rule = {
       const clear = isatty(2) ? "\r\x1b[K" : "";
       // an old cache folder beside the one the results go into (compat.js), named before the batch's own line
       run.oldCacheLines([dir], context.cwd);
+      let problem;
       try {
         // measure: "always" waits in an editor too: a core stays free for the editor, as in its background batches (sync.js)
-        const { computed, declined, ms } = fillSync({ dir, failures: local, target, files, progress: true, minSavedBytes, minSavedPercent, spare: EDITOR ? 1 : 0 });
-        run.measured({ computed, declined, files });
+        const { computed, declined, ms, firstFailure, failed: failures } = fillSync({
+          dir, failures: local, target, files, progress: true, minSavedBytes, minSavedPercent, spare: EDITOR ? 1 : 0,
+        });
+        run.measured({ computed, declined, files, stopped: failures > 0 });
+        // A finished pool can still have failed inputs. Keep the other results and
+        // measure later batches, but don't publish a partial list.
+        if (failures && !EDITOR) {
+          const reason = printable(`${shown(firstFailure.file)}: ${firstFailure.reason}`);
+          problem = { reason, left: count(failures, "image") };
+        }
         if (clear) process.stderr.write(clear);
         if (computed) process.stderr.write(`slimdeer: measured ${count(computed, "image")} in ${(ms / 1000).toFixed(1)} s; later runs read the cache\n`);
         // without a word, an image the floor turns down would just be missing: said once, as it's measured
@@ -380,8 +397,7 @@ const rule = {
           process.stderr.write(`${printable(`slimdeer: ${floorLine(computed, declined, said)}`)}\n`);
         }
       } catch (error) {
-        // the images stay unmeasured (and unreported) rather than failing the lint, and the rest
-        // of this run doesn't try again
+        // Report this failed batch once at the rule's configured severity.
         failed.add(root);
         run.measured({ stopped: true });
         // in --check's words, and what they mean here: no warning. No count: the images of the files
@@ -391,22 +407,21 @@ const rule = {
         const fix = error.code === "EACCES" || error.code === "EPERM" ? "; let this lint write there" : "";
         const line = error.after ? error.message : `measuring failed, so the images not in the cache yet weren't checked: ${error.message}${fix}`;
         process.stderr.write(`${clear}${printable(`slimdeer: ${line}`)}\n`);
-        // but a first run that ran out of time is reported, at the rule's severity, so "error" and
-        // --deny-warnings don't pass a lint that checked only part of the images
-        if (error.after) {
-          const data = { after: error.after, left: count(files.filter(unmeasured).length, "image") };
-          // ESLint drops a problem where a comment turns the rule off: the next file in this thread
-          // that doesn't reports it, or else, if no thread reported one, the summary fails the lint
-          if (!(disabled(START) && run.owe(data))) incomplete(data);
+        if (!EDITOR || error.after) {
+          const left = count(files.filter(unmeasured).length, "image");
+          problem = error.after ? { after: error.after, left } : { reason: printable(error.message + fix), left };
         }
       }
+      // If a comment suppresses this problem, a later file can report it. Otherwise
+      // the summary fails a run with no visible diagnostic.
+      if (problem && !(disabled(START) && run.owe(problem))) incomplete(problem);
     }
 
     function incomplete(data) {
       context.report({
         node: context.sourceCode.ast,
         loc: { start: START, end: START },
-        messageId: "incomplete",
+        messageId: data.reason ? "failed" : "incomplete",
         data,
       });
       run.settle();
@@ -429,11 +444,13 @@ function projectFor(root, settings, excludeOption) {
   const exclude = gatsby && !publicDirs.includes("public") ? [...excludeOption, "public"] : excludeOption;
   let real; // the root as the filesystem spells it, read on first use
   const baseAliases = configAliases(root) ?? ALIASES;
-  const subpaths = packageImports(root);
+  const exact = new Set();
+  const subpaths = settings.aliases ? null : packageImports(root, exact);
   return {
     depends,
     publicDirs,
     exclude,
+    exact,
     aliases: settings.aliases ?? (subpaths ? { ...subpaths, ...baseAliases } : baseAliases),
     // Metro serves logo@2x.png, logo@3x.png and logo.ios.png for require("./logo.png")
     metro: depends.has("react-native") || depends.has("expo"),
@@ -446,7 +463,7 @@ function projectFor(root, settings, excludeOption) {
 /**
  * Where the lint keeps results for the project at `root`: `dir`, the folder settings.slimdeer.cacheDir
  * (`custom`) names from the root, a folder the team commits, which keeps CI and fresh clones warm, or
- * else `local`, its default one; and `lookup(k, file)`, the entry for the cache key `k` of the image
+ * else `local`, its default one; and `lookup(k, file, original)`, the entry for the cache key `k` of the image
  * at `file`, or null.
  */
 function resultsFor(root, custom, cwd) {
@@ -461,10 +478,10 @@ function resultsFor(root, custom, cwd) {
   // slimdeer failing on an image is kept in `local` only: the failure may be this machine's alone
   // (out of memory), and in a committed folder it would stick for the whole team. A known bug of
   // its engine is the same everywhere (known.js), so it is kept as a result is (batch.js).
-  const lookup = (k, file) => {
-    const shared = read(dir, k);
+  const lookup = (k, file, original) => {
+    const shared = read(dir, k, { original });
     if (shared) return shared;
-    const entry = readFirst(k, ...(dir === local ? [] : [local]), ...homes(file));
+    const entry = readFirst(k, { original }, ...(dir === local ? [] : [local]), ...homes(file));
     // measured before cacheDir was set, or in the image's own package: copy it here, as measuring
     // it now would have
     if (entry && (!entry.failed || entry.known)) {

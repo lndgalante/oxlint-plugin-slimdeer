@@ -17,15 +17,23 @@ export function commands(data, on) {
   const runner = powershell ? data.powershell : data.plain;
   const lines = [];
   for (const suffix of new Set(chosen.map((image) => image.suffix))) {
-    let line = runner;
-    for (const arg of chosen.filter((image) => image.suffix === suffix).flatMap((image) => image.args)) {
-      if (line !== runner && line.length + 1 + arg.length + suffix.length > data.limit) {
-        lines.push(line + suffix);
-        line = runner;
+    let args = "";
+    let ids = "";
+    for (const image of chosen) {
+      if (image.suffix !== suffix) continue;
+      for (const [i, arg] of image.args.entries()) {
+        const id = image.proofs?.[i];
+        const add = id ? (ids ? "." : " --reviewed ") + id : "";
+        if (args && runner.length + ids.length + add.length + args.length + 1 + arg.length + suffix.length > data.limit) {
+          lines.push(runner + ids + args + suffix);
+          args = "";
+          ids = "";
+        }
+        if (id) ids += (ids ? "." : " --reviewed ") + id;
+        args += ` ${arg}`;
       }
-      line += ` ${arg}`;
     }
-    lines.push(line + suffix);
+    lines.push(runner + ids + args + suffix);
   }
   return { lines, shell: powershell ? " in PowerShell" : "" };
 }
@@ -600,6 +608,7 @@ export function serveControls({ data, on, cards, ticks, update, status }) {
           if (asking !== controller || data.images[index].done) return;
           const image = data.images[index];
           image.target = wanted;
+          if (next.proofs) image.proofs = next.proofs;
           image.original = next.original * image.count;
           image.compressed = next.compressed * image.count;
           image.canRaise = (wanted === "auto" ? 0 : wanted) < 90;

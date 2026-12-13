@@ -44,7 +44,7 @@ export const MARKED = { kind: "marked", reason: "already shrunk by this command,
  * Why the command won't write the image `file` (its `bytes`, in the project at `root`) as `format`:
  * { kind, reason }, the first of these that holds, or null.
  */
-export function leftOut(bytes, file, format, root) {
+export function leftOut(bytes, file, format, root, depends = dependencies) {
   const { name } = FORMATS[format];
   const type = kind(bytes);
   const [width, height, frames] = type ? dimensions(bytes, type) : [0, 0, 1];
@@ -54,8 +54,8 @@ export function leftOut(bytes, file, format, root) {
   // rounded up, so an image just over the limit doesn't read as 24.0 MP
   if (format === "avif" && width * height > AVIF_MAX_PIXELS) return { kind: "size", reason: `too large for AVIF: ${(Math.ceil((width * height) / 1e5) / 10).toFixed(1)} MP, at most ${AVIF_MAX_PIXELS / 1e6}` };
   if (format === "webp" && Math.max(width, height) > WEBP_MAX_SIDE) return { kind: "size", reason: `too wide or tall for WebP: at most ${WEBP_MAX_SIDE.toLocaleString("en-US")} pixels a side` };
-  if (nextMetadata(file, root)) return { kind: "next", reason: "Next.js serves app/ metadata images by their file name, and doesn't take WebP or AVIF there" };
-  if (format === "avif" && ["react-native", "expo"].some((dependency) => dependencies(root).has(dependency))) {
+  if (nextMetadata(file, root, depends)) return { kind: "next", reason: "Next.js serves app/ metadata images by their file name, and doesn't take WebP or AVIF there" };
+  if (format === "avif" && ["react-native", "expo"].some((dependency) => depends(root).has(dependency))) {
     return { kind: "react-native", reason: "React Native's Image doesn't list AVIF among the formats it shows" };
   }
   return null;
@@ -106,7 +106,7 @@ export function rootOf(image) {
 export function convertImage(input, output, { format, target, mode, reviewed }) {
   const { name, extension } = FORMATS[format];
   const bytes = readFileSync(input);
-  assertReviewed(bytes, reviewed);
+  assertReviewed(bytes, reviewed, input);
   // the first run's copies, which a second run over public/* finds: left out, not failed. The reason
   // says only what it knows, the name: an empty file or a Git LFS pointer can have one like a copy's
   const ending = extname(input);
@@ -122,7 +122,7 @@ export function convertImage(input, output, { format, target, mode, reviewed }) 
   // The image's own shrink, as the lint or --check measured it: its size, outcome and score are all a
   // copy needs of it, so the engine searches for it only when the cache lacks it. A known bug of the
   // engine is a reason, as the engine turning the image down is (known.js).
-  const ownEntry = readFirst(key(bytes, target), ...folders);
+  const ownEntry = readFirst(key(bytes, target), { original: bytes.length }, ...folders);
   const bug = knownFailure(ownEntry, bytes, target);
   if (bug) return { status: "left", reason: knownLine(bug, target, { writes: true }) };
   let sameFormat = ownEntry && valid(ownEntry, bytes.length) && ownEntry.outcome !== "output" ? { compressed: ownEntry.compressed, outcome: ownEntry.outcome, score: ownEntry.score } : null;
@@ -173,7 +173,7 @@ export function convertImage(input, output, { format, target, mode, reviewed }) 
   }
 
   if (reviewed) {
-    assertReviewed(readFileSync(input), reviewed);
+    assertReviewed(readFileSync(input), reviewed, input);
     assertPreview(copy.output, reviewed);
   }
   if (mode === "named") {
@@ -221,10 +221,10 @@ export function inPlace(path, target, sameFormat, original, platform = process.p
  * named like a share image or an icon. Lines for stderr, without a line break, `show` writing each path
  * in them (as code, in Markdown).
  */
-export function cautions(roots, format, files, show = (path) => path, cwd = process.cwd()) {
+export function cautions(roots, format, files, show = (path) => path, cwd = process.cwd(), depends = dependencies) {
   const lines = [];
   for (const root of new Set(roots)) {
-    const framework = FRAMEWORKS.find((dependency) => dependencies(root).has(dependency));
+    const framework = FRAMEWORKS.find((dependency) => depends(root).has(dependency));
     if (!framework) continue;
     // as the filesystem spells them, so a link (macOS's /var) doesn't hide that one folder holds the other
     const here = within(physical(root), physical(cwd));
@@ -293,8 +293,8 @@ function cachedCopyPreview(bytes, format, target, sameFormat, folders, output) {
   const equal = equalTarget(target, sameFormat);
   if (equal === null) return null;
   const ck = convertKey(bytes, equal, format);
-  const copyEntry = readFirst(ck, ...folders);
-  if (!copyEntry || copyEntry.format !== format || copyEntry.original !== bytes.length || copyEntry.outcome !== "hit" || !Number.isFinite(copyEntry.compressed) || copyEntry.compressed <= 0 || !Number.isFinite(copyEntry.score)) return null;
+  const copyEntry = readFirst(ck, { original: bytes.length, format, target: equal }, ...folders);
+  if (copyEntry?.outcome !== "hit") return null;
   // none: convert anew
   const preview = findPreview(folders, ck, format, copyEntry.compressed, output);
   return preview && isFormat(preview, format) ? { equal, copy: { output: preview, outcome: "hit", score: copyEntry.score } } : null;

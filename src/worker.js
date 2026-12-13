@@ -49,7 +49,7 @@ function answer({ file, bytes: sent, target, format, out, mode, lint, committed,
     // the size the command will write, mark included, so the warning and the command agree
     const final = finalBytes(bytes, { output, outcome });
     const compressed = final.length;
-    const result = { input, original: bytes.length, compressed, outcome, score, output: key(output, target) };
+    const result = { input, original: bytes.length, compressed, outcome, score, output: key(output, target), outputSize: output.length };
     if (preview && reportable(result, preview)) {
       try {
         save(join(preview.dir, previewName(input, kind(bytes))), final);

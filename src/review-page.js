@@ -48,7 +48,7 @@ const COPIES_STYLE = readFileSync(new URL("./review-page-copies.css", import.met
  * shown, and `cautions(show)` what to keep in mind before converting (check.js cautionsOf()). Without
  * one, `hint` ({ text, shell }) is the command that reviews the images as WebP, if the page offers it.
  */
-export function page({ cwd, date, target, cards, declined = [], missed = [], known = [], errors = [], settings = {}, format, notWorthIt = [], leftOut = [], existing = [], cautions = () => [], hint = null, serve = null, demo = false }, platform = process.platform) {
+export function page({ cwd, date, target, cards, declined = [], missed = [], known = [], errors = [], settings = {}, format, notWorthIt = [], leftOut = [], existing = [], cautions = () => [], hint = null, serve = null, bundle = false, demo = bundle }, platform = process.platform) {
   const targetOf = (item) => (Object.hasOwn(item, "target") ? item.target : target);
   // a lint's list may name images at several targets: each card says its own, and each gets a command
   const targets = [...new Set(cards.map(targetOf))];
@@ -96,7 +96,7 @@ export function page({ cwd, date, target, cards, declined = [], missed = [], kno
 <a class="skip" href="#command">Skip to the command</a>
 <header class="top">
 <div class="lead">
-<p class="tool">${demo ? "Slimdeer demo · Example images" : "slimdeer review"}</p>
+<p class="tool">${bundle ? "Slimdeer · Review bundle" : demo ? "Slimdeer demo · Example images" : "slimdeer review"}</p>
 <h1>${escape(unbroken(capital(headline)))}</h1>
 <p class="sum">${escape(unbroken(as ? `${sum}; shrunk in place at the same quality, ${files === 1 ? "it" : "they"} would be ${size(cards.reduce((total, card) => total + card.base * card.paths.length, 0))}` : sum))}</p>
 <dl class="meta">
@@ -108,7 +108,7 @@ ${as ? cautioned(cautions) : ""}</div>
 <div class="notes">
 <details class="about" id="about" open><summary>What the numbers mean</summary>
 <p>Quality is SSIMULACRA2, out of 100: 90+ looks identical, 80+ the same side by side, 70+ close, with differences you might spot side by side, below 70 visibly different.</p>
-<p>${demo ? "These examples come from the Slimdeer repository. Try the same comparison in your project with <code>npx oxlint-plugin-slimdeer --review --open</code>. Your images stay on your computer." : as ? about(as, files) : "Each “after” is the file the command writes, byte for byte. Nothing was uploaded, and no image file was changed."}</p>
+${!demo && images[0]?.proofs ? "<p>Keep <code>--reviewed</code> in the command. It checks each path, original, target and preview before writing. Run review again if any changed.</p>\n" : ""}<p>${bundle ? "This bundle shows copies of the files at review time. Run <code>npx oxlint-plugin-slimdeer --review --open</code> in the source checkout to review current files before writing." : demo ? "These examples come from the Slimdeer repository. Try the same comparison in your project with <code>npx oxlint-plugin-slimdeer --review --open</code>. Your images stay on your computer." : as ? about(as, files) : "Each “after” is the file the command writes, byte for byte. Nothing was uploaded, and no image file was changed."}</p>
 ${hint ? `<p>As WebP or AVIF? <code>${escape(hint.text)}</code>${hint.shell ? ", run in PowerShell," : ""} compares each image as WebP at the same quality as the file above. A new format means a new file name, so the code that uses the image has to change.</p>\n` : ""}</details>
 ${demo ? "" : unlisted({ declined, missed, known, errors, notWorthIt, leftOut, existing, as, cwd, targetOf, settings }, platform)}
 </div>
@@ -170,6 +170,7 @@ function scriptData(cards, targetOf, format, settings = {}, serve = null, platfo
     const excludeFlags = excludes.map((item) => `--exclude ${literal(item, platform)}`);
     return {
       paths: card.paths,
+      proofs: card.proofs,
       excludes,
       excludeFlags,
       canRaise: (cardTarget ?? 0) < 90,

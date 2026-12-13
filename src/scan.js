@@ -5,7 +5,7 @@
 // too but never shipped. A folder with its own package.json is another project (one that only says
 // how its files load is not: project.js), with its own cache, and is left to it, unless the caller
 // walks every project below a folder (--check).
-import { readdirSync, realpathSync, statSync } from "node:fs";
+import { lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { extname, join, relative, sep } from "node:path";
 import { EXTENSIONS } from "./images.js";
 import { CASELESS, physical } from "./paths.js";
@@ -26,7 +26,33 @@ export function inputGlob(input) {
   if (at < 0) return null;
   const base = parts.slice(0, at).join("/");
   const folder = base ? (process.platform === "win32" && /^[a-z]:$/i.test(base) ? `${base}/` : base) : at > 0 ? "/" : ".";
-  return { folder, pattern: parts.slice(at).join("/") };
+  const rest = parts.slice(at);
+  const match = glob(rest.join("/"), false);
+  // A directory cannot satisfy the last file segment. Once ** is reached, some
+  // descendant can still match at any depth.
+  const segments = rest.map((part) => {
+    const cross = part.indexOf("**");
+    return { cross: cross >= 0, name: glob(cross < 0 ? part : part.slice(0, cross) + "*", false) };
+  });
+  return {
+    folder,
+    matches: (path) => match.test(path.split(sep).join("/")),
+    descend(path) {
+      for (const [i, part] of path.split(sep).entries()) {
+        if (!segments[i]?.name.test(part)) return false;
+        if (segments[i].cross) return true;
+        if (i === segments.length - 1) return false;
+      }
+      return true;
+    },
+  };
+}
+
+/** Even a dangling link with a wildcard in its name is an explicit path. */
+export function diskGlob(input, path) {
+  const pattern = inputGlob(input);
+  if (!pattern || process.platform === "win32") return pattern;
+  return lstatSync(path, { throwIfNoEntry: false }) ? null : pattern;
 }
 
 /** Whether a root-relative file or directory matches an exclusion, including its descendants. */
@@ -40,6 +66,11 @@ export function excluded(root, file, exclude = []) {
   });
 }
 
+/** Skip inferred paths only. An explicit file or starting folder bypasses its own name. */
+export function skipEntry(name, directory, topLevel) {
+  return name.startsWith(".") || (directory && (SKIP.has(name) || (topLevel && OUTPUT.has(name)) || name.endsWith("-snapshots")));
+}
+
 /** Project images above `minSize`, with projectFiles()'s options. */
 export function projectImages(root, minSize = 0, exclude = [], options = {}) {
   return projectFiles(root, EXTENSIONS, minSize, Infinity, exclude, options);
@@ -51,7 +82,7 @@ export function projectImages(root, minSize = 0, exclude = [], options = {}) {
  * folder with its own package.json is left out, or with options.nested walked too, its own folder
  * then anchoring exclusions in place of base, as each project's exclusions start at its own folder.
  */
-export function projectFiles(root, extensions, minSize = 0, maxSize = Infinity, exclude = [], { base = root, top, nested = false, onError = () => {} } = {}) {
+export function projectFiles(root, extensions, minSize = 0, maxSize = Infinity, exclude = [], { base = root, top, nested = false, scope, onError = () => {} } = {}) {
   const found = [];
   const anchors = (from) => (top === undefined ? [from] : [from, top]);
   const out = (from, path) => anchors(from).some((anchor) => excluded(anchor, path, exclude));
@@ -86,13 +117,13 @@ export function projectFiles(root, extensions, minSize = 0, maxSize = Infinity, 
     }
     const topLevel = dir === from || dir === join(from, "public");
     for (const entry of entries) {
-      if (entry.name.startsWith(".")) continue;
+      if (skipEntry(entry.name, entry.isDirectory(), topLevel)) continue;
       const path = join(dir, entry.name);
       if (out(from, path)) continue;
       if (entry.isDirectory()) {
-        // Playwright keeps a test's snapshots in "<test file>-snapshots"
-        if (!SKIP.has(entry.name) && !(topLevel && OUTPUT.has(entry.name)) && !entry.name.endsWith("-snapshots")) walk(path, from);
+        if (!scope || scope.descend(relative(root, path))) walk(path, from);
       } else if ((entry.isFile() || entry.isSymbolicLink()) && extensions.includes(extname(entry.name).toLowerCase())) {
+        if (scope && !scope.matches(relative(root, path))) continue;
         if (entry.isSymbolicLink() && leadsOut(from, path)) continue;
         const bytes = size(path, onError);
         if (bytes >= minSize && bytes <= maxSize) found.push(path);
@@ -108,8 +139,8 @@ export function projectFiles(root, extensions, minSize = 0, maxSize = Infinity, 
  * doesn't tell letter case apart, nor does an exclusion (nor does .gitignore): "public/originals"
  * leaves out the folder public/Originals.
  */
-function glob(pattern) {
-  const trimmed = pattern.replace(/\\/g, "/").replace(/\/+$/g, "");
+function glob(pattern, descendants = true) {
+  const trimmed = descendants ? pattern.replace(/\\/g, "/").replace(/\/+$/g, "") : pattern;
   if (trimmed === "." || /^(?:\.\/)+\.?$/.test(trimmed)) return /^/;
   const path = trimmed.replace(/^(?:\.\/)+|^\/+/g, "");
   if (!path) return /(?!)/;
@@ -126,7 +157,7 @@ function glob(pattern) {
     else if (char === "?") source += "[^/]";
     else source += char.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   }
-  return new RegExp(`^${source}(?:/|$)`, CASELESS ? "i" : "");
+  return new RegExp(`^${source}${descendants ? "(?:/|$)" : "$"}`, CASELESS ? "is" : "s");
 }
 
 function size(path, onError) {

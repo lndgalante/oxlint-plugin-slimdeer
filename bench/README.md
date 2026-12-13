@@ -1,5 +1,9 @@
 # Benchmark
 
+Run `npm run bench:startup` for a separate offline test of the packaged CLI. It installs the local tarball in three empty projects with fresh npm caches, then times a first and cached `npm exec` check of the example diagram at target 90 and a review after those checks. The JSON reports wall time in milliseconds, including npm and Node startup. This excludes the registry download, opening the browser and reviewer time. It verifies the measured result, cache reuse, the review command and the unchanged original each time.
+
+## Lint performance
+
 How long the rule takes in a realistic app, from the first lint, which measures every image, to the cached lints after it.
 
 ```bash

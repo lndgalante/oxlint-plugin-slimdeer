@@ -2,9 +2,10 @@
 // of the project the command runs in, named by the cache key of what it shows, so a shrink or a copy
 // written after a review takes its bytes instead of compressing again (shrink.js, convert.js).
 import { createHash } from "node:crypto";
-import { lstatSync, readFileSync } from "node:fs";
+import { lstatSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { cacheDir, key, read } from "./cache.js";
+import { kind } from "./images.js";
 import { physical, within } from "./paths.js";
 import { projectRoot } from "./project.js";
 
@@ -102,9 +103,50 @@ export function findPreview(folders, k, type, size, output) {
   return null;
 }
 
+// A copied command carries one fingerprint per path. Bind both the path shown and where it
+// resolves, so even identical copies and retargeted links can't silently trade places.
+// A conversion's preview has its own key (the resolved quality can differ from the CLI target).
+function proof(file, location, ownKey, format, k, previewHash) {
+  const id = digest(JSON.stringify([resolve(file), location, ownKey, format, k, previewHash])).slice(0, 32);
+  return format ? `${k}-${id}` : id;
+}
+
+export function reviewProofs(files, ownKey, format, k, previewHash, locations) {
+  return files.map((file, i) => proof(file, locations?.[i] ?? physical(resolve(file)), ownKey, format, k, previewHash));
+}
+
+/** Check the entire copied selection before scheduling writes. Each worker also checks its input and output. */
+export function verifyReview(inputs, { reviewed, target, format }) {
+  const ids = reviewed.split(".");
+  if (inputs.length !== ids.length) throw new Error("selection changed since review; copy the command again");
+  const root = projectRoot(process.cwd(), process.cwd());
+  const folder = reviewFolder(root);
+  const result = new Map();
+  for (const [i, input] of inputs.entries()) {
+    try {
+      const id = ids[i];
+      if (!(format ? /^[a-f0-9]{64}-[a-f0-9]{32}$/ : /^[a-f0-9]{32}$/).test(id)) throw new Error();
+      const location = physical(resolve(input));
+      if (!statSync(location).isFile()) throw new Error();
+      const bytes = readFileSync(location);
+      const ownKey = key(bytes, target);
+      const k = format ? id.slice(0, 64) : ownKey;
+      const preview = join(folder, previewName(k, format ?? kind(bytes)));
+      const stat = lstatSync(preview);
+      if (!stat.isFile() || stat.size >= bytes.length || firstLink(root, preview)) throw new Error();
+      const previewHash = digest(readFileSync(preview));
+      if (proof(input, location, ownKey, format, k, previewHash) !== id) throw new Error();
+      result.set(input, { key: ownKey, target, previewHash, physical: location });
+    } catch {
+      throw new Error(`${input}: changed since review or preview unavailable; run --review again`);
+    }
+  }
+  return result;
+}
+
 /** The key is always taken at the initial review target, even after a quality change. */
-export function assertReviewed(bytes, reviewed) {
-  if (reviewed && key(bytes, reviewed.target) !== reviewed.key) throw new Error("changed since review; run --review again");
+export function assertReviewed(bytes, reviewed, file) {
+  if (reviewed && ((reviewed.physical && physical(resolve(file)) !== reviewed.physical) || key(bytes, reviewed.target) !== reviewed.key)) throw new Error("changed since review; run --review again");
 }
 
 /** A live Apply must also match the actual render seen on this card, even after regeneration. */

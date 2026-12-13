@@ -190,6 +190,34 @@ test("Shrink ticked now writes each card it can, says for each what happened, re
   assert.match(json(preview).error, /written from this page already/);
 });
 
+test("neither a live review nor its copied command follows a retargeted link to identical bytes", { skip }, async (t) => {
+  const bytes = board(7);
+  const item = reviewed({ "a.png": bytes, "b.png": bytes });
+  const { dir, folder } = item;
+  const link = join(dir, "alias.png");
+  try {
+    symlinkSync("a.png", link);
+  } catch (error) {
+    if (error.code === "EPERM" || error.code === "EACCES") return t.skip("no symbolic links here");
+    throw error;
+  }
+  const page = slimdeer(dir, "--review", "alias.png");
+  assert.equal(page.status, 0, page.stderr);
+  const html = readFileSync(join(folder, "index.html"), "utf8");
+  const id = data(html).images[0].proofs[0];
+  const srv = await serve(t, item, ["alias.png"]);
+  rmSync(link);
+  symlinkSync("b.png", link);
+  assert.equal(slimdeer(dir, "--reviewed", id, "alias.png").status, 2);
+  const changed = await post(srv, "/api/target", { index: 0, target: 80 });
+  assert.equal(changed.status, 400);
+  assert.match(json(changed).error, /changed since review/);
+  const applied = await post(srv, "/api/apply", { picks: [{ index: 0 }] });
+  assert.equal(json(applied).results[0].status, "failed");
+  assert.match(json(applied).results[0].text, /changed since review/);
+  for (const path of ["a.png", "b.png"]) assert.deepEqual(readFileSync(join(dir, path)), bytes);
+});
+
 test("an image git can give back, shrunk from the page, keeps its original as the before, which the next review removes", { skip }, async (t) => {
   const git = (dir, ...args) => {
     const run = spawnSync("git", args, { cwd: dir, encoding: "utf8" });
@@ -298,6 +326,9 @@ test("the CLI serves the selected WebP bytes and applies them only to the review
   assert.equal(preview.body.length, compressed);
   const reload = (await ask(srv, "/")).body.toString();
   assert.equal(data(reload).images[0].target, "auto");
+  assert.match(json(changed).proofs[0], /^[a-f0-9]{64}-[a-f0-9]{32}$/);
+  assert.notDeepEqual(json(changed).proofs, data(html).images[0].proofs);
+  assert.deepEqual(json(changed).proofs, data(reload).images[0].proofs);
   assert.doesNotMatch(reload, /NaN kB/);
 
   const apply = async () => json(await post(srv, "/api/apply", { picks: [{ index: 0 }] })).results[0];

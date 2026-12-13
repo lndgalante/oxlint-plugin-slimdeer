@@ -46,7 +46,7 @@ test("says what the first run is doing, and what the warnings add up to", () => 
   assert.match(stderr, /^  public\/unused-fire\.png .* mentioned in (README|SOURCES)\.md$/m);
   assert.match(stderr, /^slimdeer: to shrink it too, run: npx oxlint-plugin-slimdeer public\/unused-fire\.png$/m);
   assert.match(stderr, /^slimdeer: quality is SSIMULACRA2, out of 100: 90\+ looks identical, .*, below 70 visibly different$/m);
-  assert.match(stderr, /^slimdeer: to shrink the 4 flagged images in place \(lossy, so commit first\), run: npx oxlint-plugin-slimdeer --flagged$/m);
+  assert.match(stderr, /^slimdeer: to shrink the 4 flagged images in place \(lossy, so commit first\), run: npx oxlint-plugin-slimdeer --flagged --lint-id [a-f0-9]{24}$/m);
   const again = oxlintSummary(dir);
   assert.doesNotMatch(again, /measur/);
   assert.match(again, /4 flagged images could be/);

@@ -1,26 +1,34 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 (2026-12-13)
 
-- Live review checks every selected path against the reviewed original and verifies the previewed quality and output before writing. It respects `--jobs` and queues file information without retaining all the original images. PNG, JPEG, WebP and AVIF previews now carry a local SHA-256 digest. Older or changed previews are regenerated.
-- A named output cannot overwrite a kept original. A PNG or JPEG destination that cannot be read for backup is left alone. Single-image writes get the same fresh-worker retry as batches.
-- `--check --since A..B` and `A...B` measure the image blobs in B. Review requires matching working copies. Quoted globs match Git paths even when the files are absent locally. Staged review commands retain path filters, and GitHub reports give contributors review commands with the actual image paths.
-- `--init --ci` prints a [read-only PR workflow](docs/ci.md#0-zero-install-github-action). Add `--write` to create it. The example reports savings at target 90 and leaves the Action's existing default unchanged. GitHub summaries can link to the first matching Markdown, MDX or CSS source line. The hosted demo now offers a read-only check on the visitor's own project.
-- Setup respects Oxlint plugin aliases and ESLint wrapper-only installations. Missing relative parents and circular `extends` in `--config` now produce an error. Overlapping lint settings apply the strictest qualifying `unreferenced` policy, and the ESLint CLI uses bulk suppression counts when building `--flagged`.
-- The byte API records the input length at submission. `close()` cancels active and queued requests and leaves later calls free to start a new worker. Packaging tests compile the API with Node declarations and no automatic ambient types.
-- The maintainer PR helper uses a fresh directory, compares unrounded scores and leaves visual sign-off to the reviewer. Benchmarks verify asset hashes and phase outcomes. Release reruns guard against moving the major Action tag backwards.
+### Image review and writes
 
-## 0.6.10 (2026-12-11)
+- A copied command includes `--reviewed`. It checks every path, source, target, format and preview in that command before writing. Live review checks each selected original and verifies the output too. PNG, JPEG, WebP and AVIF previews carry a local SHA-256 digest.
+- `--review` cleans up only its generated files and refuses a linked review folder. `--serve` restricts access to its own page, blocks embedding, refuses writes through links outside the project, reports each card separately and stops after 30 idle minutes. The server runs one preview at a time and respects `--jobs` without queuing original image bytes.
+- `-o` backs up destinations Git cannot restore, leaves unreadable PNG and JPEG destinations alone and protects kept originals. `--format` reuses the cached shrink. PNG output preserves `sRGB`, `gAMA`, `cHRM` and `pHYs` chunks. JPEG output keeps pixel density.
+- The new [byte API](docs/api.md) copies inputs at submission and uses one shared engine. `close()` cancels outstanding requests and later calls can start a new worker. `IMAGE -o OUT --json` prints one JSON document.
+- Errors that stop a run now exit 2 and return `{"schema":1,"error":"…"}` in JSON mode. A stopped engine gets one retry on a fresh worker, including on single-image writes. Transient failures expire after the run.
 
-- `--review` deletes only the page and previews reviews wrote, and refuses a review folder reached through a link: a repository that linked `node_modules/.cache/slimdeer` elsewhere could make a review delete files outside the project. `--review --serve` can't be framed by another site, serves its images only to its own page, never writes through a link out of the project, reports each card on its own, runs one preview at a time, and stops after 30 idle minutes.
-- A shrink keeps a PNG's `sRGB`, `gAMA`, `cHRM` and `pHYs` chunks and a JPEG's pixel density. New `oxlint-plugin-slimdeer/api` ([API](docs/api.md)) compresses bytes in memory on one shared engine; `IMAGE -o OUT --json` prints one JSON document; `-o` copies an OUT git can't restore before writing over it; `--format` reuses the cached shrink.
-- Any error that stops a run exits `2` (it was `1`, which means "images found"); with `--json`, stdout gets `{"schema":1,"error":"…"}`. An image the engine stops on is tried once more on a fresh engine, and the failure is no longer cached for good.
-- The GitHub Action checks a pull request's merge commit against its first parent, so the default checkout is enough, and handles `push` and `merge_group`. `--since REF` counts untracked images and skips pure renames.
-- With ESLint and vue-eslint-parser, images named in a Vue `<template>` get their warning. Printed commands name the command the project has installed, never a bare `npx slimdeer`. `dist/`, `build/` and `vendor/` are skipped only at a project's top level and in `public/`.
-- `--init --write` merges into the workspace config above a package, leaves `.eslintrc` files alone and keeps package.json's line ends; `--init --skill` won't replace an edited SKILL.md without `--force`.
-- eslint-plugin-slimdeer is released with each version, with provenance, and its README config works on ESLint 10.
+### GitHub and Git
 
-[Release notes](docs/releases/0.6.10.md)
+- `--init --ci` prints a [read-only PR workflow](docs/ci.md#0-zero-install-github-action). Add `--write` to create it. The example reports savings at target 90. The Action still blocks on findings by default, compares a PR merge with its first parent and supports `push` and `merge_group`.
+- [GitHub summaries](docs/ci.md#optional-settings-in-070) link to matching Markdown, MDX and CSS lines, including declared aliases, site prefixes and MDX components. Review the three largest savings first or use the full table. The Action accepts `min-saved-bytes` and `min-saved-percent`.
+- `--since A..B` and `A...B` read images, package boundaries and dependency metadata from B. `--staged` uses the index and preserves path filters. Review requires matching working copies. `--since REF` counts untracked images and regular images replacing links, and skips pure renames.
+- Quoted globs match entire filenames, including paths present only in Git, and report traversal failures. Git and directory scans share default snapshot and build exclusions. `dist/`, `build/` and `vendor/` are skipped at a project's top level and in `public/`.
+
+### Lint and setup
+
+- Lint publishes `--flagged` lists atomically. Bulk commands include `--lint-id` and describe the same selection they use. Incomplete runs and ESLint `--cache` try to remove outdated lists. Overlapping settings apply the strictest qualifying `unreferenced` policy. ESLint respects bulk suppression counts and workers send incremental reports.
+- CLI lint reports measurement failures at the configured severity. Cache readers reject inconsistent measurements. The rule supports Vue template references through `vue-eslint-parser` and exact local `package.json` imports such as `#logo` in imports, re-exports and `require`.
+- Setup handles Oxlint plugin aliases, workspace configs and ESLint wrapper-only installs. It preserves `package.json` line endings, leaves legacy and custom ESLint configs alone and explains how to verify the rule. `--init --skill` requires `--force` to replace an edited skill. `--config` reports missing relative parents and circular `extends`. Printed commands use the installed package name.
+
+### Distribution
+
+- The demo and maintainer bundles offer a read-only check. The PR helper uses a fresh directory, compares unrounded scores and leaves visual sign-off to the reviewer. Benchmarks verify asset hashes and phase outcomes.
+- The release workflow checks both packages before advancing npm's `latest` tag. It publishes the ESLint wrapper at the same version with provenance and guards against moving the major Action tag backwards. The wrapper example works with ESLint 10. Package checks compile API types with automatic ambient types disabled and compare a reviewed write with its preview.
+
+[Release notes](docs/releases/0.7.0.md)
 
 ## 0.6.9 (2026-12-08)
 

@@ -4,7 +4,7 @@ An ESLint 9 and 10 flat-config plugin that flags PNG and JPEG images that could 
 
 This package is the thin ESLint-named entry point for [`oxlint-plugin-slimdeer`](https://github.com/lndgalante/oxlint-plugin-slimdeer): same rule (`slimdeer/compressible-image`), same `configs.recommended`, same cache, and the same CLI, here named `eslint-plugin-slimdeer` (`--review`, `--check`, `--flagged`, `--format webp|avif`).
 
-[**imagelint.dev →**](https://imagelint.dev) · [**Try the interactive before/after review page →**](https://imagelint.dev/demo/)
+[**imagelint.dev →**](https://imagelint.dev) · [**Try the interactive before/after review page →**](https://lndgalante.github.io/oxlint-plugin-slimdeer/)
 
 ## Install
 
@@ -31,7 +31,14 @@ The recommended config turns the rule on for the files the rest of your config l
 
 For TypeScript, Vue, Svelte or Astro, [add a config object with its parser](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/rules/compressible-image.md#eslint-setup).
 
-Run ESLint without `--cache` (`npx eslint .`) so a skipped file does not hide an image change on disk. The plugin's own content-addressed image cache makes repeat runs instant.
+Verify a file ESLint actually lints. Replace `src/App.jsx` with your path.
+
+```sh
+npx eslint --print-config src/App.jsx
+npx eslint .
+```
+
+Look for `slimdeer/compressible-image` at severity 1 or 2 in the effective config. Run without `--cache` so a skipped file cannot hide a changed image. Slimdeer caches the image measurements separately.
 
 ## Preview & shrink flagged images
 
@@ -39,11 +46,11 @@ Run ESLint without `--cache` (`npx eslint .`) so a skipped file does not hide an
 # Visual before/after slider in your browser (with optional 1-click shrinking via --serve)
 npx eslint-plugin-slimdeer --review --flagged --open --serve
 
-# Or shrink everything the last lint flagged in place (lossy, so commit first)
-npx eslint-plugin-slimdeer --flagged
 ```
 
-Run these after installing the package: they use the copy in your `node_modules`.
+Use this command in the folder where ESLint ran. Compare the small print at 100% and select the files you want. Commit or back up originals before applying changes. In 0.7.0, use the full `--review --flagged --lint-id …` command printed by ESLint to verify the selection. Keep `--reviewed` in commands copied from the local review page. If either check fails, repeat the lint and review.
+
+For screenshots that only Markdown references, add a [read-only pull request check](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/check-screenshots-in-pull-requests.md).
 
 ## Full documentation
 

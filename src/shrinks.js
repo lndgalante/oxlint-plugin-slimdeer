@@ -76,7 +76,7 @@ export async function shrinkImages(jobs, { output, workers, fromLint, status = 0
       compressed += result.written;
     }
   };
-  const work = jobs.map(({ input, target, lint }) => ({ input, target, file: input, message: { file: input, target, out: output ?? input, lint, committed: committed(output ?? input) } }));
+  const work = jobs.map(({ input, target, lint, reviewed }) => ({ input, target, file: input, message: { file: input, target, out: output ?? input, lint, reviewed, committed: committed(output ?? input) } }));
   const died = await eachImage(work, { done, workers });
   if (died) {
     console.error(printable(`oxlint-plugin-slimdeer: ${plain(died)}`));

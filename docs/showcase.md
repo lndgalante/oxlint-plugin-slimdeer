@@ -10,6 +10,8 @@ For example, at quality 90 Slimdeer proposed a **71 kB** version of the [248 kB 
 
 [Join the 30-day pilot](https://github.com/lndgalante/oxlint-plugin-slimdeer/discussions/new?category=ideas&title=30-day%20image%20check%20pilot) with a short description of the site and how it serves images. The discussion is public. Leave out private paths, screenshots and customer details.
 
+Start with [one screenshot or the past month of changes](check-screenshots-in-pull-requests.md) to see whether this fits your site.
+
 1. **For the first PR**, add the [read-only workflow](ci.md#0-zero-install-github-action) to a branch with a PNG or JPEG change. Check the job summary. A finding leaves the job green. A failed check needs investigation. Record a clean run too.
 2. **Compare a finding locally** with `npx oxlint-plugin-slimdeer --review --target 90 --open` followed by the image path. Check the small text at 100% and 200%. Keep the original if you're unsure. If you want editor warnings, `npx oxlint-plugin-slimdeer --init` prints setup instructions.
 3. **After 30 days**, reply in your thread. Count later PRs once each, including those without findings. A month with no image changes is useful information too.
@@ -17,6 +19,9 @@ For example, at quality 90 Slimdeer proposed a **71 kB** version of the [248 kB 
 Copy this into your reply. Skip any details you prefer to keep private.
 
 ```text
+Where did you find Slimdeer? (optional)
+Time to the first comparison and first decision
+Did the source link lead to the correct screenshot? Was one missing?
 Check after 30 days (enabled, turned off, tried locally only)
 Version, target and typical run time
 Later image PRs checked / how many had findings / how many had a fix merged
@@ -25,7 +30,7 @@ One suggestion you passed on and why
 How the site serves those images, and transfer bytes if you measured them
 ```
 
-We'll count teams once, even when they try several repositories. Our goal is three of five still running the check at day 30 and at least one merged fix from a later PR. We'll count unanswered follow-ups separately and ask before featuring images or quotes. [How we'll evaluate the pilot](pilot.md)
+We'll count teams once, even when they try several repositories. Our goal is three of five teams each still running the check at day 30 with a merged fix from a later PR. We'll count unanswered follow-ups separately and ask before featuring images or quotes. [How we'll evaluate the pilot](pilot.md)
 
 ## Kalia
 

@@ -1,5 +1,14 @@
 # Upgrading and Migration
 
+## Upgrading from 0.6.x to 0.7.0
+
+Update the package you use. The ESLint wrapper pins the matching version of the main package. The [GitHub Action](ci.md#0-zero-install-github-action) follows stable releases on `@v0`. If you pin a version or SHA, update that pin too.
+
+- Run a full lint without ESLint’s `--cache`, then copy the new command including `--lint-id`. Rebuild any local review pages and keep `--reviewed` in commands copied from them. These checks detect a different selection or preview.
+- Account for [CLI exit codes](cli.md) in scripts. A completed check with findings exits 1. An incomplete check exits 2. A failed measurement now produces a lint diagnostic at the configured severity.
+- Review the [Git scope changes](releases/0.7.0.md#what-to-check-when-upgrading) if you lint generated assets or snapshots. Name skipped paths explicitly.
+- Keep your cache. The engine and JSON schema are unchanged. Slimdeer carries forward compatible measurements and rechecks PNGs affected by the metadata changes. If you use `measure: "never"`, run `--check` once with the same cache directory and target to fill missing results.
+
 ## Upgrading from 0.5.0 to 0.6.x
 
 Start with [Moving from oxlint-plugin-pngdeer](#moving-from-oxlint-plugin-pngdeer) below if you are upgrading from the former name.
@@ -11,7 +20,7 @@ Start with [Moving from oxlint-plugin-pngdeer](#moving-from-oxlint-plugin-pngdee
 - **`--check` in monorepos:** walks nested packages automatically; pass `--exclude 'packages/*'` to match `0.5.0`'s root-only behavior.
 - **`-o`:** output extension must match the image format (`.png`/`.jpg`/`.jpeg`) or `.webp`/`.avif`.
 
-A future release whose engine produces different bytes or changes the cache format will note it in the release notes; delete any committed `cacheDir` and regenerate it then.
+Check the release notes before rebuilding a shared cache. Compatible entries may carry over between versions.
 
 ## Moving from oxlint-plugin-pngdeer
 

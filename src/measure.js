@@ -4,7 +4,7 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fillAll, fillConversions } from "./batch.js";
-import { cacheDir, convertKey, floored, key, read, readFirst, reportable, valid, write } from "./cache.js";
+import { cacheDir, convertKey, floored, key, read, readFirst, reportable, write } from "./cache.js";
 import { oldCacheLines } from "./compat.js";
 import { baseOf, equalTarget, FORMATS, leftOut, MARKED, sibling, there } from "./convert.js";
 import { copyOf } from "./copies.js";
@@ -16,7 +16,7 @@ import { physical, within } from "./paths.js";
 import { previewName } from "./previews.js";
 import { convertLine, progressLine, startLine } from "./progress.js";
 import { dependencies, projectRoot } from "./project.js";
-import { excluded, projectImages } from "./scan.js";
+import { diskGlob, excluded, projectImages } from "./scan.js";
 import { cached as inCache } from "./shrink.js";
 import { pathFrom, plain, printable } from "./text.js";
 
@@ -130,7 +130,7 @@ function copies({ format, target, minSavedBytes, minSavedPercent, previewDir, ag
   return {
     sort({ file, input, path, root, local, original, entry }, bytes) {
       // before any conversion: one turned by eXIf would be measured unturned (engine.js)
-      const why = leftOut(bytes, file, format, root);
+      const why = leftOut(bytes, file, format, root, index?.dependencies);
       if (why) left.push({ file, path, ...why });
       else if (floored(entry, target, { minSavedBytes, minSavedPercent })) declined.push({ file, path, original, score: entry.score });
       else {
@@ -168,7 +168,7 @@ function copies({ format, target, minSavedBytes, minSavedPercent, previewDir, ag
  * command's own output big enough to list ([{ file, path }]), `cached`, the images counted as
  * cached, as read, and `error(file, reason)`, which notes another error.
  */
-async function measureImages(inputs, { cwd, target, minSavedBytes, minSavedPercent, exclude, cacheDir: customCacheDir, onError, again, previewDir, expected, jobs, index, review, saving, rendered }, sort) {
+async function measureImages(inputs, { cwd, target, minSavedBytes, minSavedPercent, exclude, cacheDir: customCacheDir, onError, again, previewDir, expected, jobs, index, review, saving, rendered, source }, sort) {
   const errors = [];
   const failed = new Set();
   const realCwd = physical(cwd);
@@ -181,7 +181,7 @@ async function measureImages(inputs, { cwd, target, minSavedBytes, minSavedPerce
     // before the measuring count starts, or after it's cleared: never on its line
     onError?.(item);
   };
-  const { files, builds } = collect(inputs, cwd, exclude, error, expected !== undefined, index);
+  const { files, builds } = collect(inputs, cwd, exclude, error, expected !== undefined, index, !source);
   const counts = { checked: files.size, measured: 0, cached: 0, skipped: 0, packages: new Set([...files.values()].map(({ root }) => root)).size };
   const cached = new Set(); // the images counted as cached
   const groups = new Map(); // project root -> its cache folders and its images
@@ -221,7 +221,10 @@ async function measureImages(inputs, { cwd, target, minSavedBytes, minSavedPerce
       const local = cacheDir(root);
       const dir = customCacheDir ? resolve(root, customCacheDir) : local;
       const k = lint && target === lint.target ? lint.key : key(bytes, target);
-      const entry = readFirst(k, dir, local);
+      const invalid = (folder) => {
+        throw new Error(`invalid measurement in ${shownFromCwd(folder)}; remove that cache entry and run ${again} again`);
+      };
+      const entry = readFirst(k, { original: bytes.length, invalid }, dir, local);
       // a failure kept from an earlier run counts as the error it is, not also as cached; a known bug
       // of the engine is that image's result
       if (entry && (!entry.skipped || knownFailure(entry, bytes, target))) {
@@ -250,7 +253,7 @@ async function measureImages(inputs, { cwd, target, minSavedBytes, minSavedPerce
           error(file, `changed while checking; run ${again} again`);
           continue;
         }
-        const entry = image.entry ?? readFirst(k, dir, local);
+        const entry = image.entry ?? readFirst(k, { original }, dir, local);
         if (!entry) {
           error(file, failure ? `${NOT_MEASURED}${failure.message ?? failure}` : `could not measure this image; run ${again} again`);
           continue;
@@ -259,7 +262,7 @@ async function measureImages(inputs, { cwd, target, minSavedBytes, minSavedPerce
         // that can't take them is the error, named once (unless the batch named it already), and
         // the image is still listed: its result is known.
         const share = (result) => {
-          if (dir === local || read(dir, k)) return;
+          if (dir === local || read(dir, k, { original })) return;
           try {
             write(dir, k, result);
           } catch (cause) {
@@ -278,10 +281,6 @@ async function measureImages(inputs, { cwd, target, minSavedBytes, minSavedPerce
           // gets it too, for the lint to name (rule.js), marked, as an entry 0.6.4 wrote isn't
           share({ ...entry, known: bug });
           known.push({ file, path: shownFromCwd(file), bug, target });
-          continue;
-        }
-        if (!valid(entry, original)) {
-          error(file, `invalid measurement in ${shownFromCwd(dir)}; remove that cache entry and run ${again} again`);
           continue;
         }
         share(entry);
@@ -348,7 +347,7 @@ async function measureCopies(copies, { format, target, minSavedBytes, minSavedPe
   const preview = ({ k }) => (previewDir === undefined ? undefined : join(previewDir, previewName(k, format)));
   const requests = new Map(); // local cache folder -> its request, which notes why it failed, if it does
   for (const copy of copies) {
-    copy.entry = read(copy.local, copy.k);
+    copy.entry = read(copy.local, copy.k, { original: copy.original, format, target: copy.equal });
     if (copy.entry) continue;
     const request = requests.get(copy.local) ?? { failures: copy.local, format, jobs: [], rendered, ...(jobs !== undefined && { workers: jobs }) };
     request.jobs.push({ file: copy.input, target: copy.equal, out: preview(copy) });
@@ -371,7 +370,7 @@ async function measureCopies(copies, { format, target, minSavedBytes, minSavedPe
   for (const copy of copies) {
     const { file, input, path, root, local, type, original, equal, k, sameFormat } = copy;
     try {
-      const entry = copy.entry ?? read(local, k);
+      const entry = copy.entry ?? read(local, k, { original, format, target: equal });
       if (!entry) {
         const { failure } = requests.get(local);
         error(file, convertKey(readFileSync(input), equal, format) !== k ? `changed while checking; run ${again} again` : failure ? `${NOT_MEASURED}${failure.message ?? failure}` : `could not measure this image; run ${again} again`);
@@ -428,12 +427,28 @@ async function batch(requests, fill, onStart, progress) {
   return result;
 }
 
+/** Expand write patterns through the check's own walk. Explicit paths retain
+ * their normal per-image handling. A failed walk aborts before any writes. */
+export function expandWrites(inputs, cwd = process.cwd()) {
+  return inputs.flatMap((input) => {
+    if (!diskGlob(input, resolve(cwd, input))) return [input];
+    let failure;
+    const report = (file, cause) => {
+      failure ??= new Error(`${pathFrom(cwd, file)}: incomplete image search (${plain(cause)}); nothing written`);
+    };
+    const { files } = collect([input], cwd, [], report, false, undefined, true);
+    if (failure) throw failure;
+    if (!files.size) throw new Error(`${input}: no matching images; nothing written`);
+    return [...files.values()].map(({ file }) => isAbsolute(input) ? file : pathFrom(cwd, file));
+  });
+}
+
 /**
  * The images to check, by their physical path, each with its project's root (a folder with its own
  * package.json is a project of its own, with its own cache, as in the lint), and the images in
  * Gatsby build folders the walks left out.
  */
-function collect(inputs, cwd, exclude, error, filesOnly, index) {
+function collect(inputs, cwd, exclude, error, filesOnly, index, patterns) {
   const files = new Map();
   const built = new Map(); // physical path -> the Gatsby build folder it's in
   const add = (file, walked) => {
@@ -459,11 +474,25 @@ function collect(inputs, cwd, exclude, error, filesOnly, index) {
     const path = resolve(escapes ? realCwd : cwd, input);
     if (index) {
       // A staged regular file can be missing, renamed, or a directory in the working tree.
-      const root = projectRoot(dirname(path), escapes ? realCwd : cwd);
+      const root = (index.projectRoot ?? projectRoot)(dirname(path), escapes ? realCwd : cwd);
       if (![root, escapes ? realCwd : cwd].some((anchor) => excluded(anchor, path, exclude))) files.set(path, { file: path, root });
       continue;
     }
     try {
+      const scope = patterns && !filesOnly && diskGlob(input, path);
+      if (scope) {
+        const folder = resolve(escapes ? realCwd : cwd, scope.folder);
+        const base = projectRoot(folder, cwd);
+        let failed = false;
+        const onError = (file, cause) => {
+          failed = true;
+          error(file, cause);
+        };
+        const found = projectImages(folder, 0, exclude, { base, top: cwd, scope, nested: true, onError });
+        if (!found.length && !failed && !exclude.length) error(path, "no such file or folder");
+        for (const file of found.sort()) add(file, folder);
+        continue;
+      }
       const stat = statSync(path);
       const root = projectRoot(stat.isDirectory() ? path : dirname(path), cwd);
       if (off(exclude, path, root, cwd)) continue;

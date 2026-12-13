@@ -183,3 +183,43 @@ test("PR links skip comments and handle a literal pair of parentheses in an imag
     { file: join(dir, "setup.mdx"), line: 2 }, { file: join(dir, "style.css"), line: 2 }, { file: join(dir, "guide.md"), line: 3 },
   ]);
 });
+
+test("PR links use only declared aliases, including TypeScript paths, and reject ambiguous fallback targets", () => {
+  const dir = project({ images: [], files: {
+    "src/asset.png": "", "src/other.png": "", "other/asset.png": "", "nested/package.json": "{}",
+    "docs/page.md": "![logo](~/asset.png)\n![other](~/other.png)",
+    "nested/page.md": "![nested](~/asset.png)",
+    "nested/src/asset.png": "",
+  } });
+  const paths = ["src/asset.png", "src/other.png", "nested/src/asset.png"].map((name) => join(dir, name));
+  assert.equal(documentationUses(paths, dir).size, 0);
+  writeFileSync(join(dir, "tsconfig.json"), JSON.stringify({ compilerOptions: { paths: { "~/*": ["src/*", "other/*"] } } }));
+  assert.deepEqual([...documentationUses(paths, dir)], [[paths[1], { file: join(dir, "docs/page.md"), line: 2 }]]);
+  const mapped = documentationUses(paths, dir, { aliases: { "~/": "src/" } });
+  assert.equal(mapped.size, 3);
+  assert.deepEqual(mapped.get(paths[2]), { file: join(dir, "nested/page.md"), line: 1 });
+});
+
+test("MDX component links point at each literal line and skip unconfigured and dynamic code", () => {
+  const lines = [
+    "<Showcase", '  alt="this is a screenshot"', '  src="/static/one.png"', "  darkSrc='/static/two.png'", "/>",
+    "<Image", "  src={{", "    dark: '/docs/img/dark.png',", "    light: '/docs/img/light.png',", "  }}", "  width={350}", "/>",
+    "<Image src={{dark: source, light: '/docs/img/dynamic.png'}} />",
+    '<Image src={staticPath + "/docs/img/dynamic.png"} />',
+    '<Example src="/static/unknown.png" />',
+    '<Image title=\'example src="/static/unused.png"\' />',
+    '<Showcase src="/static/unused.png" {...props} />',
+    '{/* <Showcase', '  src="/static/unused.png" /> */}',
+    "<Showcase", "~~~js", 'src="/static/unused.png"', "~~~", "/>",
+    "<Image", '  src="/docs/img/last.png"', "/>",
+    '<Image src="/docsmith/img/dynamic.png" />',
+    'export const example = \'<Image src="/static/unused.png" />\'',
+    'export const sample = "![example](/static/unused.png)"',
+  ];
+  const paths = ["static/one.png", "static/two.png", "img/dark.png", "img/light.png", "img/last.png", "img/dynamic.png", "static/unknown.png", "static/unused.png"];
+  const dir = project({ images: [], files: { "show.mdx": lines.join("\n"), ...Object.fromEntries(paths.map((path) => ["public/" + path, ""])) } });
+  const files = paths.map((path) => join(dir, "public", path));
+  assert.equal(documentationUses(files, dir).size, 0);
+  const used = documentationUses(files, dir, { basePath: "/docs", components: ["Image", "Showcase"] });
+  assert.deepEqual(files.map((file) => used.get(file)?.line), [3, 4, 8, 9, 26, undefined, undefined, undefined]);
+});

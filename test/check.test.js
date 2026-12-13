@@ -42,6 +42,39 @@ function measured(dir, path, { saved, score = 90, outcome = "hit", target, root 
   return bytes;
 }
 
+test("the PR summary gives a portable top-three shortcut and keeps every row and declared MDX link", () => {
+  const dir = project({ images: [], files: {
+    "guide.mdx": '<Shot\n  src="/docs/image-1.png"\n  darkSrc="/docs/image-2.png"\n/>',
+    "config.json": JSON.stringify({ settings: { slimdeer: { documentation: { basePath: "/docs/", components: ["Shot"] } } } }),
+  } });
+  for (const index of [2, 4, 1, 3]) measured(dir, `public/image-${index}.png`, { saved: 5000 * index, target: 90 });
+  const file = join(dir, "summary.md");
+  const run = checkInActions(dir, file, dir, "--github", "--config", "config.json", "--target", "90");
+  assert.equal(run.status, 1, run.stderr);
+  const report = readFileSync(file, "utf8");
+  assert.match(report, /\*\*Review the biggest three\*\*/);
+  assert.match(report, /--review public\/image-4\.png public\/image-3\.png public\/image-2\.png --target 90 --open\n/);
+  assert.equal(report.split("\n").filter((line) => line.startsWith("| ") && line.includes("public/image-")).length, 4);
+  assert.match(report, /guide\.mdx:2/);
+  assert.match(report, /guide\.mdx:3/);
+  assert.match(report, /--review --target 90\n/);
+});
+
+test("ties at the review cutoff pick the same first three paths as the table and JSON", () => {
+  const dir = project({ images: [] });
+  const inputs = ["d.png", "b.png", "a.png", "c.png"];
+  for (const input of inputs) measured(dir, input, { saved: 10000 });
+  const file = join(dir, "summary.md");
+  const run = checkInActions(dir, file, dir, "--github", ...inputs);
+  assert.equal(run.status, 1, run.stderr);
+  const report = readFileSync(file, "utf8");
+  const table = [...report.matchAll(/^\| `(\w\.png)` \|/gm)].map(([, file]) => file);
+  assert.deepEqual(table, ["a.png", "b.png", "c.png", "d.png"]);
+  assert.ok(report.includes(`--review ${table.slice(0, 3).join(" ")} --open\n`), report);
+  const json = JSON.parse(check(dir, "--json", ...inputs).stdout);
+  assert.deepEqual(json.images.map(({ file }) => file), table);
+});
+
 test("check finds unreferenced images, deduplicates inputs and preserves images and the flagged list", () => {
   const dir = project({ images: ["src/assets/crystal-ball.png"] });
   const file = join(dir, "src/assets/crystal-ball.png");

@@ -15,11 +15,19 @@ inputs:
     required: false
     default: ""
   config:
-    description: "Optional .oxlintrc.json / .oxlintrc.jsonc path to read thresholds, target, exclude, and cacheDir from."
+    description: "Optional .oxlintrc.json / .oxlintrc.jsonc path for thresholds, target, exclude, cacheDir and source link settings."
     required: false
     default: ""
   target:
     description: "SSIMULACRA2 quality target (0-100 or 'auto')."
+    required: false
+    default: ""
+  min-saved-bytes:
+    description: "Smallest saving to report in bytes. Set 32768 for a quieter 32 KiB check."
+    required: false
+    default: ""
+  min-saved-percent:
+    description: "Smallest saving to report as a percentage, from 0 to 100."
     required: false
     default: ""
   format:
@@ -68,6 +76,8 @@ runs:
         INPUT_SINCE: ${{ inputs.since }}
         INPUT_CONFIG: ${{ inputs.config }}
         INPUT_TARGET: ${{ inputs.target }}
+        INPUT_MIN_SAVED_BYTES: ${{ inputs.min-saved-bytes }}
+        INPUT_MIN_SAVED_PERCENT: ${{ inputs.min-saved-percent }}
         INPUT_FORMAT: ${{ inputs.format }}
         INPUT_EXCLUDE: ${{ inputs.exclude }}
         INPUT_CACHE_DIR: ${{ inputs.cache-dir }}
@@ -128,6 +138,8 @@ runs:
         fi
         if [ -n "$INPUT_CONFIG" ]; then args+=(--config "$INPUT_CONFIG"); fi
         if [ -n "$INPUT_TARGET" ]; then args+=(--target "$INPUT_TARGET"); fi
+        if [ -n "$INPUT_MIN_SAVED_BYTES" ]; then args+=(--min-saved-bytes "$INPUT_MIN_SAVED_BYTES"); fi
+        if [ -n "$INPUT_MIN_SAVED_PERCENT" ]; then args+=(--min-saved-percent "$INPUT_MIN_SAVED_PERCENT"); fi
         if [ -n "$INPUT_FORMAT" ]; then args+=(--format "$INPUT_FORMAT"); fi
         if [ -n "$INPUT_CACHE_DIR" ]; then args+=(--cache-dir "$INPUT_CACHE_DIR"); fi
         if [ -n "$INPUT_JOBS" ]; then args+=(--jobs "$INPUT_JOBS"); fi

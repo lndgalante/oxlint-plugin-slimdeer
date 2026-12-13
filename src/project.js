@@ -2,9 +2,11 @@
 // package.json depends on, and the project's own files, read again when they change, as an editor's
 // language server runs for hours.
 import { readFileSync, statSync } from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { dirname, extname, join, relative, resolve, sep } from "node:path";
+import { EXTENSIONS } from "./images.js";
+import { inside } from "./paths.js";
 
-const roots = new Map(); // dir -> its project's folder, or null for none
+const nearestProject = projectFolders(packageKind);
 const reads = new Map(); // project file -> { mtimeMs, value }
 const names = new WeakMap(); // a package.json read -> the names it depends on
 // Next.js serves these from app/ by file name alone
@@ -26,14 +28,18 @@ export function ownProject(dir) {
   return nearestProject(dir) === dir;
 }
 
-function nearestProject(dir) {
-  if (!roots.has(dir)) {
-    const parent = dirname(dir);
-    const kind = packageKind(dir);
-    if (kind === "project") roots.set(dir, dir);
-    else roots.set(dir, (parent === dir ? null : nearestProject(parent)) ?? (kind ? dir : null));
-  }
-  return roots.get(dir);
+/** Give each Git snapshot its own package boundaries and memoized parent lookups. */
+export function projectFolders(kindOf) {
+  const roots = new Map();
+  return function nearest(dir) {
+    if (!roots.has(dir)) {
+      const parent = dirname(dir);
+      const kind = kindOf(dir);
+      if (kind === "project") roots.set(dir, dir);
+      else roots.set(dir, (parent === dir ? null : nearest(parent)) ?? (kind ? dir : null));
+    }
+    return roots.get(dir);
+  };
 }
 
 /** "project" for a folder with a package.json, "loading" for one whose package.json only says how its files load, else null. */
@@ -44,7 +50,11 @@ function packageKind(dir) {
     // A folder without a readable package.json belongs to its parent's project.
     return null;
   }
-  const fields = Object.keys(manifest(dir) ?? {});
+  return manifestKind(manifest(dir));
+}
+
+export function manifestKind(pkg) {
+  const fields = Object.keys(pkg ?? {});
   return fields.length > 0 && fields.every((field) => LOADING.has(field)) ? "loading" : "project";
 }
 
@@ -66,13 +76,15 @@ export function readProject(path, parse) {
 
 /** The project's package.json as an object; null without one, or for one that isn't a JSON object. */
 export function manifest(root) {
-  return readProject(join(root, "package.json"), (text) => {
-    try {
-      return object(JSON.parse(text));
-    } catch {
-      return null;
-    }
-  });
+  return readProject(join(root, "package.json"), parseManifest);
+}
+
+export function parseManifest(text) {
+  try {
+    return object(JSON.parse(text));
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -80,15 +92,18 @@ export function manifest(root) {
  * its code use. Empty for a folder without a package.json (the linter's own folder stands in for one).
  */
 export function dependencies(root) {
-  const pkg = manifest(root);
+  return dependencyNames(manifest(root));
+}
+
+export function dependencyNames(pkg) {
   if (!pkg) return new Set();
   if (!names.has(pkg)) names.set(pkg, new Set(["dependencies", "devDependencies"].flatMap((field) => Object.keys(object(pkg[field]) ?? {}))));
   return names.get(pkg);
 }
 
 /** A Next.js app/ metadata image (opengraph-image.png, icon.png), in a project that depends on next. */
-export function nextMetadata(file, root) {
-  return NEXT_METADATA.test(relative(root, file)) && dependencies(root).has("next");
+export function nextMetadata(file, root, depends = dependencies) {
+  return NEXT_METADATA.test(relative(root, file)) && depends(root).has("next");
 }
 
 /** When `path` last changed, or -1 if it isn't there. */
@@ -109,7 +124,7 @@ export function object(value) {
  * Node.js `package.json#imports` subpath aliases (`#assets/*` -> `src/assets/`, `#logo.png` -> `public/logo.png`)
  * relative to `root`, or null if none are defined.
  */
-export function packageImports(root) {
+export function packageImports(root, exact = new Set()) {
   const imports = object(manifest(root)?.imports);
   if (!imports) return null;
   const collectTargets = (entry) => {
@@ -124,14 +139,23 @@ export function packageImports(root) {
     const wildcard = pattern.endsWith("*");
     if (!wildcard && pattern.includes("*")) continue;
     const prefix = wildcard ? pattern.slice(0, -1) : pattern;
-    const targets = [...new Set(collectTargets(raw))]
+    const choices = [...new Set(collectTargets(raw))];
+    // Do not infer an extension from only one branch of a conditional import.
+    if (!wildcard && !EXTENSIONS.includes(extname(prefix).toLowerCase()) && choices.length !== 1) continue;
+    const targets = choices
       .filter((target) => typeof target === "string" && target.startsWith("./") && (wildcard ? target.endsWith("*") && !target.slice(0, -1).includes("*") : !target.includes("*")))
       .map((target) => {
         const stripped = wildcard ? target.slice(0, -1) : target;
         const rel = relative(root, resolve(root, stripped)).split(sep).join("/");
         return wildcard ? (rel ? `${rel}/` : "") : rel;
       });
-    if (targets.length) aliases[prefix] = targets.length === 1 ? targets[0] : targets;
+    if (!targets.length) continue;
+    if (!wildcard) {
+      // Only a local, unambiguous image target can supply a missing extension.
+      if (targets.some((path) => !EXTENSIONS.includes(extname(path).toLowerCase()) || !inside(root, resolve(root, path)))) continue;
+      exact.add(prefix);
+    }
+    aliases[prefix] = targets.length === 1 ? targets[0] : targets;
   }
   return Object.keys(aliases).length ? aliases : null;
 }

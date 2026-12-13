@@ -35,7 +35,8 @@ test("a lint whose cache folder can't be written says its images weren't checked
     chmodSync(modules, 0o555);
     t.after(() => chmodSync(modules, 0o755));
     const { found, stderr } = oxlint(dir);
-    assert.deepEqual(found, []);
+    assert.equal(found.length, 1);
+    assert.match(found[0].message, /this lint is incomplete.*EACCES/);
     assert.match(stderr, line, scan);
     assert.match(eslintSummary(dir, "src"), line, scan);
   }
@@ -76,7 +77,8 @@ test("a known bug of the engine is named once a run, with its report and the rul
   const once = (stderr, line) => stderr.split("\n").filter((each) => each === line).length;
   for (const run of ["measured", "read from the cache"]) {
     const { found, stderr } = oxlint(dir, "src");
-    assert.deepEqual(found, [], run);
+    assert.equal(found.length, 1, run);
+    assert.match(found[0].message, /this lint is incomplete.*board\.png.*Corrupt deflate/);
     for (const line of KNOWN) assert.equal(once(stderr, line), 1, `${run}\n${stderr}`);
     // the engine's own words only for the failure no known bug explains
     assert.equal(once(stderr, `slimdeer: src/assets/board.png: ${BROKEN}`), 1, `${run}\n${stderr}`);
@@ -377,6 +379,49 @@ test("a lint waiting for another one's batch says so", { timeout: 60_000 }, asyn
   // the time it gives is the measuring alone, without the wait
   const seconds = Number(/^slimdeer: measured 1 image in (\d+\.\d) s/m.exec(stderr)?.[1]);
   assert.ok(seconds + 1.5 <= (performance.now() - start) / 1000, stderr);
+});
+
+test("an unexpected decoder failure prevents publishing a partial list for named and unreferenced inputs", () => {
+  for (const source of ['import "./broken.png";', "export const a = 1;"]) {
+    const dir = project({ files: { "src/code.js": source, "src/broken.png": broken() }, images: ["src/assets/crystal-ball.png"] });
+    for (const config of [".oxlintrc.json", "eslint.config.js"]) {
+      const file = join(dir, config);
+      writeFileSync(file, readFileSync(file, "utf8").replace('["warn",', '["error",'));
+    }
+    const list = join(cacheDir(dir), "flagged.json");
+    mkdirSync(cacheDir(dir), { recursive: true });
+    for (const bin of ["oxlint/bin/oxlint", "eslint/bin/eslint.js"]) {
+      writeFileSync(list, "{}");
+      const result = spawnSync(process.execPath, [join(plugin, "node_modules", bin), "--format", "json", "src"], { cwd: dir, encoding: "utf8" });
+      assert.equal(result.status, 1, result.stdout + result.stderr);
+      const parsed = JSON.parse(result.stdout);
+      const messages = parsed.diagnostics ?? parsed.flatMap((file) => file.messages);
+      assert.equal(messages.length, 1, result.stdout);
+      assert.match(messages[0].message, /this lint is incomplete.*broken\.png.*Corrupt deflate/);
+      assert.equal(existsSync(list), false);
+    }
+  }
+});
+
+test("both linters report a failed measurement at error severity and retire any previous selection", () => {
+  const files = { "src/a.js": 'import a from "./assets/crystal-ball.png";\n', "src/b.js": 'import b from "./assets/crystal-ball.png";\n', "blocked": "file" };
+  const dir = project({ files, images: ["src/assets/crystal-ball.png"] });
+  const settings = { slimdeer: { cacheDir: "blocked" } };
+  const ox = join(dir, ".oxlintrc.json");
+  writeFileSync(ox, JSON.stringify({ ...JSON.parse(readFileSync(ox, "utf8").replace('["warn",', '["error",')), settings }));
+  const es = join(dir, "eslint.config.js");
+  writeFileSync(es, readFileSync(es, "utf8").replace('["warn",', '["error",').replace("plugins:", `settings: ${JSON.stringify(settings)}, plugins:`));
+  mkdirSync(cacheDir(dir), { recursive: true });
+  const list = join(cacheDir(dir), "flagged.json");
+  for (const bin of [join(plugin, "node_modules/oxlint/bin/oxlint"), join(plugin, "node_modules/eslint/bin/eslint.js")]) {
+    writeFileSync(list, "{}");
+    const result = spawnSync(process.execPath, [bin, "--format", "json", "src"], { cwd: dir, encoding: "utf8" });
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    const parsed = JSON.parse(result.stdout);
+    const messages = parsed.diagnostics ?? parsed.flatMap((file) => file.messages);
+    assert.equal(messages.filter(({ message }) => message.includes("this lint is incomplete")).length, 1, result.stdout);
+    assert.equal(existsSync(list), false);
+  }
 });
 
 test('a first run that runs out of time fails a lint at "error" instead of passing it', () => {

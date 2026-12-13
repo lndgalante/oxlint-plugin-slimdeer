@@ -4,3 +4,6 @@ engine/THIRD_PARTY_LICENSES.txt -text
 engine/slimdeer_wasm_bg.wasm binary
 
 scripts/engine/*.sh text eol=lf
+
+# The videos are available from the tagged repository. Keep them out of Action downloads.
+docs/images/*.mp4 binary export-ignore

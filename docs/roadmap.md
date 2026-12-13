@@ -1,8 +1,10 @@
 # Roadmap to 1.0.0
 
-`oxlint-plugin-slimdeer` is in the `0.6.x` series. The CLI JSON contract (`--check --json`, `"schema": 1`), rule options, cache layout, and safety guarantees are already designed for production use, while a few upstream milestones remain before tagging `1.0.0`.
+`oxlint-plugin-slimdeer` is in the `0.7.x` series. The CLI JSON contract (`--check --json`, `"schema": 1`), rule options, cache layout, and safety guarantees are already designed for production use, while a few upstream milestones remain before tagging `1.0.0`.
 
 We're also testing whether teams keep the check enabled after their first cleanup. Five independent maintainers can try it on image pull requests for 30 days and report which changes they shipped. [Join the maintainer pilot](showcase.md#try-the-check-for-30-days)
+
+[Try the workflow on one screenshot](check-screenshots-in-pull-requests.md). The [pilot](pilot.md) tracks whether reviewers reach a comparison, open the right page and merge a second fix. Keep file savings separate from measured network savings and count a team's additional repositories separately.
 
 ## What 1.0.0 waits on
 

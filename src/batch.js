@@ -36,7 +36,7 @@ const HEARTBEAT_MS = STALE_MS / 6;
  * how many images go to the engine, if any, and the folders their results go into, and
  * `progress(done, total, { saved, file, request })` then hears about each one finished: the bytes it
  * could save (0 unless they clear both), its path and its request. Copies of one image count as
- * cached.
+ * cached. When `failed` is positive, `firstFailure` names one affected input and the reason.
  */
 export async function fill(request, progress = () => {}, onStart = () => {}) {
   const { errors, ...result } = await fillAll([request], progress, onStart);
@@ -118,6 +118,10 @@ async function measure(requests, progress, onStart) {
   const todo = [];
   const queued = new Set(); // each job's folders and key: copies of one image are measured once
   const counts = { computed: 0, cached: 0, skipped: 0, failed: 0, declined: 0 };
+  const fail = (file, reason) => {
+    counts.firstFailure ??= { file, reason };
+    counts.failed++;
+  };
   for (const request of requests) {
     const { dir, failures, target, previewDir } = request;
     const preview = previewDir === undefined ? undefined : { dir: previewDir, ...thresholds(request) };
@@ -125,12 +129,13 @@ async function measure(requests, progress, onStart) {
       let bytes;
       try {
         bytes = readFileSync(file);
-      } catch {
+      } catch (error) {
+        fail(file, plain(error));
         continue;
       }
       const k = key(bytes, target);
       const id = `${dir}\0${failures}\0${k}`;
-      if (readFirst(k, dir, failures) || queued.has(id)) {
+      if (readFirst(k, { original: bytes.length }, dir, failures) || queued.has(id)) {
         counts.cached++;
         continue;
       }
@@ -162,20 +167,24 @@ async function measure(requests, progress, onStart) {
   }
 
   // a finished image's result, in its request's folders; returns what it could save
-  const record = ({ request, k }, result) => {
+  const record = ({ request, k, file }, result) => {
     const { dir, failures } = request;
     // the file changed or went away after it was queued: cache nothing, the next lint measures it again
     if (result.input !== k) {
-      counts.failed++;
+      fail(file, "the file changed during measurement");
       return 0;
     }
     if (result.error) {
       // a known bug of the engine is slimdeer's answer for that image, as a miss is: measured again,
       // on any machine, it would fail again (known.js), so it goes where results go. Any other failure
       // counts for this run alone (cache.js read()), whose readers say why the image is missing.
-      if (result.known) write(dir, k, { skipped: result.error, failed: true, known: result.known });
-      else write(failures, k, { skipped: result.error, failed: true, run: RUN });
-      counts[result.known ? "computed" : "failed"]++;
+      if (result.known) {
+        write(dir, k, { skipped: result.error, failed: true, known: result.known });
+        counts.computed++;
+      } else {
+        write(failures, k, { skipped: result.error, failed: true, run: RUN });
+        fail(file, result.error);
+      }
       return 0;
     }
     if (result.previewHash) request.rendered?.set(k, result.previewHash);
@@ -185,8 +194,8 @@ async function measure(requests, progress, onStart) {
     const entry = { original: result.original, compressed: result.compressed, outcome: result.outcome, score: result.score };
     // slimdeer writes these same bytes everywhere: if they land on disk, they're done (a JPEG would
     // otherwise lose about another fifth each time it's recompressed). Such a mark is never replaced.
-    if (entryKind(read(dir, k)) !== "output") write(dir, k, entry);
-    if (result.output !== k) write(dir, result.output, { original: entry.compressed, outcome: "output" });
+    if (entryKind(read(dir, k, { original: result.original })) !== "output") write(dir, k, entry);
+    if (result.output !== k) write(dir, result.output, { original: result.outputSize, outcome: "output" });
     if (floored(entry, request.target, thresholds(request))) counts.declined++;
     return saving(request, entry);
   };
@@ -201,7 +210,7 @@ async function measure(requests, progress, onStart) {
     // the same bytes may have been measured, or marked as the command's output, since the batch started
     skip: (job) => {
       const { dir, failures } = job.request;
-      const entry = readFirst(job.k, dir, failures);
+      const entry = readFirst(job.k, { original: job.size }, dir, failures);
       if (!entry) return false;
       counts.cached++;
       progress(++finished, total, { saved: saving(job.request, entry), file: job.file, request: job.request });
@@ -228,7 +237,7 @@ async function convertAll(requests, progress, onStart) {
       }
       const k = convertKey(bytes, target, format);
       const id = `${failures}\0${k}`;
-      if (read(failures, k) || queued.has(id)) {
+      if (read(failures, k, { original: bytes.length, target, format }) || queued.has(id)) {
         counts.cached++;
         continue;
       }
@@ -267,7 +276,7 @@ async function convertAll(requests, progress, onStart) {
     workers,
     // one folder spelled two ways queues an image twice: the second finds the first's entry
     skip: (job) => {
-      if (!read(job.request.failures, job.k)) return false;
+      if (!read(job.request.failures, job.k, { original: job.size, format: job.message.format, target: job.message.target })) return false;
       counts.cached++;
       progress(++finished, total, { file: job.file, request: job.request });
       return true;
@@ -299,9 +308,9 @@ function thresholds({ minSavedBytes = THRESHOLDS.minSavedBytes, minSavedPercent 
  */
 function carried(bytes, k, target, dir, failures) {
   if (restores(bytes)) return false;
-  let old = readFirst(earlierKey(bytes, target), dir, failures);
+  let old = readFirst(earlierKey(bytes, target), { original: bytes.length }, dir, failures);
   if (!old && target === undefined) {
-    old = readFirst(legacyKey(bytes), dir, failures);
+    old = readFirst(legacyKey(bytes), { original: bytes.length }, dir, failures);
     if (old && belowFloor(old)) return false;
   }
   // what --check would call an invalid measurement (measure.js) is measured again instead

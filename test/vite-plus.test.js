@@ -63,7 +63,7 @@ test("a printed command names the package whose command the project has installe
   const lint = spawnSync(process.execPath, [join(plugin, "node_modules", "oxlint", "bin", "oxlint"), "--format", "unix"], { cwd: dir, encoding: "utf8", timeout: 300_000 });
   assert.equal(lint.status, 0, lint.stderr);
   assert.match(lint.stdout, /\. Run: npx eslint-plugin-slimdeer public\/hero\.png \[Warning/);
-  assert.match(lint.stderr, /, run: npx eslint-plugin-slimdeer --flagged$/m);
+  assert.match(lint.stderr, /, run: npx eslint-plugin-slimdeer --flagged --lint-id [a-f0-9]{24}$/m);
   assert.doesNotMatch(lint.stdout + lint.stderr, /oxlint-plugin-slimdeer |npx slimdeer/);
 });
 
@@ -78,8 +78,8 @@ test("a lint and the command run by Vite+ print commands that start with vp exec
   assert.match(lint.stdout, /\. Run: vp exec oxlint-plugin-slimdeer public\/hero\.png \[Warning/);
   // the photo, below quality 80, gives the review first, the same way
   assert.match(lint.stdout, /\. Lossy, so see it first: vp exec oxlint-plugin-slimdeer --review public\/photo\.jpg; then, to shrink it, run: vp exec oxlint-plugin-slimdeer public\/photo\.jpg \[Warning/);
-  assert.match(lint.stderr, /, run: vp exec oxlint-plugin-slimdeer --review --flagged$/m);
-  assert.match(lint.stderr, /, run: vp exec oxlint-plugin-slimdeer --flagged$/m);
+  assert.match(lint.stderr, /, run: vp exec oxlint-plugin-slimdeer --review --flagged --lint-id [a-f0-9]{24}$/m);
+  assert.match(lint.stderr, /, run: vp exec oxlint-plugin-slimdeer --flagged --lint-id [a-f0-9]{24}$/m);
   assert.doesNotMatch(lint.stdout + lint.stderr, /npx/);
 
   const check = underVp(dir, "bin/slimdeer.js", "--check");
@@ -90,7 +90,8 @@ test("a lint and the command run by Vite+ print commands that start with vp exec
 
   // the lint's job summary, then --check's
   const summary = readFileSync(join(dir, "summary.md"), "utf8");
-  for (const command of ["--review --flagged", "--flagged", "--review", "public/hero.png public/photo.jpg"]) {
+  const id = lint.stderr.match(/--lint-id ([a-f0-9]{24})/)[1];
+  for (const command of [`--review --flagged --lint-id ${id}`, `--flagged --lint-id ${id}`, "--review", "public/hero.png public/photo.jpg"]) {
     assert.ok(summary.includes(`\n\`\`\`\nvp exec oxlint-plugin-slimdeer ${command}\n\`\`\`\n`), command);
   }
   assert.doesNotMatch(summary, /npx/);

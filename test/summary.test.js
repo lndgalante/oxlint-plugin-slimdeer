@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { test } from "node:test";
 import { Worker } from "node:worker_threads";
@@ -308,6 +308,108 @@ test("shared images keep the strictest reported target regardless of file order"
   }
 });
 
+test("a lint command cannot change a later selection, even when both images are identical", async (t) => {
+  const dir = project({ images: ["src/assets/crystal-ball.png"] });
+  const a = join(dir, "a.png");
+  const b = join(dir, "b.png");
+  const bytes = readFileSync(join(dir, "src/assets/crystal-ball.png"));
+  writeFileSync(a, bytes);
+  writeFileSync(b, bytes);
+  const lint = (file) => summaryIn(t, dir, [], [], { flagged: [[file, { ...saving(9000, 80), key: key(bytes) }]] });
+  const first = await lint("a.png");
+  const old = first.match(/--lint-id ([a-f0-9]{24})/)[1];
+  assert.ok(readFlagged(dir, old));
+  if (process.platform !== "win32") chmodSync(flaggedList(dir), 0o444);
+  const second = await lint("b.png");
+  const current = second.match(/--lint-id ([a-f0-9]{24})/)[1];
+  assert.notEqual(old, current);
+  assert.equal(readFlagged(dir, old), null);
+  for (const args of [[], ["--review"]]) {
+    const rejected = slimdeer(dir, ...args, "--flagged", "--lint-id", old);
+    assert.equal(rejected.status, 2);
+    assert.match(rejected.stderr, /changed or is unavailable/);
+  }
+  assert.deepEqual(readFileSync(a), bytes);
+  assert.deepEqual(readFileSync(b), bytes);
+  const ok = slimdeer(dir, "--flagged", "--lint-id", current);
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.deepEqual(readFileSync(a), bytes);
+  assert.ok(readFileSync(b).length < bytes.length);
+  await summaryIn(t, dir, []);
+  assert.equal(readFlagged(dir, current), null);
+  assert.deepEqual(readFlagged(dir), []);
+});
+
+test("a blocked list publication warns and offers no bulk command, even on a clean lint", { skip: process.platform === "win32" || process.getuid?.() === 0 }, async (t) => {
+  const dir = project({ images: [] });
+  await summaryIn(t, dir, [], [], { flagged: [["old.png", saving(10000, 90)]] });
+  const report = join(dir, "report.md");
+  inActions(t, report);
+  chmodSync(cacheDir(dir), 0o555);
+  t.after(() => chmodSync(cacheDir(dir), 0o755));
+  for (const flagged of [[["new.png", saving(8000, 90)]], []]) {
+    const stderr = await summaryIn(t, dir, [], [], { flagged });
+    for (const output of [stderr, readFileSync(report, "utf8")]) {
+      assert.match(output, /Could not refresh.*An older list may remain/);
+      assert.doesNotMatch(output, /npx .* --flagged/);
+    }
+  }
+});
+
+test("the terminal, report and saved list agree for mixed and unreferenced-only selections", async (t) => {
+  const dir = project({ images: [], files: { "public/bg.png": "a".repeat(20000) } });
+  const report = join(dir, "report.md");
+  inActions(t, report);
+  for (const flagged of [[["public/named.png", saving(10000, 90)]], []]) {
+    writeFileSync(report, "");
+    const stderr = await summaryIn(t, dir, ["public/bg.png"], [], { flagged, options: { unreferenced: "flag" } });
+    const id = stderr.match(/--lint-id ([a-f0-9]{24})/)[1];
+    assert.equal(readFlagged(dir, id).length, flagged.length + 1);
+    for (const output of [stderr, readFileSync(report, "utf8")]) {
+      assert.equal(output.split(`--lint-id ${id}`).length, 3);
+      assert.match(output, flagged.length ? /2 flagged images in --flagged could be 19 kB smaller/ : /the flagged image in --flagged could be 9\.0 kB smaller/i);
+      assert.doesNotMatch(output, /npx .* public\/bg\.png/);
+    }
+  }
+});
+
+test("worker reports grow linearly, retain references and failures, and refuse a partial list", async (t) => {
+  const dir = project({ images: [] });
+  const threads = join(cacheDir(dir), "threads");
+  const summary = new URL("../src/summary.js", import.meta.url).href;
+  const worker = new Worker(`import(${JSON.stringify(summary)}).then((summary) => {
+    const { statSync, readdirSync } = require("node:fs");
+    const { join } = require("node:path");
+    const dir = ${JSON.stringify(dir)};
+    const folder = ${JSON.stringify(threads)};
+    const image = join(dir, "live.png");
+    let first;
+    for (let n = 1; n <= 400; n++) {
+      const from = join(dir, "page" + n + ".js");
+      summary.watch(dir, { scan: "referenced" }, from);
+      summary.flag(image, from, { original: 20000, compressed: 1000, score: 90 });
+      summary.share(dir);
+      const size = statSync(join(folder, readdirSync(folder)[0])).size;
+      if (n === 200) first = size;
+      if (n === 400 && size > first * 2.2) throw new Error("worker data grew too quickly");
+    }
+  });`, { eval: true });
+  await new Promise((resolve, reject) => worker.on("error", reject).on("exit", resolve));
+  const path = join(threads, readdirSync(threads)[0]);
+  appendFileSync(path, '{"started":');
+  const previous = process.exitCode;
+  try {
+    const output = await summaryIn(t, dir, []);
+    assert.match(output, /1 flagged image \(400 warnings\)/);
+    assert.match(output, /worker report is missing or damaged/);
+    assert.doesNotMatch(output, /npx .* --flagged/);
+    assert.equal(readFlagged(dir), null);
+    assert.equal(process.exitCode, 1);
+  } finally {
+    process.exitCode = previous;
+  }
+});
+
 test("a lint thread's share left by a dead run with this process's PID isn't taken for this run's", async (t) => {
   const dir = project({ images: [], files: { "stale.png": "a", "live.png": "a" } });
   const threads = join(cacheDir(dir), "threads");
@@ -338,7 +440,7 @@ test("a lint thread's share left by a dead run with this process's PID isn't tak
 
 test("the summary offers the page first, for one flagged image too, and says how many score below 80", async (t) => {
   const dir = project({ images: [] });
-  const commands = async (flagged) => (await summaryIn(t, dir, [], [], { flagged })).split("\n").filter((line) => /^slimdeer: to (see|preview|shrink)/.test(line));
+  const commands = async (flagged) => (await summaryIn(t, dir, [], [], { flagged })).replace(/ --lint-id [a-f0-9]{24}/g, "").split("\n").filter((line) => /^slimdeer: to (see|preview|shrink)/.test(line));
   // several, at their own targets: the page of the list the shrink takes, as short as its command;
   // 79.5 reads 80, and 72 is below it
   assert.deepEqual(await commands([["public/a.png", saving(50000, 79.5)], ["public/b.png", saving(60000, 85)], ["public/c.jpg", saving(10000, 72, 70)]]), [
@@ -365,7 +467,7 @@ test("the summary offers the page first, for one flagged image too, and says how
 test("below quality 80, images no warning points at get the page before their shrink too", async (t) => {
   const files = { "public/bg.png": "a".repeat(20000), "public/icon.png": "b".repeat(12000) };
   const dir = project({ images: [], files });
-  const commands = async (options) => (await summaryIn(t, dir, Object.keys(files), [], options)).split("\n").filter((line) => /^slimdeer: to (see|shrink)/.test(line));
+  const commands = async (options) => (await summaryIn(t, dir, Object.keys(files), [], options)).replace(/ --lint-id [a-f0-9]{24}/g, "").split("\n").filter((line) => /^slimdeer: to (see|shrink)/.test(line));
   // at 80 and above, the shrink alone, as a warning there gives it; the biggest saving first
   const icon = { "public/icon.png": { compressed: 6000 } };
   assert.deepEqual(await commands({ measured: icon }), ["slimdeer: to shrink them in place (lossy, so commit first), run: npx oxlint-plugin-slimdeer public/bg.png public/icon.png"]);
@@ -538,7 +640,7 @@ test("in GitHub Actions, the job summary gets the summary in Markdown, after wha
   inActions(t, file);
   const stderr = await summaryIn(t, dir, ["public/bg.png"], [], { flagged: [["public/hero.png", { original: 509372, compressed: 150714, score: 87 }], ["public/photo.jpg", { original: 235315, compressed: 85000, score: 76 }]] });
   assert.match(stderr, /^slimdeer: also 1 image with no warning could be 9\.0 kB smaller \(named only where this run can't warn, or nowhere\):$/m);
-  assert.equal(readFileSync(file, "utf8"), `an earlier step's summary
+  assert.equal(readFileSync(file, "utf8").replace(/ --lint-id [a-f0-9]{24}/g, ""), `an earlier step's summary
 
 ### slimdeer
 
@@ -606,13 +708,13 @@ test("with one flagged image, the summary and the job summary give the page, whi
   Object.defineProperty(process, "platform", { ...platform, value: "win32" });
   t.after(() => Object.defineProperty(process, "platform", platform));
   const stderr = await summaryIn(t, dir, [], [], { flagged: [["assets/my logo.png", saving(60000, 76)]] });
-  assert.match(stderr, /^slimdeer: to see the flagged image before and after first \(below quality 80\), run: npx oxlint-plugin-slimdeer --review --flagged$/m);
+  assert.match(stderr, /^slimdeer: to see the flagged image before and after first \(below quality 80\), run: npx oxlint-plugin-slimdeer --review --flagged --lint-id [a-f0-9]{24}$/m);
   assert.doesNotMatch(stderr, /PowerShell| -o /);
   // it reads the list a lint leaves, as --flagged does: lint first, there
-  assert.match(readFileSync(file, "utf8"), /^To see the flagged image before and after first \(below quality 80\), lint in the folder CI linted, then run:\n\n```\nnpx oxlint-plugin-slimdeer --review --flagged\n```$/m);
+  assert.match(readFileSync(file, "utf8"), /^To see the flagged image before and after first \(below quality 80\), lint in the folder CI linted, then run:\n\n```\nnpx oxlint-plugin-slimdeer --review --flagged --lint-id [a-f0-9]{24}\n```$/m);
   // several: the same page
   const several = await summaryIn(t, dir, [], [], { flagged: [["assets/my logo.png", saving(60000, 76)], ["assets/icon.png", saving(20000, 90)]] });
-  assert.match(several, /^slimdeer: to see the 2 flagged images before and after on one page first \(1 below quality 80\), run: npx oxlint-plugin-slimdeer --review --flagged$/m);
+  assert.match(several, /^slimdeer: to see the 2 flagged images before and after on one page first \(1 below quality 80\), run: npx oxlint-plugin-slimdeer --review --flagged --lint-id [a-f0-9]{24}$/m);
 });
 
 test("the job summary is left alone with --quiet, with nothing to say, past GitHub's limit, or when it can't be written", async (t) => {

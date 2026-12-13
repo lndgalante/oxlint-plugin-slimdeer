@@ -13,7 +13,7 @@ import { knownLine } from "./known.js";
 import { capital } from "./markdown.js";
 import { marked } from "./marker.js";
 import { physical, within } from "./paths.js";
-import { assertReviewed, homeOf, previewName, readPreview } from "./previews.js";
+import { assertReviewed, homeOf, previewName, readPreview, reviewProofs } from "./previews.js";
 import { projectRoot } from "./project.js";
 import { page } from "./review-page.js";
 import { count, plain, size } from "./text.js";
@@ -120,6 +120,15 @@ export function createReviewHandler({ folder, root, cards, format, pageModel, wo
   // and `view`, the target last previewed, so a reload shows the page as it stands
   const state = cards.map(() => ({ done: null, before: null, view: null }));
   const reviewed = cards.map((card) => ({ key: card.ownKey, target: card.target }));
+  const locations = cards.map((card) => card.files.map((file) => physical(resolve(file))));
+  // Two identical exports are still different files. Don't accept a link that
+  // has been repointed since the server opened, even for a new quality target.
+  const originalAt = (index, i) => {
+    const file = cards[index].files[i];
+    const bytes = readFileSync(file);
+    assertReviewed(bytes, { ...reviewed[index], physical: locations[index][i] }, file);
+    return bytes;
+  };
   const previews = new Map(cards.map(({ after, compressed, previewHash }) => [after, { compressed, previewHash }]));
   const exclusive = gate();
   const previewing = new Map(); // "index target" -> the preview being made, for every request that asks
@@ -159,8 +168,8 @@ export function createReviewHandler({ folder, root, cards, format, pageModel, wo
         if (which === "before" && /^\d+$/.test(name) && Number(name) < cards.length) {
           const index = Number(name);
           const file = state[index].before ?? cards[index].files[0];
-          const bytes = readFileSync(file);
-          assertReviewed(bytes, reviewed[index]);
+          const bytes = state[index].before ? readFileSync(file) : originalAt(index, 0);
+          if (state[index].before) assertReviewed(bytes, reviewed[index]);
           return image(res, file, bytes);
         }
         if (which === "after" && PREVIEW_FILE.test(name) && previews.has(name)) {
@@ -233,9 +242,8 @@ export function createReviewHandler({ folder, root, cards, format, pageModel, wo
     const card = cards[index];
     const file = card.files[0];
     if (state[index].done) throw new Error(`${card.paths[0]} was written from this page already`);
-    const bytes = readFileSync(file);
-    assertReviewed(bytes, reviewed[index]);
-    for (const duplicate of card.files.slice(1)) assertReviewed(readFileSync(duplicate), reviewed[index]);
+    const bytes = originalAt(index, 0);
+    for (let i = 1; i < card.files.length; i++) originalAt(index, i);
     if (marked(bytes)) throw new Error(`${card.paths[0]} was already shrunk on disk`);
     // Read the originals only when this preview has its turn. Queued requests hold no image bytes.
     const renderPreview = async (message, expected) => {
@@ -251,12 +259,12 @@ export function createReviewHandler({ folder, root, cards, format, pageModel, wo
     let sameFormat; // with a format, the image's own shrink at this target
     if (format) {
       const ownKey = key(bytes, target);
-      let ownEntry = read(local, ownKey);
+      let ownEntry = read(local, ownKey, { original: bytes.length });
       if (!ownEntry || ownEntry.skipped || !valid(ownEntry, bytes.length) || ownEntry.outcome === "output") {
         const reply = await renderPreview({ file, target }, ownKey);
         if (reply.error) throw new Error(reply.known ? knownLine(reply.known, target) : reply.error);
         ownEntry = { original: reply.original, compressed: reply.compressed, outcome: reply.outcome, score: reply.score };
-        if (!read(local, ownKey)) write(local, ownKey, ownEntry);
+        if (!read(local, ownKey, { original: bytes.length })) write(local, ownKey, ownEntry);
       }
       sameFormat = { compressed: ownEntry.compressed, outcome: ownEntry.outcome, score: ownEntry.score };
       const equal = equalTarget(target, sameFormat);
@@ -266,7 +274,7 @@ export function createReviewHandler({ folder, root, cards, format, pageModel, wo
       const name = previewName(ck, format);
       const previewPath = join(folder, name);
       const same = capital(sameText(sameFormat, bytes.length, target, card.type));
-      const cachedCopy = read(local, ck);
+      const cachedCopy = read(local, ck, { original: bytes.length, format, target: equal });
       if (cachedCopy && !cachedCopy.skipped && cachedCopy.format === format && cachedCopy.original === bytes.length) {
         if (cachedCopy.outcome !== "hit") throw new Error(`No ${FORMATS[format].name} file reaches quality ${Math.round(equal)}/100`);
         if (readPreview(previewPath, cachedCopy.compressed, cachedCopy.previewHash)) result = { after: name, original: bytes.length, compressed: cachedCopy.compressed, outcome: "hit", score: cachedCopy.score, previewHash: cachedCopy.previewHash, sameText: same };
@@ -284,7 +292,7 @@ export function createReviewHandler({ folder, root, cards, format, pageModel, wo
       const name = previewName(k, card.type);
       const previewPath = join(folder, name);
       const missError = (score) => new Error(`No smaller file reaches ${target === undefined ? "the automatic quality" : `quality ${target}/100`} (best quality ${Math.floor(score)}/100)`);
-      const cachedEntry = read(local, k);
+      const cachedEntry = read(local, k, { original: bytes.length });
       if (cachedEntry && !cachedEntry.skipped && valid(cachedEntry, bytes.length) && cachedEntry.outcome !== "output") {
         if (!saves(cachedEntry.outcome)) throw missError(cachedEntry.score);
         if (cachedEntry.compressed >= bytes.length) throw new Error("Compressed output is not smaller than the original");
@@ -303,9 +311,11 @@ export function createReviewHandler({ folder, root, cards, format, pageModel, wo
     const { previewHash, ...details } = result;
     if (!previewHash) throw new Error("Could not save the preview; run --review again");
     const { after, compressed, outcome, score } = details;
+    if (format && compressed >= baseOf(sameFormat, bytes.length)) throw new Error(`The ${FORMATS[format].name} copy saves nothing over the smaller original format`);
+    if (card.proofs) details.proofs = reviewProofs(card.files, key(bytes, target), format, after.slice(0, 64), previewHash, locations[index]);
     previews.set(after, { compressed, previewHash });
     state[index].view = {
-      after, compressed, outcome, score, target, previewHash,
+      after, compressed, outcome, score, target, previewHash, proofs: details.proofs,
       total: { original: card.total.original, compressed: compressed * card.paths.length },
       ...(sameFormat && { sameFormat, base: baseOf(sameFormat, bytes.length) }),
     };
@@ -335,14 +345,13 @@ export function createReviewHandler({ folder, root, cards, format, pageModel, wo
       const members = [];
       card.files.forEach((file, i) => {
         const path = card.paths[i];
-        const real = physical(resolve(file));
+        const real = locations[index][i];
         if (seen.has(real)) return;
         seen.add(real);
         result.files++;
         let bytes;
         try {
-          bytes = readFileSync(file);
-          assertReviewed(bytes, reviewed[index]);
+          bytes = originalAt(index, i);
         } catch (error) {
           result.failures.push(`${path}: ${plain(error)}`);
           return;
@@ -358,7 +367,7 @@ export function createReviewHandler({ folder, root, cards, format, pageModel, wo
           return;
         }
         const message = format ? { file, target, format, out, mode: "sibling" } : { file, target, out: file };
-        message.reviewed = { ...reviewed[index], previewHash: view.previewHash, ...(!format && i === 0 && { before: folder }) };
+        message.reviewed = { ...reviewed[index], physical: real, previewHash: view.previewHash, ...(!format && i === 0 && { before: folder }) };
         members.push({ index, first: i === 0, file, path, size: bytes.length, peak: peakOf(bytes, format), message });
       });
       // A single card can stand for many duplicate paths. Never start a partial card known to be stale.

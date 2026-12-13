@@ -12,7 +12,7 @@ import { changedImages } from "../src/git.js";
 import { kind } from "../src/images.js";
 import { must, THRESHOLDS, valid } from "../src/options.js";
 import { physical } from "../src/paths.js";
-import { excluded, inputGlob, projectImages } from "../src/scan.js";
+import { verifyReview } from "../src/previews.js";
 import { initCi, initGuide, quickStart, writeInit, writeSkill } from "../src/setup.js";
 import { shrinkImages } from "../src/shrinks.js";
 import { pathFrom, plain, printable, quote, runner, underVitePlus } from "../src/text.js";
@@ -42,6 +42,8 @@ where they stay until node_modules is deleted (npm ci deletes it).
   --json        with --check or -o, one JSON document on stdout, even on error (--github: PR notes)
   --review      write previews and a page to compare them with the originals; changes no image
   --open        with --review, open the page in a browser (--serve adds 1-click local shrinking)
+  --lint-id ID  use --flagged only if the list still matches this lint summary
+  --reviewed ID verify the paths, sources and previews in a command copied from --review
   --target T    SSIMULACRA2 score 0-100 (90 looks identical at 1:1); auto (default) never < 70
   --jobs N      max parallel workers (default: up to 8 cores; or set SLIMDEER_JOBS)
   --init        setup for oxlint, Vite+, ESLint or Biome (--write edits config; --skill adds skill)
@@ -52,7 +54,7 @@ Options for --check and --review:
   --min-saved-percent N  smallest saving in percent (default: ${THRESHOLDS.minSavedPercent}); with --format, of shrink size
   --exclude PATTERN      leave out a file, folder or glob (*, **, ?); repeat for more
   --cache-dir PATH       cache folder from each package (default: node_modules/.cache/slimdeer)
-  --config FILE          read target, thresholds, exclude and cacheDir from an oxlint config
+  --config FILE          read rule options, cacheDir and source link settings from oxlint JSON
   --staged               measure the images staged in git (reviews need matching working copies)
   --since REF            check/review only PNGs and JPEGs added or changed since git REF
   --stdin                read image or folder paths from stdin (newline- or NUL-separated)
@@ -68,11 +70,9 @@ unless --config is given. --init exits 1 when it wrote nothing and a step is lef
 and when --flagged finds no list or an image couldn't be previewed.
 Like --check, it reads no linter configuration; with --flagged, it shows what the lint flagged.
 --check and --review report copies that would share an output path, and exit 2: name one with -o.
-With --format, the command exits 0 when each image was written or left out for a reason it
-names, 1 when one failed or another file was in the way, and 2 on a mistake. With an OUT
-ending in .webp or .avif, it exits 0 only when it wrote OUT.
-PNGs and JPEGs it writes are marked, so the lint rule doesn't flag them again. WebP and AVIF
-files aren't marked: the rule doesn't measure those formats.`;
+With --format, exit 0 means written or skipped, 1 a failure or conflict, and 2 a usage error.
+For .webp or .avif with -o, exit 0 means OUT was written.
+Slimdeer marks PNGs and JPEGs it writes to avoid repeat warnings. The rule skips WebP and AVIF.`;
 
 // The options that take no value, and what each turns on
 const SWITCHES = { "--check": "check", "--flagged": "flagged", "--json": "json", "--github": "github", "--review": "review", "--open": "open", "--serve": "serve", "--init": "init", "--ci": "ci", "--write": "write", "--skill": "skill", "--force": "force", "--staged": "staged", "--stdin": "stdin" };
@@ -97,6 +97,8 @@ const VALUES = {
     o.jobs = Number(value);
     if (!(value.trim() !== "" && Number.isSafeInteger(o.jobs) && o.jobs >= 1)) return `--jobs must be a positive integer, not ${value}`;
   },
+  "--lint-id": text((o, value) => (o.lintId = value)),
+  "--reviewed": text((o, value) => (o.reviewed = value)),
   "--config": text((o, value) => (o.config = value)),
   "--since": text((o, value) => (o.since = value)),
   // the options for --check and --review alone
@@ -125,6 +127,8 @@ const writing = (o) => !o.check && !o.review;
 // What options can't go together, each with what it says, in the order they're named: after the
 // options themselves, before any work.
 const MISTAKES = [
+  [(o) => o.lintId !== undefined && !o.flagged, () => "--lint-id requires --flagged"],
+  [(o) => o.reviewed !== undefined && (!writing(o) || o.flagged || o.output !== undefined), () => "--reviewed requires the image paths from the review page, without -o"],
   [(o) => !o.init && o.ci, () => "--ci requires --init"],
   [(o) => !o.init && o.write, () => "--write requires --init"],
   [(o) => !o.init && o.skill, () => "--skill requires --init"],
@@ -213,12 +217,20 @@ async function main(args) {
       return fail(plain(error), false);
     }
   }
-  // a quoted glob, or any on Windows, whose shells leave them to the command
-  // Staged and fixed-range globs use the selected Git tree, including paths missing on disk.
-  if (!o.staged && !o.since?.includes("..")) o.inputs = expand(o.inputs);
+  // Write jobs need the whole selection before validation. Checks retain discovery
+  // errors in their normal report, and Git matches patterns against its own names.
+  if (writing(o) && o.reviewed === undefined && o.inputs.some((input) => /[*?]/.test(input))) {
+    const { expandWrites } = await import("../src/measure.js");
+    o.inputs = expandWrites(o.inputs);
+  }
   const mistake = MISTAKES.find(([wrong]) => wrong(o));
   if (mistake) return fail(mistake[1](o));
+  if (o.lintId !== undefined) {
+    o.selection = readFlagged(process.cwd(), o.lintId);
+    if (!o.selection) return fail("the list of flagged images changed or is unavailable; lint again and copy the new command", false);
+  }
   if (!writing(o)) return measuring(o);
+  if (o.reviewed !== undefined) o.proofs = verifyReview(o.inputs, o);
   // OUT's extension says what to write: a copy's format, or the image's own
   const { wrong, format = o.format } = o.output === undefined ? {} : out(o);
   if (wrong) return fail(wrong);
@@ -227,7 +239,7 @@ async function main(args) {
     const images = once(o.inputs.map((input) => ({ input }))).map(({ input }) => input);
     const clashing = o.output === undefined && clash(images, format);
     if (clashing) return fail(clashing);
-    return writeCopies(images, { format, target: o.target, output: o.output, jobs: o.jobs });
+    return writeCopies(images, { format, target: o.target, output: o.output, jobs: o.jobs, proofs: o.proofs });
   }
   return shrinking(o);
 }
@@ -307,6 +319,7 @@ async function measuring(o) {
     // what's given here wins, and adds to the config's exclusions
     if (!o.targeted && "target" in loaded) target = loaded.target;
     for (const name of ["minSavedBytes", "minSavedPercent", "cacheDir"]) if (settings[name] === undefined && loaded[name] !== undefined) settings[name] = loaded[name];
+    if (o.github) settings.documentation = loaded.documentation;
     if (loaded.exclude?.length) settings.exclude = [...loaded.exclude, ...(settings.exclude ?? [])];
   }
   let paths = o.inputs.length ? o.inputs : ["."];
@@ -329,7 +342,7 @@ async function measuring(o) {
   }
   let flagged;
   if (o.review && o.flagged) {
-    const list = readFlagged(process.cwd());
+    const list = o.selection ?? readFlagged(process.cwd());
     if (!list) {
       console.error(`oxlint-plugin-slimdeer: ${NO_LIST}`);
       return 2;
@@ -352,7 +365,7 @@ async function measuring(o) {
       source,
       ...(o.since !== undefined && { since: o.since }),
       ...(o.inputs.length && { filterPaths: o.inputs }),
-      ...(o.review ? { open: o.open, serve: o.serve, flagged } : { json: o.json, github: o.github }),
+      ...(o.review ? { open: o.open, serve: o.serve, flagged, lintId: o.lintId } : { json: o.json, github: o.github }),
     });
   } catch (error) {
     return fail(plain(error), false);
@@ -385,8 +398,8 @@ function out({ output, inputs: [image], format }) {
 }
 
 /** Shrinks the images given, or with --flagged the ones the last lint here flagged, each at its own target. Resolves the exit code. */
-async function shrinking({ flagged: fromLint, inputs, output, target, targeted, jobs: workers, json }) {
-  const list = fromLint ? readFlagged(process.cwd()) : null;
+async function shrinking({ flagged: fromLint, selection, proofs, inputs, output, target, targeted, jobs: workers, json }) {
+  const list = fromLint ? selection ?? readFlagged(process.cwd()) : null;
   if (fromLint && !list) {
     console.error(`oxlint-plugin-slimdeer: ${NO_LIST}`);
     return 1;
@@ -406,7 +419,7 @@ async function shrinking({ flagged: fromLint, inputs, output, target, targeted, 
         input: pathFrom(process.cwd(), file), target: targeted ? target : own,
         lint: { key: key ?? fileKey(file, own)?.key, target: own },
       }))
-      : inputs.map((input) => ({ input, target })),
+      : inputs.map((input) => ({ input, target, reviewed: proofs?.get(input) })),
   );
   if (jobs.length === 0) return 1;
   return shrinkImages(jobs, { output, workers, fromLint, status: changed.length ? 1 : 0, json });
@@ -531,21 +544,6 @@ function unquoted(line) {
     else bytes.push(...Buffer.from(rest));
   }
   return Buffer.from(bytes).toString("utf8");
-}
-
-/**
- * The paths given, with each one that names nothing but holds a * or ? as a shell would expand it:
- * the PNGs and JPEGs it matches by --exclude's patterns (scan.js), walked as --check walks a folder,
- * or as given where it matches none, which the run then says is missing.
- */
-function expand(inputs) {
-  return inputs.flatMap((input) => {
-    const glob = inputGlob(input);
-    if (!glob || existsSync(input)) return [input];
-    const { folder, pattern } = glob;
-    const found = projectImages(folder, 0, [], { nested: true }).filter((file) => excluded(folder, file, [pattern]));
-    return found.length ? found.sort() : [input];
-  });
 }
 
 /** A warning about the run, on stderr; with --github, as an annotation on the run too. */

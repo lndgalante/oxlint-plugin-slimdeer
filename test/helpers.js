@@ -14,6 +14,13 @@ delete process.env.GITHUB_WORKSPACE;
 // run by Vite+ (`vp exec`), they would print `vp exec` commands, and the expectations say npx
 delete process.env.VP_USER_AGENT;
 
+/** Check the selection guard before comparing the command's visible filenames and options. */
+export function visibleCommand(line) {
+  const guard = / --reviewed (?:[a-f0-9]{64}-)?[a-f0-9]{32}(?:\.(?:[a-f0-9]{64}-)?[a-f0-9]{32})* /;
+  assert.match(line, guard);
+  return line.replace(guard, " ");
+}
+
 export const plugin = fileURLToPath(new URL("..", import.meta.url));
 const example = join(plugin, "example");
 const dirs = [];

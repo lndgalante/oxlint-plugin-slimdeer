@@ -234,23 +234,26 @@ export function writeInit(cwd = process.cwd(), env = process.env) {
   if (tool === "eslint") {
     const specifier = dependency ?? "oxlint-plugin-slimdeer";
     const installHint = !installed ? `\nNext, install${installAt}: ${pm.addDev("oxlint-plugin-slimdeer")}` : `\nRun: ${pm.exec("eslint .")}`;
-    if (found) {
-      const shown = pathFrom(dir, found);
-      const text = readFileSync(found, "utf8");
-      if (text.includes("oxlint-plugin-slimdeer") || text.includes("eslint-plugin-slimdeer")) return { text: `Nothing written: ${shown} already references slimdeer.${installHint}`, done: true };
-      return manual(`${shown} is code, which --write doesn't edit, so custom config helpers stay intact`);
-    }
-    const legacy = upward(dir, legacyIn);
+    const legacy = !found && upward(dir, legacyIn);
     if (legacy) return manual(`${pathFrom(dir, legacy.file)}${legacy.key ? `'s ${legacy.key}` : ""} is an old-style ESLint config, which ESLint 8.57 and later stop reading once an eslint.config file is there`);
     const target = pkg?.type === "commonjs" ? "eslint.config.cjs" : "eslint.config.mjs";
     const jsxEntry = projectUsesJsx(root, names)
       ? '  { files: ["**/*.{js,mjs,cjs,jsx}"], languageOptions: { parserOptions: { ecmaFeatures: { jsx: true } } } },\n'
       : "";
-    const tsFiles = projectFiles(root, [".ts", ".tsx", ".mts", ".cts"], 0, Infinity);
-    const tsHint = tsFiles.length ? "\nNote: TypeScript files detected; add typescript-eslint's parser so ESLint lints .ts/.tsx files too." : "";
     const content = target.endsWith(".cjs")
       ? `const slimdeer = require("${specifier}").default;\n\nmodule.exports = [\n${jsxEntry}  slimdeer.configs.recommended,\n];\n`
       : `import slimdeer from "${specifier}";\n\nexport default [\n${jsxEntry}  slimdeer.configs.recommended,\n];\n`;
+    if (found) {
+      const shown = pathFrom(dir, found);
+      const verify = `\n\nVerify with ${pm.exec("eslint --print-config src/index.js")} using a file you lint in place of src/index.js. Look for ${RULE} at warning or error severity.`;
+      if (found === join(root, target) && readFileSync(found, "utf8").replaceAll("\r\n", "\n") === content) {
+        return { text: `Nothing written: ${shown} matches Slimdeer's starter config.${installHint}${verify}`, done: true };
+      }
+      const guide = manual(`${shown} is code, which --write doesn't edit. Check whether the rule is enabled before adding it`);
+      return { ...guide, text: guide.text + verify };
+    }
+    const tsFiles = projectFiles(root, [".ts", ".tsx", ".mts", ".cts"], 0, Infinity);
+    const tsHint = tsFiles.length ? "\nNote: TypeScript files detected. Add typescript-eslint's parser so ESLint lints .ts/.tsx files too." : "";
     writeFileSync(join(root, target), content);
     return { text: `Created ${pathFrom(dir, join(root, target))} with slimdeer.configs.recommended.${installHint}${tsHint}`, done: true };
   }

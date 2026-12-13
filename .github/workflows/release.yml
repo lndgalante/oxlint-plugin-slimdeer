@@ -68,6 +68,9 @@ jobs:
 
   publish:
     needs: verify
+    concurrency:
+      group: slimdeer-npm-publish
+      cancel-in-progress: false
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -85,34 +88,19 @@ jobs:
           node-version: 24
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
-      - name: Skip versions already on npm
-        id: published
-        run: |
-          if npm view "$(node -p 'const p = require("./package.json"); `${p.name}@${p.version}`')" version >/dev/null 2>&1; then
-            echo "already on npm"
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-          fi
-      # A prerelease (v1.2.3-rc.1) goes out as "next", so it isn't what `npm install` picks.
-      - if: ${{ steps.published.outputs.skip != 'true' }}
-        run: |
-          tag=latest
-          case "$RELEASE_TAG" in *-*) tag=next ;; esac
-          npm publish --provenance --access public --tag "$tag"
-      # The wrapper pins the main package's exact version, so a wrapper left unpublished keeps its users
-      # on the old engine: fail loudly. After fixing the cause (usually the wrapper's trusted publisher
-      # on npmjs.com, which names this workflow and the npm environment), "Re-run failed jobs" skips the
-      # main package, which is on npm by then, and publishes the wrapper.
+      - name: Check both npm versions and prevent a rollback of latest
+        id: plan
+        run: node scripts/release-plan.js
+      - name: Publish oxlint-plugin-slimdeer
+        if: steps.plan.outputs.main == 'latest' || steps.plan.outputs.main == 'next'
+        run: npm publish --provenance --access public --ignore-scripts --tag "${{ steps.plan.outputs.main }}"
+      # The wrapper pins the main package. A retry skips anything already published.
       - name: Publish eslint-plugin-slimdeer companion wrapper
+        if: steps.plan.outputs.wrapper == 'latest' || steps.plan.outputs.wrapper == 'next'
+        working-directory: packages/eslint-plugin-slimdeer
         run: |
-          spec="$(node -p 'const p = require("./packages/eslint-plugin-slimdeer/package.json"); `${p.name}@${p.version}`')"
-          if npm view "$spec" version >/dev/null 2>&1; then
-            echo "$spec already on npm"
-            exit 0
-          fi
-          tag=latest
-          case "$RELEASE_TAG" in *-*) tag=next ;; esac
-          if ! (cd packages/eslint-plugin-slimdeer && npm publish --provenance --access public --tag "$tag"); then
-            echo "::error::Could not publish $spec. Check that eslint-plugin-slimdeer on npmjs.com names release.yml and the npm environment as its trusted publisher, then re-run the failed jobs."
+          if ! npm publish --provenance --access public --ignore-scripts --tag "${{ steps.plan.outputs.wrapper }}"; then
+            echo "::error::Could not publish the wrapper. Check that eslint-plugin-slimdeer on npmjs.com names release.yml and the npm environment as its trusted publisher, then re-run the failed jobs."
             exit 1
           fi
 

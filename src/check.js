@@ -144,14 +144,14 @@ export function saving(rows, format) {
  */
 export function cautionsOf(result, settings, show) {
   if (!result.format) return [];
-  const { cwd } = settingsOf(settings);
+  const { cwd, index } = settingsOf(settings);
   const checked = [...result.rows, ...(result.existing ?? []), ...result.notWorthIt, ...result.leftOut, ...result.missed, ...result.declined];
-  return cautions(checked.map(({ file }) => projectRoot(dirname(file), cwd)), result.format, listing(result).rows.map(({ path }) => path), show, cwd);
+  return cautions(checked.map(({ file }) => (index?.projectRoot ?? projectRoot)(dirname(file), cwd)), result.format, listing(result).rows.map(({ path }) => path), show, cwd, index?.dependencies);
 }
 
 /** A check's options, with the defaults filled in and the folder it runs in as a full path. */
-function settingsOf({ cwd, target, format, minSavedBytes = THRESHOLDS.minSavedBytes, minSavedPercent = THRESHOLDS.minSavedPercent, exclude = [], cacheDir, jobs, source, staged, since, filterPaths, github } = {}) {
-  return { cwd: resolve(cwd ?? process.cwd()), target, format, minSavedBytes, minSavedPercent, exclude, cacheDir, jobs, source, staged, since, filterPaths, github };
+function settingsOf({ cwd, target, format, minSavedBytes = THRESHOLDS.minSavedBytes, minSavedPercent = THRESHOLDS.minSavedPercent, exclude = [], cacheDir, jobs, source, staged, since, filterPaths, github, index, documentation } = {}) {
+  return { cwd: resolve(cwd ?? process.cwd()), target, format, minSavedBytes, minSavedPercent, exclude, cacheDir, jobs, source, staged, since, filterPaths, github, index, documentation };
 }
 
 /**
@@ -261,12 +261,15 @@ function tell(inputs, result, settings, { review = false, platform = process.pla
     // the page, for one image too, as it shows what the next line's command writes; with how many score
     // below quality 80, the ones to look at first
     const which = rows.length > COMMAND_ROWS ? `the ${COMMAND_ROWS} biggest of ${rows.length}` : one ? "it" : "them";
-    const selected = rows.slice(-COMMAND_ROWS).reverse();
+    const selected = bySaving(rows).slice(0, COMMAND_ROWS);
     const biggest = selected.map(({ path }) => path);
     // A contributor's HEAD^1 is rarely the CI merge's first parent. Name the actual images so
     // they can review them on their branch, even after several commits.
     const range = settings.since?.includes("..");
     const portable = settings.github && range;
+    if (settings.github && selected.length > 3 && !errors.length) {
+      says.firstThree = reviewCommand(biggest.slice(0, 3), { ...settings, since: undefined }, platform);
+    }
     const preview = portable ? selected : rows;
     const them = one ? "it before and after" : `${portable && rows.length > COMMAND_ROWS ? which : view.all(rows)} before and after on one page`;
     const command = portable ? reviewCommand(biggest, { ...settings, since: undefined }, platform) : reviewCommand(args, settings, platform);
@@ -543,9 +546,10 @@ function unlisted(images) {
   return bySize(images).map(({ path, original, score }) => ({ file: path, original, quality: Math.floor(score) }));
 }
 
-/** Rows, the biggest saving first: with a format, the biggest saving beyond the image's own shrink. */
-function bySaving(rows) {
-  return [...rows].sort((a, b) => baseIn(b) - b.compressed - (baseIn(a) - a.compressed));
+/** Use the same order in commands, JSON, the table and review, including ties at a cutoff. */
+export function bySaving(rows) {
+  const saved = (row) => baseIn(row) - row.compressed;
+  return [...rows].sort((a, b) => saved(b) - saved(a) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
 /** Images, the biggest file first. */
@@ -566,7 +570,7 @@ function byReason(items) {
  * format, each copy's size next to what the image's own shrink would leave, and the `cautions`
  * (cautionsOf()) among the notes.
  */
-function markdown({ rows, known = [], errors, format }, { cwd, github }, says, cautions = []) {
+function markdown({ rows, known = [], errors, format }, { cwd, github, documentation }, says, cautions = []) {
   // a monorepo's packages may each be checked in their own folder, where their commands run
   const folder = inCheckout(cwd);
   // a path in a sentence as code, as in the table: Markdown would read __tests__ as bold "tests". The
@@ -584,7 +588,10 @@ function markdown({ rows, known = [], errors, format }, { cwd, github }, says, c
     const { header, cells } = viewOf(format);
     const sorted = bySaving(rows);
     const listed = sorted.slice(0, REPORT_ROWS);
-    const uses = github ? documentationUses(listed.map(({ file }) => file), cwd) : null;
+    const uses = github ? documentationUses(listed.map(({ file }) => file), cwd, documentation) : null;
+    if (says.firstThree) {
+      blocks.push(`**Review the biggest three**${at}. Compare text and icons at 100% before choosing what to keep.`, block(`${says.firstThree.text} --open`));
+    }
     const references = uses?.size > 0;
     const columns = references ? [...header, "Where"] : header;
     const data = listed.map((row) => {

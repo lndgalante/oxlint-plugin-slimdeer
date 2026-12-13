@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { cacheDir, convertKey, key, write } from "../src/cache.js";
@@ -128,7 +128,13 @@ test("mixed staged reviews preserve the index for repeat measurements and the se
   const html = readFileSync(join(cacheDir(dir), "review/index.html"), "utf8");
   assert.match(html, /--review --staged --format webp<\/code>/);
   assert.match(html, /--check --staged declined\.png --target 60<\/pre>/);
-  assert.match(html, /aria-label="Command">npx oxlint-plugin-slimdeer ready\.png<\/pre>/);
+  const receipt = /aria-label="Command">npx oxlint-plugin-slimdeer --reviewed ([0-9a-f]{32}) ready\.png<\/pre>/.exec(html)?.[1];
+  assert.ok(receipt);
+  const replacement = board(4);
+  writeFileSync(join(dir, "ready.png"), replacement);
+  const changed = slimdeer(dir, "--reviewed", receipt, "ready.png");
+  assert.equal(changed.status, 2);
+  assert.deepEqual(readFileSync(join(dir, "ready.png")), replacement);
 });
 
 test("--check --staged --format checks whether the index contains the sibling copy", () => {
@@ -451,6 +457,135 @@ test("fixed --since ranges read the right commit for edited, removed and renamed
   assert.equal(slimdeer(dir, "--check", "--since", "HEAD..missing").status, 2);
 });
 
+test("input globs match files, never an ancestor, for writes, folder walks and all Git modes", () => {
+  const dir = project({ images: [] });
+  initRepo(dir);
+  mkdirSync(join(dir, "public/art.png"), { recursive: true });
+  const hidden = join(dir, "public/art.png/nested.jpg");
+  const original = readFileSync(join(plugin, "example/public/photo.jpg"));
+  writeFileSync(hidden, original);
+  writeFileSync(join(dir, "public/x.png"), board());
+  git(dir, "add", "public");
+  const check = (...args) => {
+    const result = slimdeer(dir, "--check", "--json", ...args, "public/*.png");
+    assert.equal(result.status, 1, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout).images.map(({ file }) => file), ["public/x.png"]);
+  };
+  check();
+  check("--staged");
+  check("--since", "HEAD");
+  git(dir, "commit", "-m", "new images");
+  check("--since", "HEAD^..HEAD");
+  assert.equal(slimdeer(dir, "public/*.png").status, 0);
+  assert.deepEqual(readFileSync(hidden), original);
+  assert.equal(slimdeer(dir, "--check", "--exclude", "public/*.png").status, 0);
+});
+
+test("write globs use the same project boundaries and Gatsby build exclusions as checks", () => {
+  const bytes = board();
+  const dir = project({ images: [], files: {
+    "package.json": '{"dependencies":{"gatsby":"5"}}',
+    "public/build.png": bytes, "src/vendor/real.png": bytes, "src/site/package.json": "{}",
+    "src/site/vendor/tool.png": bytes,
+  } });
+  const check = slimdeer(dir, "--check", "--json", "**/*.png");
+  assert.equal(check.status, 1, check.stderr);
+  assert.deepEqual(JSON.parse(check.stdout).images.map(({ file }) => file), ["src/vendor/real.png"]);
+  const write = slimdeer(dir, "**/*.png");
+  assert.equal(write.status, 0, write.stderr);
+  assert.deepEqual(readFileSync(join(dir, "public/build.png")), bytes);
+  assert.deepEqual(readFileSync(join(dir, "src/site/vendor/tool.png")), bytes);
+  assert.ok(readFileSync(join(dir, "src/vendor/real.png")).length < bytes.length);
+  writeFileSync(join(dir, "src/vendor/real.png"), bytes);
+  assert.equal(slimdeer(dir, "src/**/*.png").status, 0);
+  assert.ok(readFileSync(join(dir, "src/vendor/real.png")).length < bytes.length);
+});
+
+test("an inaccessible matching subtree makes a glob incomplete before any write", { skip: process.platform === "win32" || process.getuid?.() === 0 }, (t) => {
+  const bytes = board();
+  const dir = project({ images: [], files: { "public/a.png": bytes, "public/private/b.png": board(2), "public/assets/c.png": board(3) } });
+  const folder = join(dir, "public/private");
+  chmodSync(folder, 0);
+  t.after(() => chmodSync(folder, 0o755));
+  for (const pattern of ["public/*.png", "public/as*/*.png", "public/?ssets/*.png", "public/ass**/*.png"]) {
+    const one = slimdeer(dir, "--check", "--json", pattern);
+    assert.equal(one.status, 1, one.stderr);
+    assert.equal(JSON.parse(one.stdout).images.length, 1);
+  }
+  const result = slimdeer(dir, "--check", "--json", "public/**/*.png");
+  assert.equal(result.status, 2, result.stderr);
+  const report = JSON.parse(result.stdout);
+  assert.equal(report.images.length, 2);
+  assert.deepEqual(report.errors.map(({ file }) => file), ["public/private"]);
+  assert.equal(slimdeer(dir, "--check", "public/**/*.png", "--exclude", "public/private").status, 1);
+  assert.equal(slimdeer(dir, "public/**/*.png").status, 2);
+  assert.deepEqual(readFileSync(join(dir, "public/a.png")), bytes);
+});
+
+test("Git follows walk defaults and permits explicit fixture files, folders and rooted globs", () => {
+  const dir = project({ images: [] });
+  initRepo(dir);
+  const folders = ["dist", "public/build", ".hidden", "tests/a.spec.ts-snapshots", "tests/__snapshots__", "src/vendor"];
+  for (const folder of folders) {
+    mkdirSync(join(dir, folder), { recursive: true });
+    writeFileSync(join(dir, folder, "a.png"), board());
+  }
+  git(dir, "add", "-A");
+  const files = (...args) => {
+    const run = slimdeer(dir, "--check", "--json", ...args);
+    assert.equal(run.status, 1, run.stderr);
+    return JSON.parse(run.stdout).images.map(({ file }) => file).sort();
+  };
+  assert.deepEqual(files(), ["src/vendor/a.png"]);
+  for (const mode of [["--since", "HEAD"], ["--staged"], ["--since", "HEAD^..HEAD"]]) {
+    if (mode[1] === "HEAD^..HEAD") git(dir, "commit", "-m", "fixtures");
+    assert.deepEqual(files(...mode), ["src/vendor/a.png"]);
+    assert.deepEqual(files(...mode, "dist", ".hidden/a.png", "tests/__snapshots__/*.png"), [".hidden/a.png", "dist/a.png", "tests/__snapshots__/a.png"]);
+  }
+});
+
+test("type changes to regular images count, changes back to links do not", { skip: process.platform === "win32" }, () => {
+  const dir = project({ images: [], files: { "source.png": board(1) } });
+  const file = join(dir, "alias.png");
+  symlinkSync("source.png", file);
+  initRepo(dir);
+  for (const regular of [true, false]) {
+    unlinkSync(file);
+    if (regular) writeFileSync(file, board(2));
+    else symlinkSync("source.png", file);
+    git(dir, "add", "alias.png");
+    for (const mode of [["--since", "HEAD"], ["--staged"], ["--since", "HEAD^..HEAD"]]) {
+      if (mode[1] === "HEAD^..HEAD") git(dir, "commit", "-m", "change type");
+      const run = slimdeer(dir, "--check", "--json", ...mode);
+      assert.equal(run.status, regular ? 1 : 0, run.stderr);
+      assert.deepEqual(JSON.parse(run.stdout).images.map(({ file }) => file), regular ? ["alias.png"] : []);
+    }
+  }
+});
+
+test("package roots and framework metadata come from the staged or range-end tree", () => {
+  const dir = project({ images: [] });
+  initRepo(dir);
+  mkdirSync(join(dir, "app"), { recursive: true });
+  mkdirSync(join(dir, "other"), { recursive: true });
+  writeFileSync(join(dir, "app/icon.png"), board());
+  writeFileSync(join(dir, "other/shot.png"), board(1));
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ dependencies: { next: "*" } }));
+  git(dir, "add", "-A");
+  writeFileSync(join(dir, "other/package.json"), "{}");
+  writeFileSync(join(dir, "package.json"), "{}");
+  for (const mode of [["--staged"], ["--since", "HEAD^..HEAD"]]) {
+    if (mode[1]) git(dir, "commit", "-m", "add app");
+    const root = slimdeer(dir, "--check", "--json", ...mode, "other", "--exclude", "*.png");
+    assert.equal(root.status, 1, root.stderr);
+    assert.equal(JSON.parse(root.stdout).images[0].package, ".");
+    const format = slimdeer(dir, "--check", "--format", "webp", ...mode, "app/icon.png");
+    assert.equal(format.status, 0, format.stderr);
+    assert.match(format.stdout, /Next\.js/);
+    assert.match(format.stderr, /depends on next/);
+  }
+});
+
 test("quoted globs match staged and committed paths even when working files disappear", () => {
   const dir = project({ images: [], files: { "docs/intro.md": "" } });
   initRepo(dir);
@@ -484,6 +619,22 @@ test("a literal wildcard in a changed image name does not select other images", 
   const run = slimdeer(dir, "--check", "--json", "--staged", "?.png");
   assert.equal(run.status, 1, run.stderr);
   assert.deepEqual(JSON.parse(run.stdout).images.map(({ file }) => file), ["?.png"]);
+});
+
+test("an unchanged literal wildcard in Git cannot broaden the selected scope", { skip: process.platform === "win32" }, () => {
+  const dir = project({ images: [], files: { "?.png": board() } });
+  initRepo(dir);
+  writeFileSync(join(dir, "x.png"), board(2));
+  git(dir, "add", "-A");
+  const check = (...mode) => {
+    const run = slimdeer(dir, "--check", "--json", ...mode, "?.png");
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(JSON.parse(run.stdout).counts.checked, 0);
+  };
+  check("--staged");
+  git(dir, "commit", "-m", "added x");
+  unlinkSync(join(dir, "?.png"));
+  check("--since", "HEAD^..HEAD");
 });
 
 test("a range looks for WebP siblings in the same commit and the GitHub review command names the files", () => {

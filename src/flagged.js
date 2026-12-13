@@ -1,7 +1,8 @@
 // The list a lint leaves of the images it flagged (summary.js), in the cache folder of the folder it
 // ran in: what --flagged shrinks and --review --flagged shows, each image at the target the lint
 // measured it at, so nobody copies paths from warnings one by one.
-import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { cacheDir, fileKey, makeDir } from "./cache.js";
 import { physical, within } from "./paths.js";
@@ -18,7 +19,7 @@ export function flaggedList(cwd) {
  * package's local one: its settings name one, or another package's code names the image; `changed`
  * only when the image changed since); null if no lint here left a usable list.
  */
-export function readFlagged(cwd) {
+export function readFlagged(cwd, expected) {
   try {
     const list = JSON.parse(readFileSync(flaggedList(cwd), "utf8"));
     const here = physical(cwd);
@@ -32,6 +33,7 @@ export function readFlagged(cwd) {
       (entry.key === undefined || (typeof entry.key === "string" && /^[0-9a-f]{64}$/.test(entry.key))) &&
       (entry.target === undefined || (typeof entry.target === "number" && Number.isFinite(entry.target) && entry.target >= 0 && entry.target <= 100)),
     )) return null;
+    if (expected !== undefined && selectionId(list.images) !== expected) return null;
     // Paths from the folder the lint ran in, which may lead out of it ("../shared/logo.png"): the lint
     // here named those images, and its warnings showed them that way. Joined to the folder as
     // realpathSync spells it, links resolved but Windows short names (RUNNER~1) kept, so a path shown
@@ -60,19 +62,52 @@ function changed(file, k, target) {
   return image !== null && !image.marked && image.key !== k;
 }
 
-/**
- * Leaves the list of `images` ([path, { target, key, cacheDir }]) for a lint run from `cwd`, making
- * the cache folder it goes into only when `make`. Says nothing if it can't: without the list,
- * --flagged has nothing to read, and the lint's table still tells.
- */
+// Same selection on another checkout (e.g. after rerunning a CI lint), independent of worker
+// completion order. Include paths as well as content keys: copies can have identical bytes.
+function selectionId(images) {
+  const rows = images.map(({ file, key, target, cacheDir }) => JSON.stringify([file, key, target, cacheDir])).sort();
+  return createHash("sha256").update(JSON.stringify(rows)).digest("hex").slice(0, 24);
+}
+
+/** Never let an incomplete run claim to have refreshed the previous list. */
+export function discardFlagged(cwd) {
+  try {
+    unlinkSync(flaggedList(cwd));
+    return true;
+  } catch (error) {
+    return error.code === "ENOENT";
+  }
+}
+
+/** Publish the list and return the ID for its commands only after the rename succeeds. */
 export function writeFlagged(cwd, images, make) {
   const list = flaggedList(cwd);
-  if (!make && !existsSync(dirname(list))) return;
+  if (!make) {
+    // A missing cache needs no empty list. Access errors still require a warning.
+    try {
+      statSync(dirname(list));
+    } catch (error) {
+      if (error.code === "ENOENT") return {};
+      return { error, stale: !discardFlagged(cwd) };
+    }
+  }
+  const tmp = `${list}.${randomUUID()}.tmp`;
   try {
     makeDir(dirname(list));
-    writeFileSync(list, JSON.stringify(listing(cwd, images)));
-  } catch {
-    // as said
+    const data = listing(cwd, images);
+    const id = selectionId(data.images);
+    writeFileSync(tmp, JSON.stringify(data), { flag: "wx" });
+    renameSync(tmp, list);
+    return { id };
+  } catch (error) {
+    if (error.code !== "EEXIST") {
+      try {
+        unlinkSync(tmp);
+      } catch {
+        // The temporary file may never have been created.
+      }
+    }
+    return { error, stale: !discardFlagged(cwd) };
   }
 }
 

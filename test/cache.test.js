@@ -7,7 +7,55 @@ import { fill } from "../src/batch.js";
 import { cacheDir, convertKey, earlierKey, ENGINE, fileKey, key, legacyKey, read, reportable, RUN, write } from "../src/cache.js";
 import { compress } from "../src/engine.js";
 import { keepMetadata, mark } from "../src/marker.js";
-import { oxlintSummary, slimdeer, project } from "./helpers.js";
+import { eslint, oxlint, oxlintSummary, slimdeer, project } from "./helpers.js";
+
+test("cache readers reject invalid values and mismatched sizes, formats, targets and outcomes", () => {
+  const dir = cacheDir(project({ images: [] }));
+  const expected = { original: 100 };
+  const own = { original: 100, compressed: 60, outcome: "hit", score: 87.35 };
+  const copy = { ...own, format: "webp", target: 87.35 };
+  const cached = (value, request = expected) => {
+    write(dir, "value", value);
+    return read(dir, "value", request);
+  };
+  assert.deepEqual(cached(own), own);
+  const miss = { ...own, outcome: "miss", score: -1 };
+  assert.deepEqual(cached(miss), miss);
+  for (const invalid of [
+    {}, [], "x", { ...own, original: 101 }, { ...own, compressed: 2.5 }, { ...own, compressed: -1 },
+    { ...own, outcome: "unknown" }, { ...own, score: null }, { ...own, score: 101 }, { ...own, score: -1 }, { ...own, skipped: true },
+    { original: 100, skipped: "unsupported", score: 90 }, { original: 100, skipped: "unsupported", compressed: 12 },
+    { original: 101, outcome: "output" }, { skipped: "" }, { skipped: "no", failed: true, known: "other" }, copy,
+  ]) assert.equal(cached(invalid), null, JSON.stringify(invalid));
+  for (const format of ["webp", "avif"]) {
+    const request = { format, original: 100, target: 87.346 };
+    const valid = { ...copy, format };
+    assert.deepEqual(cached(valid, request), valid);
+    for (const value of [
+      {}, own, { ...valid, target: 85 }, { ...valid, format: "jpg" }, { ...valid, original: 99 },
+      { ...valid, outcome: "original" }, { ...valid, score: 87.345 }, { ...valid, outcome: "miss" },
+    ]) {
+      assert.equal(cached(value, request), null);
+    }
+  }
+});
+
+test("a parseable broken measurement cannot suppress warnings or turn a WebP check green", () => {
+  const file = "src/assets/crystal-ball.png";
+  const dir = project({ images: [file], files: { "src/a.js": 'import "./assets/crystal-ball.png";' } });
+  const bytes = readFileSync(join(dir, file));
+  const cache = cacheDir(dir);
+  for (const lint of [eslint, oxlint]) {
+    write(cache, key(bytes), {});
+    assert.equal(lint(dir, "src").found.length, 1);
+    assert.equal(read(cache, key(bytes)).original, bytes.length);
+  }
+  const target = read(cache, key(bytes)).score;
+  write(cache, convertKey(bytes, target, "webp"), {});
+  const result = slimdeer(dir, "--check", "--json", "--format", "webp");
+  assert.equal(result.status, 1, result.stderr);
+  assert.equal(JSON.parse(result.stdout).totals.saved, 30715);
+});
 
 test("a same-size replacement with preserved mtime gets a new content key", () => {
   const dir = project({ images: [] });

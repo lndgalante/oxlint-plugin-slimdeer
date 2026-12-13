@@ -102,6 +102,30 @@ test("aliases resolve, including subpath imports that start with #", () => {
   assert.deepEqual(names(oxlint(dir)), ["crystal-ball.png", "photo.jpg"]);
 });
 
+test("exact image subpaths resolve without an extension only in module specifiers", () => {
+  const imports = {
+    "#logo": "./src/assets/crystal-ball.png", "#other": "./module.js", "#icon": { default: "./public/unused-fire.png" },
+    "#variant": { browser: "./src/assets/crystal-ball.png", default: "./public/unused-fire.png" },
+    "#mixed": { browser: "./public/unused-fire.png", default: "other-package" },
+  };
+  const dir = project({
+    images: ["src/assets/crystal-ball.png", "public/unused-fire.png"],
+    options: { scan: "referenced" },
+    files: {
+      "package.json": JSON.stringify({ type: "module", imports }),
+      "module.js": "export default 42;",
+      "src/main.js": 'import logo from "#logo";\nexport { default as icon } from "#icon";\nimport x from "#other";',
+    },
+  });
+  for (const lint of [eslint, oxlint]) {
+    assert.deepEqual(names(lint(dir, "src")), ["crystal-ball.png", "unused-fire.png"]);
+  }
+  writeFileSync(join(dir, "src/main.js"), 'const link = "#logo"; const href = "#icon"; import x from "#logo-extra"; import "#variant"; import "#mixed";');
+  for (const lint of [eslint, oxlint]) assert.deepEqual(names(lint(dir, "src")), []);
+  writeFileSync(join(dir, "src/main.js"), 'const logo = require("#logo"); const icon = import("#icon");');
+  for (const lint of [eslint, oxlint]) assert.deepEqual(names(lint(dir, "src")), ["crystal-ball.png", "unused-fire.png"]);
+});
+
 test("aliases come from the project's tsconfig paths, through references and comments", () => {
   const files = {
     "src/App.jsx": 'import ball from "@assets/crystal-ball.png";\n',

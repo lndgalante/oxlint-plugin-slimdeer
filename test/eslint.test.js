@@ -8,7 +8,7 @@ import { basename, join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { cacheDir, key, write } from "../src/cache.js";
-import { flaggedList, readFlagged } from "../src/flagged.js";
+import { readFlagged } from "../src/flagged.js";
 import { board, eslint, eslintSummary, flatJpeg, handled, names, oxlint, plugin, slimdeer, project, tight } from "./helpers.js";
 
 test("ESLint gives the same warnings as oxlint, and waits for a cold cache the same way", () => {
@@ -246,20 +246,20 @@ test("ESLint --concurrency: a known bug of the engine is named once a run, howev
   }
 });
 
-test("eslint --cache: one notice instead of a summary, and --flagged keeps the last full run's list", () => {
+test("eslint --cache: one notice instead of a summary, and the previous selection is invalidated", () => {
   const files = { "src/App.jsx": 'import ball from "./assets/crystal-ball.png";\n', "src/util.js": "export const util = 1;\n" };
   const dir = project({ files, images: ["src/assets/crystal-ball.png"] });
   assert.match(eslintSummary(dir, "src"), /^slimdeer: 1 flagged image could be/m);
-  const list = readFileSync(flaggedList(dir), "utf8");
+  assert.equal(readFlagged(dir).length, 1);
   const said = (stderr) => stderr.split("\n").filter((line) => line.startsWith("slimdeer:"));
-  const notice = ["slimdeer: with eslint --cache, warnings can be stale and there is no summary; run without --cache to update both"];
+  const notice = ["slimdeer: with eslint --cache, warnings can be stale and there is no summary; run without --cache before using --flagged."];
   assert.deepEqual(said(eslintSummary(dir, "--cache", "src")), notice);
   // ESLint replays App.jsx's warning, and runs the rule on util.js alone
   writeFileSync(join(dir, "src/util.js"), "export const util = 2;\n");
   assert.deepEqual(said(eslintSummary(dir, "--cache", "src")), notice);
   // nothing changed: ESLint replays every file without running the rule at all
   assert.deepEqual(said(eslintSummary(dir, "--cache", "src")), notice);
-  assert.equal(readFileSync(flaggedList(dir), "utf8"), list);
+  assert.equal(readFlagged(dir), null);
   // --cache-location alone doesn't turn the cache on
   writeFileSync(join(dir, "src/util.js"), "export const util = 3;\n");
   assert.match(eslintSummary(dir, "--cache-location", join(dir, "lint.cache"), "src"), /^slimdeer: 1 flagged image could be/m);
