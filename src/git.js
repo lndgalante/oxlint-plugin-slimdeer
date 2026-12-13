@@ -471,9 +471,27 @@ function snapshotProjects(root, cwd, candidates, revision, readGit) {
   };
   const nearest = projectFolders((dir) => ids.has(dir) ? manifestKind(manifest(dir)) : null);
   const here = physical(cwd);
-  const canonical = (dir) => within(cwd, dir) ? resolve(here, pathFrom(cwd, dir)) : dir;
+  const parents = new Map();
+  function canonical(dir) {
+    if (cwd === here) return dir;
+    // Only resolve ancestors on disk. Descendants belong to Git and may be
+    // absent or replaced in the working tree.
+    if (within(cwd, dir)) return resolve(here, relative(cwd, dir));
+    if (!within(dir, cwd)) return dir;
+    if (!parents.has(dir)) parents.set(dir, physical(dir));
+    return parents.get(dir);
+  }
   return {
-    projectRoot: (dir, fallback) => nearest(canonical(dir)) ?? fallback,
+    projectRoot(dir, fallback) {
+      const folder = canonical(dir);
+      const project = nearest(folder);
+      if (!project || folder === dir) return project ?? fallback;
+      // Git uses physical paths, but a file under cwd may use a junction or a
+      // Windows short name. Keep the same spelling for package-relative paths.
+      const local = resolve(cwd, relative(here, project));
+      // A junction's parent can point at an unrelated package.
+      return canonical(local) === project ? local : project;
+    },
     dependencies: (dir) => dependencyNames(manifest(canonical(dir))),
   };
 }

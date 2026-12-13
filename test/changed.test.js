@@ -341,6 +341,46 @@ test("--staged resolves parent/sibling paths accurately even when cwd is a symli
   }
 });
 
+test("Git snapshots keep package roots relative to an aliased working directory", async () => {
+  const dir = project({ images: [], files: { "pkg/package.json": JSON.stringify({ dependencies: { next: "*" } }) } });
+  initRepo(dir);
+  mkdirSync(join(dir, "pkg/app"));
+  writeFileSync(join(dir, "pkg/app/icon.png"), board(1));
+  writeFileSync(join(dir, "logo.png"), board(2));
+  git(dir, "add", "-A");
+  const alias = join(project({ images: [] }), "checkout");
+  symlinkSync(dir, alias, "junction");
+  const { changedImages } = await import("../src/git.js");
+  const { nextMetadata } = await import("../src/project.js");
+  for (const mode of [{ staged: true }, { since: "HEAD^..HEAD" }]) {
+    if (mode.since) git(dir, "commit", "-m", "images");
+    const { files, index, error } = changedImages(alias, mode);
+    assert.equal(error, undefined);
+    try {
+      assert.deepEqual(files, ["logo.png", "pkg/app/icon.png"]);
+      assert.equal(index.projectRoot(alias), alias);
+      const pkg = index.projectRoot(join(alias, "pkg/app"));
+      assert.equal(pkg, join(alias, "pkg"));
+      assert.ok(nextMetadata(join(alias, "pkg/app/icon.png"), pkg, index.dependencies));
+    } finally {
+      index.close();
+    }
+    // Starting inside app/ still needs the parent package, not the one in
+    // the unrelated directory containing the junction.
+    const app = join(alias, "pkg/app");
+    const nested = changedImages(app, mode);
+    assert.equal(nested.error, undefined);
+    try {
+      assert.deepEqual(nested.files, ["icon.png"]);
+      const parent = nested.index.projectRoot(app);
+      assert.equal(parent, join(alias, "pkg"));
+      assert.ok(nextMetadata(join(app, "icon.png"), parent, nested.index.dependencies));
+    } finally {
+      nested.index.close();
+    }
+  }
+});
+
 test("--since REF counts untracked images too, but not ignored ones nor pure renames, and --staged stays staged only", () => {
   const dir = project({ images: [], files: { "public/hero.png": board(1), "public/moved.png": board(2), ".gitignore": "ignored/\n" } });
   initRepo(dir);
