@@ -82,10 +82,10 @@
     }
   },
   "devDependencies": {
-    "@types/node": "24.19.2",
+    "@types/node": "26.6.12",
     "eslint": "10.17.0",
-    "oxlint": "1.90.0",
-    "typescript": "5.9.3",
+    "oxlint": "1.97.0",
+    "typescript": "7.0.2",
     "vue-eslint-parser": "10.5.1"
   },
   "engines": {
