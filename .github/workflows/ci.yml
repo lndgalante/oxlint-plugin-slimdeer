@@ -14,6 +14,11 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels its older run; runs on main always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
     strategy:
@@ -21,6 +26,17 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         node: [20, 22, 24, 26]
+        # macOS and Windows run the oldest and newest Node only: their bugs have been about
+        # paths, not Node versions, and hosted macOS runners are the scarce ones
+        exclude:
+          - os: macos-latest
+            node: 22
+          - os: macos-latest
+            node: 24
+          - os: windows-latest
+            node: 22
+          - os: windows-latest
+            node: 24
         include:
           # the oldest Node package.json allows (22.12 isn't run: ESLint 10 needs 22.13+)
           - os: ubuntu-latest

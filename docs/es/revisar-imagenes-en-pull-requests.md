@@ -2,7 +2,7 @@
 
 Slimdeer te muestra cuánto podrías ahorrar en cada PNG o JPEG. Podés comparar el original con la vista previa antes de decidir qué conservar. El chequeo se ejecuta en tu equipo o en el runner de GitHub. No sube las imágenes a un servicio de compresión.
 
-[Ver el video en español · 24 s](https://raw.githubusercontent.com/lndgalante/oxlint-plugin-slimdeer/v0.7.0/docs/images/slimdeer-0.7.0-es.mp4) · [Probar la comparación en el navegador](https://lndgalante.github.io/oxlint-plugin-slimdeer/) · [Guía en inglés](../check-screenshots-in-pull-requests.md)
+[Ver el video en español · 24 s](https://lndgalante.github.io/oxlint-plugin-slimdeer/videos/slimdeer-0.7.0-es.mp4) · [Probar la comparación en el navegador](https://lndgalante.github.io/oxlint-plugin-slimdeer/) · [Guía en inglés](../check-screenshots-in-pull-requests.md)
 
 ## Probá con una imagen
 

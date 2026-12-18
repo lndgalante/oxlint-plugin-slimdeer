@@ -45,10 +45,17 @@ export async function buildDemo(outDir) {
     );
     writeFileSync(join(dest, "index.html"), html);
     writeFileSync(join(dest, ".nojekyll"), "");
+    // The videos the docs link to: GitHub's raw file host sends an MP4 as a download, Pages plays it.
+    mkdirSync(join(dest, "videos"));
+    for (const name of videos()) cpSync(join(root, "docs/images", name), join(dest, "videos", name));
     return { dest, cards: cards.length };
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
+}
+
+export function videos() {
+  return readdirSync(join(root, "docs/images")).filter((name) => name.endsWith(".mp4")).sort();
 }
 
 /**

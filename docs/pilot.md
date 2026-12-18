@@ -57,7 +57,7 @@ Expand if at least three of five teams keep the check **and** a later PR leads t
 
 ## Invitation drafts
 
-Share the [30-second walkthrough](https://raw.githubusercontent.com/lndgalante/oxlint-plugin-slimdeer/v0.7.0/docs/images/screenshot-review.mp4), the [English clip](https://raw.githubusercontent.com/lndgalante/oxlint-plugin-slimdeer/v0.7.0/docs/images/slimdeer-0.7.0-en.mp4) or the [Spanish clip](https://raw.githubusercontent.com/lndgalante/oxlint-plugin-slimdeer/v0.7.0/docs/images/slimdeer-0.7.0-es.mp4) or show the [diagram](../example/src/assets/diagram.png) locally at 100%, the proposed 71 kB file at the same zoom, and the job summary. Use the public-domain example. Keep any team's images out of a recording unless they agreed to share them.
+Share the [30-second walkthrough](https://lndgalante.github.io/oxlint-plugin-slimdeer/videos/screenshot-review.mp4), the [English clip](https://lndgalante.github.io/oxlint-plugin-slimdeer/videos/slimdeer-0.7.0-en.mp4) or the [Spanish clip](https://lndgalante.github.io/oxlint-plugin-slimdeer/videos/slimdeer-0.7.0-es.mp4) or show the [diagram](../example/src/assets/diagram.png) locally at 100%, the proposed 71 kB file at the same zoom, and the job summary. Use the public-domain example. Keep any team's images out of a recording unless they agreed to share them.
 
 **Español**
 
