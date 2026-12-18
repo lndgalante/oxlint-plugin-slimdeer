@@ -6,7 +6,7 @@ import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
 import { cacheDir, key, read, write } from "../src/cache.js";
 import { floorLine } from "../src/rule.js";
-import { board, broken, eslintSummary, fade, flatJpeg, names, oxlint, oxlintSummary, plugin, slimdeer, project, tight } from "./helpers.js";
+import { board, broken, eslint, eslintSummary, fade, flatJpeg, names, oxlint, oxlintSummary, plugin, slimdeer, project, tight } from "./helpers.js";
 
 // ESLint 9.34 added --concurrency, its worker threads
 const [eslintMajor, eslintMinor] = JSON.parse(readFileSync(join(plugin, "node_modules", "eslint", "package.json"), "utf8")).version.split(".").map(Number);
@@ -48,6 +48,23 @@ test("an image slimdeer can't take is named on stderr, not silently skipped", ()
   const { found, stderr } = oxlint(dir);
   assert.deepEqual(found, []);
   assert.match(stderr, /^slimdeer: skipped src\/assets\/fake\.png: not a PNG or JPEG$/m);
+});
+
+test("a damaged PNG nobody names is skipped, so it fails no lint at \"error\", and --check names it as one", () => {
+  // a download cut short: the decoder stops before the end of the image data
+  const cut = board().subarray(0, 8000);
+  const dir = project({ files: { "src/code.js": "export const a = 1;\n", "src/cut.png": cut }, images: ["src/assets/crystal-ball.png"] });
+  for (const config of [".oxlintrc.json", "eslint.config.js"]) {
+    const file = join(dir, config);
+    writeFileSync(file, readFileSync(file, "utf8").replace('["warn",', '["error",'));
+  }
+  for (const run of ["measured", "read from the cache"]) {
+    for (const lint of [oxlint, eslint]) assert.deepEqual(lint(dir, "src").found, [], run);
+  }
+  const check = slimdeer(dir, "--check", "src");
+  assert.equal(check.status, 2, check.stdout);
+  assert.match(check.stderr, /^src\/cut\.png: a damaged PNG \(cut short in its IDAT chunk\)$/m);
+  assert.match(check.stdout, /1 file slimdeer can't take \(see above\); to leave it out, run: .*--exclude src\/cut\.png/);
 });
 
 // the engine's words for its two known bugs (known.js), as 0.6.4 cached them too, and a panic of another kind

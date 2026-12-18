@@ -335,6 +335,17 @@ test("anything else comes back unmarked, and nothing throws on junk", () => {
     assert.doesNotThrow(() => keepOrientation(withChunks(png, exif(6, "MM")), bytes));
   }
   for (const bytes of junk.slice(4)) assert.equal(unsupported(bytes), "unreadable header");
+  // the image itself damaged, as a download cut short or a bad copy leaves it: what the decoder stops on
+  const idat = png.indexOf("IDAT") - 4;
+  const flipped = Buffer.from(png);
+  flipped[idat + 9] ^= 1;
+  assert.equal(unsupported(png.subarray(0, idat + 20)), "a damaged PNG (cut short in its IDAT chunk)");
+  assert.equal(unsupported(flipped), "a damaged PNG (its IDAT chunk fails its checksum)");
+  // and what it reads past: another chunk's checksum, or a file that ends after its image data
+  const text = chunk("tEXt", Buffer.from("a\0b"));
+  text.writeUInt32BE(0, text.length - 4);
+  assert.equal(unsupported(withChunks(png, text)), null);
+  assert.equal(unsupported(png.subarray(0, png.length - 12)), null);
   for (const data of badExif) assert.equal(keepOrientation(withChunks(png, chunk("eXIf", data)), png), png);
   assert.equal(mark(Buffer.from("GIF89a")).toString(), "GIF89a");
 });

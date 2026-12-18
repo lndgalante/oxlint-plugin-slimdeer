@@ -1,6 +1,6 @@
 // What kind of image a file is and how many pixels it has, from its first bytes: enough to skip
 // what slimdeer can't take before decoding anything (limits as in slimdeer's web/worker.js).
-import { inflateSync } from "node:zlib";
+import { crc32, inflateSync } from "node:zlib";
 
 // Large images peak at about 80 bytes a pixel in wasm32's 4 GB, so 40 MP is the browser build's
 // limit; an animation gets about as much over all its frames.
@@ -10,6 +10,8 @@ const MAX_ANIMATION_PIXELS = 30e6;
 const POINTER = Buffer.from("version https://git-lfs.github.com/spec/");
 
 export const EXTENSIONS = [".png", ".apng", ".jpg", ".jpeg"];
+// the PNG chunks slimdeer's decoder checks: a fault in any other one it reads past
+const CRITICAL = new Set(["IHDR", "PLTE", "IDAT"]);
 // What unsupported() says of a Git LFS pointer.
 export const LFS = "a Git LFS pointer, not the image itself";
 
@@ -32,15 +34,17 @@ export function dimensions(bytes, type) {
 }
 
 /**
- * A PNG's chunks after its signature, up to and with IEND, as `{ type, length, data }`: `length` as
- * the chunk says it, and `data` cut short where the file ends before it does.
+ * A PNG's chunks after its signature, up to and with IEND, as `{ type, length, data, crc }`: `length`
+ * as the chunk says it, `data` cut short where the file ends before it does, and `crc` the checksum
+ * the chunk ends with, undefined if the file ends first.
  */
 export function* pngChunks(bytes) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   for (let pos = 8; pos + 12 <= bytes.length; pos += 12 + view.getUint32(pos)) {
     const length = view.getUint32(pos);
     const type = String.fromCharCode(...bytes.subarray(pos + 4, pos + 8));
-    yield { type, length, data: bytes.subarray(pos + 8, pos + 8 + length) };
+    const end = pos + 8 + length;
+    yield { type, length, data: bytes.subarray(pos + 8, end), crc: end + 4 <= bytes.length ? view.getUint32(end) : undefined };
     if (type === "IEND") return;
   }
 }
@@ -149,6 +153,8 @@ export function unsupported(bytes) {
   if (!type) return pointer(bytes) ? LFS : "not a PNG or JPEG";
   const [width, height, frames] = dimensions(bytes, type);
   if (!width || !height) return "unreadable header";
+  const damage = type === "png" && damaged(bytes);
+  if (damage) return damage;
   // slimdeer's JPEG decoder only handles 1- and 3-component images, not 4-component CMYK/YCCK
   if (type === "jpeg" && jpegFrame(bytes)[2] === 4) return "a CMYK JPEG (convert it to RGB)";
   // slimdeer writes these as palette PNGs and keeps the gray profile, which a palette PNG can't use,
@@ -157,6 +163,21 @@ export function unsupported(bytes) {
   const pixels = width * height;
   if (pixels > MAX_PIXELS) return `too large (${(pixels / 1e6).toFixed(1)} MP, at most ${MAX_PIXELS / 1e6})`;
   if (frames > 1 && pixels * frames > MAX_ANIMATION_PIXELS) return `animation too large (${frames} frames, ${((pixels * frames) / 1e6).toFixed(1)} MP)`;
+  return null;
+}
+
+/**
+ * Why slimdeer's decoder would stop on a damaged PNG, or null: a header, palette or image-data chunk
+ * cut short or failing its checksum. The decoder still reads a PNG with a broken checksum in any other
+ * chunk, or one that ends after its image data, so those aren't damaged here.
+ */
+function damaged(bytes) {
+  for (const { type, data, crc } of pngChunks(bytes)) {
+    if (!CRITICAL.has(type)) continue;
+    if (crc === undefined) return `a damaged PNG (cut short in its ${type} chunk)`;
+    // the checksum covers the type and the data
+    if (crc32(data, crc32(type)) !== crc) return `a damaged PNG (its ${type} chunk fails its checksum)`;
+  }
   return null;
 }
 
