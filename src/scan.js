@@ -66,8 +66,13 @@ export function excluded(root, file, exclude = []) {
   });
 }
 
-/** Skip inferred paths only. An explicit file or starting folder bypasses its own name. */
-export function skipEntry(name, directory, topLevel) {
+/**
+ * Skip inferred paths only. An explicit file or starting folder bypasses its own name. With `github`,
+ * a .github folder stays in: the commands check the images the repository's page shows (a README
+ * screenshot, the social preview), which no linted code names.
+ */
+export function skipEntry(name, directory, topLevel, github = false) {
+  if (github && directory && name === ".github") return false;
   return name.startsWith(".") || (directory && (SKIP.has(name) || (topLevel && OUTPUT.has(name)) || name.endsWith("-snapshots")));
 }
 
@@ -78,11 +83,12 @@ export function projectImages(root, minSize = 0, exclude = [], options = {}) {
 
 /**
  * The project's files with one of `extensions`, from `minSize` to `maxSize` bytes. Exclusions match a
- * path from options.base, or from options.top too when given; options.onError reports failures. A
- * folder with its own package.json is left out, or with options.nested walked too, its own folder
- * then anchoring exclusions in place of base, as each project's exclusions start at its own folder.
+ * path from options.base, or from options.top too when given; options.github walks .github folders
+ * too (skipEntry()); options.onError reports failures. A folder with its own package.json is left out,
+ * or with options.nested walked too, its own folder then anchoring exclusions in place of base, as
+ * each project's exclusions start at its own folder.
  */
-export function projectFiles(root, extensions, minSize = 0, maxSize = Infinity, exclude = [], { base = root, top, nested = false, scope, onError = () => {} } = {}) {
+export function projectFiles(root, extensions, minSize = 0, maxSize = Infinity, exclude = [], { base = root, top, nested = false, scope, github = false, onError = () => {} } = {}) {
   const found = [];
   const anchors = (from) => (top === undefined ? [from] : [from, top]);
   const out = (from, path) => anchors(from).some((anchor) => excluded(anchor, path, exclude));
@@ -117,7 +123,7 @@ export function projectFiles(root, extensions, minSize = 0, maxSize = Infinity, 
     }
     const topLevel = dir === from || dir === join(from, "public");
     for (const entry of entries) {
-      if (skipEntry(entry.name, entry.isDirectory(), topLevel)) continue;
+      if (skipEntry(entry.name, entry.isDirectory(), topLevel, github)) continue;
       const path = join(dir, entry.name);
       if (out(from, path)) continue;
       if (entry.isDirectory()) {

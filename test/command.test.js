@@ -753,6 +753,13 @@ test("a glob the shell passed on as it is, quoted or on Windows, names the image
   const none = slimdeer(dir, "--check", "public/*.gif");
   assert.equal(none.status, 2);
   assert.match(none.stderr, /^public\/\*\.gif: no such file or folder$/m);
+  // with an --exclude too, unless what it leaves out is what the glob matched
+  const excluding = slimdeer(dir, "--check", "public/*.gif", "--exclude", "src");
+  assert.equal(excluding.status, 2);
+  assert.match(excluding.stderr, /^public\/\*\.gif: no such file or folder$/m);
+  const excluded = slimdeer(dir, "--check", "public/*.png", "--exclude", "public/unused-fire.png");
+  assert.equal(excluded.status, 0, excluded.stderr);
+  assert.match(excluded.stdout, /apart from what --exclude leaves out/);
   // and -o still takes one image, however many a glob names
   assert.match(slimdeer(dir, "public/*", "-o", "out.png").stderr, mistake("-o takes one image; without it, each image is written in place"));
 });

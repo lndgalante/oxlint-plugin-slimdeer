@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { test } from "node:test";
 import { cacheDir, convertKey, key, write } from "../src/cache.js";
+import { changedImages } from "../src/git.js";
 import { board, checker, plugin, project, slimdeer } from "./helpers.js";
 
 function git(cwd, ...args) {
@@ -584,6 +585,69 @@ test("Git follows walk defaults and permits explicit fixture files, folders and 
   }
 });
 
+test("the commands check images in .github, which the repository's page shows, in walks and all Git modes", () => {
+  const dir = project({ images: [] });
+  initRepo(dir);
+  mkdirSync(join(dir, ".github/images"), { recursive: true });
+  writeFileSync(join(dir, ".github/images/preview.png"), board());
+  // other dot folders stay out, there too
+  mkdirSync(join(dir, ".github/.cache"));
+  writeFileSync(join(dir, ".github/.cache/a.png"), board(1));
+  const files = (...args) => {
+    const run = slimdeer(dir, "--check", "--json", ...args);
+    assert.equal(run.status, 1, run.stderr);
+    return JSON.parse(run.stdout).images.map(({ file }) => file);
+  };
+  assert.deepEqual(files(), [".github/images/preview.png"]);
+  git(dir, "add", "-A");
+  for (const mode of [["--since", "HEAD"], ["--staged"], ["--since", "HEAD^..HEAD"]]) {
+    if (mode[1] === "HEAD^..HEAD") git(dir, "commit", "-m", "preview");
+    assert.deepEqual(files(...mode), [".github/images/preview.png"], mode.join(" "));
+  }
+});
+
+test("--since REF is incomplete when git can't read an untracked folder the check reaches", { skip: process.platform === "win32" || process.getuid?.() === 0 }, (t) => {
+  const dir = project({ images: [], files: { "public/a.png": board(), "src/code.js": "export {};\n" } });
+  initRepo(dir);
+  const lock = (folder) => {
+    mkdirSync(join(dir, folder), { recursive: true });
+    writeFileSync(join(dir, folder, "b.png"), board(1));
+    chmodSync(join(dir, folder), 0);
+    t.after(() => chmodSync(join(dir, folder), 0o755));
+  };
+  const since = (...args) => slimdeer(dir, "--check", "--since", "HEAD", ...args);
+  // in a folder a walk skips, it's no matter, unless named
+  lock("dist/locked");
+  assert.equal(since().status, 0, since().stderr);
+  assert.match(since("dist").stderr, /: dist\/locked: permission denied, so git couldn't list the new images in it$/m);
+  lock("public/locked");
+  for (const args of [[], ["public"], ["public/**/*.png"]]) {
+    const run = since(...args);
+    assert.equal(run.status, 2, run.stdout + run.stderr);
+    assert.match(run.stderr, /: public\/locked: permission denied, so git couldn't list the new images in it$/m);
+  }
+  // nor outside the check's folder or pattern
+  for (const args of [["src"], ["public/*.png"]]) assert.equal(since(...args).status, 0, args.join(" "));
+});
+
+test("since a ref, a pure rename brings an image into the checked folder, and one within it changes nothing", () => {
+  const dir = project({ images: [], files: { "design/hero.png": board(1), "public/kept.png": board(2), "src/code.js": "export {};\n" } });
+  initRepo(dir);
+  git(dir, "mv", "design/hero.png", "public/hero.png");
+  git(dir, "mv", "public/kept.png", "public/renamed.png");
+  git(dir, "commit", "-m", "move");
+  const files = (...args) => {
+    const run = slimdeer(dir, "--check", "--json", ...args);
+    assert.notEqual(run.status, 2, run.stderr);
+    return JSON.parse(run.stdout).images.map(({ file }) => file);
+  };
+  for (const since of ["HEAD^", "HEAD^..HEAD"]) {
+    assert.deepEqual(files("--since", since, "public"), ["public/hero.png"], since);
+    // the whole project had both images before
+    assert.deepEqual(files("--since", since), [], since);
+  }
+});
+
 test("type changes to regular images count, changes back to links do not", { skip: process.platform === "win32" }, () => {
   const dir = project({ images: [], files: { "source.png": board(1) } });
   const file = join(dir, "alias.png");
@@ -623,6 +687,26 @@ test("package roots and framework metadata come from the staged or range-end tre
     assert.equal(format.status, 0, format.stderr);
     assert.match(format.stdout, /Next\.js/);
     assert.match(format.stderr, /depends on next/);
+  }
+});
+
+test("Git reads each package's root right past one command line of package paths", () => {
+  const dir = project({ images: [] });
+  initRepo(dir);
+  // a dist folder at a package's top is left out, so a package root read wrong lets one in
+  const names = Array.from({ length: 150 }, (_, i) => `packages/a-package-with-a-long-enough-name-${i}`);
+  for (const name of names) {
+    mkdirSync(join(dir, name, "dist"), { recursive: true });
+    writeFileSync(join(dir, name, "package.json"), "{}");
+    writeFileSync(join(dir, name, "dist/built.png"), "x");
+    writeFileSync(join(dir, name, "icon.png"), "x");
+  }
+  git(dir, "add", "-A");
+  for (const mode of [{ staged: true }, { since: "HEAD^..HEAD" }]) {
+    if (mode.since) git(dir, "commit", "-m", "packages");
+    const { files, index } = changedImages(dir, mode);
+    index?.close();
+    assert.deepEqual(files.map((file) => file.split(sep).join("/")).sort(), names.map((name) => `${name}/icon.png`).sort());
   }
 });
 

@@ -488,8 +488,10 @@ function collect(inputs, cwd, exclude, error, filesOnly, index, patterns) {
           failed = true;
           error(file, cause);
         };
-        const found = projectImages(folder, 0, exclude, { base, top: cwd, scope, nested: true, onError });
-        if (!found.length && !failed && !exclude.length) error(path, "no such file or folder");
+        const options = { base, top: cwd, scope, nested: true, github: true };
+        const found = projectImages(folder, 0, exclude, { ...options, onError });
+        // nothing found is a mistyped pattern, unless the exclusions left out what it matches
+        if (!found.length && !failed && !(exclude.length && projectImages(folder, 0, [], options).length)) error(path, "no such file or folder");
         for (const file of found.sort()) add(file, folder);
         continue;
       }
@@ -498,7 +500,7 @@ function collect(inputs, cwd, exclude, error, filesOnly, index, patterns) {
       if (off(exclude, path, root, cwd)) continue;
       if (stat.isDirectory() && filesOnly) error(path, "a folder, not an image");
       else if (stat.isDirectory()) {
-        const options = { base: root, top: cwd, nested: true, onError: error };
+        const options = { base: root, top: cwd, nested: true, github: true, onError: error };
         for (const file of projectImages(path, 0, exclude, options).sort()) add(file, path);
       } else if (stat.isFile()) add(path);
       else error(path, "not a regular file or directory");

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- A PNG cut short or failing a checksum in its header, palette or image data is skipped as damaged before measuring. Lint no longer reports an unnamed damaged image as an incomplete run at the rule's severity, and `--check` lists it with an `--exclude` command.
+- A glob that matches nothing fails `--check` even when `--exclude` is set, unless the exclusions removed everything it matched.
+- `--check`, `--review`, shrink and the Git modes include images in `.github`, such as README screenshots and the social preview. Lint still skips that folder.
+- `--since REF` treats a pure rename into the checked paths as a change. It fails as incomplete when git can't read an untracked folder in scope.
+- `--staged` and `--since A..B` read package boundaries with one Git listing in large monorepos, instead of matching every path once per package.
+
 ## 0.7.0 (2026-12-13)
 
 ### Image review and writes
