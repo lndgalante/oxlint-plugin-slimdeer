@@ -73,7 +73,7 @@ Resolves the file slimdeer would write for `input` (a `Uint8Array` or `Buffer` h
 | `"original"` | The input itself: slimdeer can't make the file smaller (with the mark, on some tiny files). |
 | `"marked"` | The input itself: it carries the mark, so it is slimdeer's output already, and another lossy pass would only make it worse. |
 
-The file keeps what the command's shrink keeps, and drops the rest ([How to fix it](cli.md#how-to-fix-it)): for a PNG, its ICC profile (unless an `sRGB` chunk says the same), its `sRGB`, `gAMA`, `cHRM`, `cICP` and `pHYs` chunks, and its `eXIf` orientation; for a JPEG, its ICC profile (unless it is sRGB), its EXIF orientation and its pixel density.
+The file keeps what the command's shrink keeps, and drops the rest ([How to fix it](cli.md#how-to-fix-it)): for a PNG, its ICC profile (unless an `sRGB` chunk says the same), its `sRGB`, `gAMA`, `cHRM`, `cICP` and `pHYs` chunks, its `eXIf` orientation, and the editable diagram draw.io or Excalidraw stores in it; for a JPEG, its ICC profile (unless it is sRGB), its EXIF orientation and its pixel density.
 
 `compress()` rejects with a `TypeError` for an argument it can't take, and with an `Error` whose `message` says why for an image slimdeer turns down (not a PNG or JPEG, a damaged PNG, a CMYK JPEG, over 40 MP, a grayscale PNG with a color profile) or fails on. On an image one of the engine's [two known bugs](rules/compressible-image.md#what-it-skips) stops, the error's `known` is `"flat"` or `"fade"`. When the engine stops on an image (out of memory or a bug), the engine is replaced and the image tried once more on a fresh one before `compress()` rejects.
 

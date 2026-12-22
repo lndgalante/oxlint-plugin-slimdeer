@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url";
 import { close, compress, marked } from "../src/api.js";
 import { compress as engine } from "../src/engine.js";
 import { keepMetadata, mark } from "../src/marker.js";
-import { flatJpeg, plugin, project, starved } from "./helpers.js";
+import { checker, flatJpeg, plugin, project, starved, withDiagram } from "./helpers.js";
 
 const fixture = (path) => readFileSync(join(plugin, "example", path));
 // sRGB, gAMA and pHYs, which the command keeps
@@ -44,6 +44,10 @@ test("an image slimdeer can't make smaller comes back as it is", async () => {
   const result = await compress(new Uint8Array(heart));
   assert.deepEqual([result.outcome, result.score, result.compressed], ["original", 100, heart.length]);
   assert.deepEqual(result.output, heart);
+  // nor one that is nearly all diagram, which the file keeps
+  const flow = withDiagram(checker(), 50_000);
+  const kept = await compress(flow);
+  assert.deepEqual([kept.outcome, kept.compressed], ["original", flow.length]);
 });
 
 test("arguments it can't take are TypeErrors, an image it can't take an Error, and a known bug says which", async () => {

@@ -5,16 +5,23 @@
 // recognized too, so that a later version can switch. Recompressing the command's own JPEG loses
 // about another fifth each time, so the rule never measures a marked file, and a file edited since
 // (its size no longer matching) is measured again. Before the mark, the command puts back what the
-// engine drops that says how to show the image (keepMetadata()).
+// engine drops that says how to show the image, or lets draw.io or Excalidraw open it again
+// (keepMetadata()).
 import { crc32 } from "node:zlib";
 import { jpegSegments, kind, pngChunk, pngChunks } from "./images.js";
 
 const LABEL = /^(?:pngdeer|slimdeer) (\d+)$/;
+// where a PNG's IHDR ends: 8 bytes of signature, 25 of IHDR
+const HEADER = 33;
 // A PNG's chunks the engine drops that say how to show it, each with its size: sRGB always, gAMA and
 // cHRM where they say what sRGB does (browsers take sRGB as the default), and pHYs, the pixel
 // density, which print and layout tools read. Tools that check a shrink against its original look for
 // them, and some keep a shrink only when its sRGB and pHYs are the original's.
 const CHUNKS = { sRGB: 1, gAMA: 4, cHRM: 32, pHYs: 9 };
+// draw.io and Excalidraw export PNGs that they open again to edit: the diagram itself is in a text
+// chunk, under one of these keywords. They write tEXt or zTXt, and the test is the same for iTXt.
+const TEXT = ["tEXt", "zTXt", "iTXt"];
+const DIAGRAM = /^(?:mxfile|mxGraphModel|application\/vnd\.excalidraw\+json)\0/;
 
 /** Bytes counted by the lint and used by the API, the review and the writer, including metadata.
  * A miss is still measurable. The caller decides whether to return it or keep the original.
@@ -29,7 +36,7 @@ export function finalBytes(input, { output, outcome }, marking = true) {
 export function mark(bytes) {
   const type = kind(bytes);
   const text = Buffer.from(`pngdeer ${bytes.length}`, "latin1");
-  if (type === "png") return afterHeader(bytes, "tEXt", Buffer.concat([Buffer.from("Software\0", "latin1"), text]));
+  if (type === "png") return insert(bytes, markAt(bytes), "tEXt", Buffer.concat([Buffer.from("Software\0", "latin1"), text]));
   if (type === "jpeg") {
     // a COM segment after SOI and the APPn segments, which JFIF and Exif readers expect first
     let pos = 2;
@@ -48,7 +55,8 @@ export function mark(bytes) {
 
 /**
  * The engine's `output` for the image `input` with what the command keeps put back (docs/cli.md): for
- * a PNG, its eXIf turn (keepOrientation()) and the CHUNKS chunks; for a JPEG, its pixel density.
+ * a PNG, its eXIf turn (keepOrientation()), the CHUNKS chunks and the diagram it holds (diagrams());
+ * for a JPEG, its pixel density.
  */
 export function keepMetadata(input, output) {
   const type = kind(output);
@@ -59,11 +67,27 @@ export function keepMetadata(input, output) {
 
 /**
  * Whether keepMetadata() may make the command's file for `bytes` larger than the engine's: a PNG with
- * one of the CHUNKS chunks before its image data. A JPEG's density takes no room of its own. Sizes
- * measured before it did (cache.js FORMAT 3) still count for any other image.
+ * one of the CHUNKS chunks before its image data, or a diagram. A JPEG's density takes no room of its
+ * own. Sizes measured before it did (cache.js FORMAT 3) still count for any other image.
  */
 export function restores(bytes) {
-  return kind(bytes) === "png" && Object.keys(CHUNKS).some((chunk) => pngChunk(bytes, chunk)?.length === CHUNKS[chunk]);
+  if (kind(bytes) !== "png") return false;
+  return holdsDiagram(bytes) || Object.keys(CHUNKS).some((chunk) => pngChunk(bytes, chunk)?.length === CHUNKS[chunk]);
+}
+
+/** Whether the image `bytes` is a PNG with a chunk that holds a diagram (diagrams()). */
+export function holdsDiagram(bytes) {
+  return kind(bytes) === "png" && diagrams(bytes).length > 0;
+}
+
+/** A PNG's chunks that hold a diagram, wherever they are: Excalidraw writes its own after the image data. */
+function diagrams(png) {
+  return [...pngChunks(png)].filter(isDiagram);
+}
+
+/** Whether a chunk, as pngChunks() gives it, is a whole one that holds a diagram. */
+function isDiagram({ type, length, data }) {
+  return TEXT.includes(type) && data.length === length && DIAGRAM.test(Buffer.from(data.subarray(0, 40)).toString("latin1"));
 }
 
 /**
@@ -91,8 +115,8 @@ export function turned(bytes) {
 
 /**
  * `output` with each of the CHUNKS chunks the PNG `input` has before its image data that `output`
- * lacks, as `input` has it. sRGB stays out of a file whose ICC profile the engine kept, which it would
- * contradict.
+ * lacks, as `input` has it, and before them its diagram's chunks. sRGB stays out of a file whose ICC
+ * profile the engine kept, which it would contradict.
  */
 function keepChunks(input, output) {
   if (String.fromCharCode(...output.subarray(12, 16)) !== "IHDR") return output;
@@ -103,6 +127,8 @@ function keepChunks(input, output) {
     if (data?.length !== CHUNKS[type] || pngChunk(output, type) || (type === "sRGB" && pngChunk(output, "iCCP"))) continue;
     result = afterHeader(result, type, Buffer.from(data));
   }
+  // before the image data, where draw.io stops reading, and in their order, as each editor opens the first
+  for (const { type, data } of diagrams(input).reverse()) result = afterHeader(result, type, Buffer.from(data));
   return result;
 }
 
@@ -193,14 +219,34 @@ function ifdEntry(tiff, tag) {
   return undefined;
 }
 
-/** A PNG with a chunk added right after IHDR (8 bytes of signature, 25 of IHDR). */
+/**
+ * Where a PNG's mark goes: right after IHDR, or after the diagram there, as Excalidraw reads only a
+ * file's first tEXt chunk and turns down a file where that isn't its own.
+ */
+function markAt(png) {
+  let at = HEADER;
+  let end = 8;
+  for (const chunk of pngChunks(png)) {
+    if (chunk.type === "IDAT") break;
+    end += 12 + chunk.length;
+    if (isDiagram(chunk)) at = end;
+  }
+  return at;
+}
+
+/** A PNG with a chunk added right after IHDR. */
 function afterHeader(png, type, data) {
+  return insert(png, HEADER, type, data);
+}
+
+/** A PNG with a chunk added at the byte `at`, where one starts. */
+function insert(png, at, type, data) {
   const chunk = Buffer.alloc(12 + data.length);
   chunk.writeUInt32BE(data.length, 0);
   chunk.write(type, 4, "latin1");
   data.copy(chunk, 8);
   chunk.writeUInt32BE(crc32(chunk.subarray(4, 8 + data.length)), 8 + data.length);
-  return Buffer.concat([png.subarray(0, 33), chunk, png.subarray(33)]);
+  return Buffer.concat([png.subarray(0, at), chunk, png.subarray(at)]);
 }
 
 /** Whether `bytes` carry the mark, and haven't changed size since. */

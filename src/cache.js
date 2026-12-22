@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { dimensions, kind } from "./images.js";
-import { marked } from "./marker.js";
+import { holdsDiagram, marked } from "./marker.js";
 
 const keys = new Map(); // image path -> file metadata and content key, so images aren't re-read on every keystroke
 
@@ -53,7 +53,10 @@ export function localCache(path) {
 // the score; 3 skips grayscale PNGs with a color profile, and counts the eXIf a turned PNG now keeps;
 // 4 counts the sRGB, gAMA, cHRM and pHYs chunks a PNG now keeps (marker.js keepMetadata()), so
 // results under 3 carry over for every other image. WebP and AVIF copies are as they were under 3.
+// 5 counts the diagram a PNG now keeps, and is the format of such a PNG alone (key()): 0.7.0's results
+// stand for every other image, so nothing has to carry them over.
 const FORMAT = 4;
+const DIAGRAM_FORMAT = 5;
 const COPY_FORMAT = 3;
 
 // The lowest quality the automatic target settles for: below it the warning would say "visibly
@@ -63,7 +66,7 @@ export const FLOOR = 70;
 
 /** The cache key of an image's bytes for a given target (undefined: automatic quality, at least FLOOR). */
 export function key(bytes, target) {
-  return hash(bytes, target ?? `auto${FLOOR}`, FORMAT);
+  return hash(bytes, target ?? `auto${FLOOR}`, holdsDiagram(bytes) ? DIAGRAM_FORMAT : FORMAT);
 }
 
 /** The key 0.6.0 to 0.6.9 gave an image's bytes at `target`, under FORMAT 3: batch.js carries over what 4 doesn't change. */

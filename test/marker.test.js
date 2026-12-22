@@ -2,14 +2,15 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { crc32, deflateSync } from "node:zlib";
+import { crc32, deflateRawSync, deflateSync } from "node:zlib";
 import { fill } from "../src/batch.js";
-import { cacheDir, key, read } from "../src/cache.js";
+import { cacheDir, key, read, reportable } from "../src/cache.js";
 import { compress } from "../src/engine.js";
 import { dimensions, kind, unsupported } from "../src/images.js";
 import { keepMetadata, keepOrientation, mark, marked } from "../src/marker.js";
+import { THRESHOLDS } from "../src/options.js";
 import { shrink } from "../src/shrink.js";
-import { gradient, project } from "./helpers.js";
+import { board, checker, gradient, project, tight, withDiagram } from "./helpers.js";
 
 const fixture = (path) => readFileSync(new URL(`../example/${path}`, import.meta.url));
 const png = fixture("src/assets/crystal-ball.png");
@@ -223,6 +224,70 @@ test("sRGB stays out of a PNG whose color profile the engine kept, and a chunk i
   assert.deepEqual(header(keepMetadata(odd, plain)).map(({ type }) => type), ["IHDR"]);
   // nor for an output of another kind
   assert.equal(keepMetadata(withChunks(plain, SRGB), jpeg), jpeg);
+});
+
+const text = (value, type = "tEXt") => chunk(type, Buffer.from(value, "latin1"));
+const XML = encodeURIComponent('<mxfile><diagram name="Page-1"/></mxfile>');
+const DRAWIO = text(`mxfile\0${XML}`);
+const EXCALIDRAW = text('application/vnd.excalidraw+json\0{"type":"excalidraw","elements":[]}');
+/** `bytes` with chunks added right before IEND, after the image data. */
+const withLate = (bytes, ...chunks) => Buffer.concat([bytes.subarray(0, bytes.length - 12), ...chunks, bytes.subarray(bytes.length - 12)]);
+/** A PNG's text chunks before its image data, whole. */
+const texts = (bytes) => header(bytes).filter(({ type }) => /^(?:tEXt|zTXt|iTXt)$/.test(type)).map(({ type, data }) => chunk(type, Buffer.from(data)));
+
+test("the diagram draw.io or Excalidraw keeps in a PNG comes through a shrink, where each reads it, at the size the lint measured", async () => {
+  const comment = text("Comment\0made by hand");
+  // older draw.io files hold a raw deflate stream, which zTXt doesn't allow: the bytes stay as they are
+  const compressed = chunk("zTXt", Buffer.concat([Buffer.from("mxGraphModel\0\0", "latin1"), deflateRawSync(XML)]));
+  const samples = [
+    ["drawio.png", DRAWIO, withChunks(board(), SRGB, comment, DRAWIO)],
+    ["compressed.png", compressed, withChunks(board(1), compressed, PHYS)],
+    // Excalidraw writes its own after the image data
+    ["excalidraw.png", EXCALIDRAW, withLate(withChunks(board(2), comment), EXCALIDRAW)],
+  ];
+  const dir = project({ images: [], files: Object.fromEntries(samples.map(([name, , bytes]) => [name, bytes])) });
+  await fill({ dir: cacheDir(dir), files: samples.map(([name]) => join(dir, name)) });
+  for (const [name, diagram, bytes] of samples) {
+    const file = join(dir, name);
+    shrink(file, file);
+    const written = readFileSync(file);
+    const [first, second, ...rest] = texts(written);
+    // draw.io stops at the image data, and Excalidraw takes the file's first tEXt chunk for its own: the mark goes after
+    assert.deepEqual(first, diagram, name);
+    assert.match(second.toString("latin1"), /tEXtSoftware\0/, name);
+    assert.deepEqual(rest, [], name);
+    assert.equal(marked(written), true, name);
+    assert.equal(read(cacheDir(dir), key(bytes)).compressed, written.length, name);
+    // and the picture is the engine's, byte for byte
+    const { output } = compress(bytes);
+    assert.deepEqual(written.subarray(33 - output.length), Buffer.from(output.subarray(33)), name);
+  }
+});
+
+test("diagrams keep their order, and other text, or a diagram cut short, stays out", () => {
+  const plain = gradient(16);
+  const international = text("mxfile\0\0\0\0\0<mxfile/>", "iTXt");
+  assert.deepEqual(texts(keepMetadata(withLate(withChunks(plain, DRAWIO, international), EXCALIDRAW), plain)), [DRAWIO, international, EXCALIDRAW]);
+  const other = withChunks(plain, text("mxfiles\0a"), text("mxfile"), text("Comment\0mxfile\0a"), chunk("teXt", Buffer.from("mxfile\0a")));
+  assert.equal(keepMetadata(other, plain), plain);
+  const whole = withLate(plain, EXCALIDRAW);
+  assert.equal(keepMetadata(whole.subarray(0, whole.length - 20), plain), plain);
+  assert.equal(keepMetadata(withChunks(plain, DRAWIO), jpeg), jpeg);
+});
+
+test("a PNG that is nearly all diagram isn't flagged, and is left as it is where a shrink saves nothing", async () => {
+  // the engine's file is a small part of either image, and most of the rest is the diagram, which stays
+  const files = { "little.png": withDiagram(tight(), 50_000), "nothing.png": withDiagram(checker(), 50_000) };
+  const dir = project({ images: [], files });
+  await fill({ dir: cacheDir(dir), files: Object.keys(files).map((name) => join(dir, name)) });
+  for (const [name, bytes] of Object.entries(files)) {
+    const entry = read(cacheDir(dir), key(bytes));
+    assert.ok(entry.compressed > 50_000, `${name}: ${entry.compressed}`);
+    assert.equal(reportable(entry, THRESHOLDS), false, name);
+  }
+  const file = join(dir, "nothing.png");
+  assert.equal(shrink(file, file).text, "slimdeer can't make it smaller; left as is");
+  assert.deepEqual(readFileSync(file), files["nothing.png"]);
 });
 
 /** A JPEG APP1 segment of Exif data saying `value` pixels a unit both ways, in Exif's `unit` (2 inch, 3 centimeter), in byte `order`. */

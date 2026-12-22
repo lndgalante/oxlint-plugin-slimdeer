@@ -51,7 +51,7 @@ When you use `--check --staged --format webp` or `avif`, Git's index supplies th
 ## Limits and costs
 
 - **AVIF speed & memory:** AVIF encoding is slow (often ~1 minute per image; 5 images in `example/` took 66 s vs 13 s for WebP) and budgets 70 MB + 150 B/pixel per worker. Use `--jobs` to bound parallelism on shared servers.
-- **Metadata:** copies preserve transparency and color profiles, apply JPEG EXIF orientation to pixels, and drop other EXIF/XMP/IPTC metadata.
+- **Metadata:** copies preserve transparency and color profiles, apply JPEG EXIF orientation to pixels, and drop other EXIF/XMP/IPTC metadata. They also leave out the editable diagram that draw.io and Excalidraw store in a PNG, so keep that PNG even once nothing on the site uses it.
 - **Cache:** copy measurements live in each package's local `node_modules/.cache/slimdeer` only (never in a committed `cacheDir`), under a separate lock (`converting.lock`) so lints never wait on AVIF runs.
 
 ### Its JSON

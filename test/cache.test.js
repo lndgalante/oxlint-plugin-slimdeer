@@ -7,7 +7,7 @@ import { fill } from "../src/batch.js";
 import { cacheDir, convertKey, earlierKey, ENGINE, fileKey, key, legacyKey, read, reportable, RUN, write } from "../src/cache.js";
 import { compress } from "../src/engine.js";
 import { keepMetadata, mark } from "../src/marker.js";
-import { eslint, oxlint, oxlintSummary, slimdeer, project } from "./helpers.js";
+import { board, eslint, oxlint, oxlintSummary, slimdeer, project, withDiagram } from "./helpers.js";
 
 test("cache readers reject invalid values and mismatched sizes, formats, targets and outcomes", () => {
   const dir = cacheDir(project({ images: [] }));
@@ -150,6 +150,27 @@ test("0.6.9's results carry over at any target, but for a PNG whose color or den
   }
 });
 
+test("0.7.0's results stand at any target, but for a PNG whose diagram a shrink now keeps", async () => {
+  const flow = withDiagram(board());
+  const dir = project({ images: ["src/assets/crystal-ball.png"], files: { "flow.png": flow } });
+  const cache = join(dir, "cache");
+  const files = ["src/assets/crystal-ball.png", "flow.png"].map((file) => join(dir, file));
+  const ball = readFileSync(files[0]);
+  for (const target of [undefined, 80]) {
+    // as 0.7.0 left them, under cache format 4: the diagram's shrink without the diagram
+    const earlier = (bytes) => createHash("sha256").update(bytes).update(`\0${ENGINE}\0${target ?? "auto70"}\0${4}`).digest("hex");
+    const measured = { original: ball.length, compressed: 11179, outcome: "hit", score: 86.895 };
+    write(cache, earlier(ball), measured);
+    // and as 0.6.9 and 0.5.0 left the diagram's
+    for (const k of [earlier(flow), earlierKey(flow, target), legacyKey(flow)]) write(cache, k, { original: flow.length, compressed: 128, outcome: "hit", score: 90 });
+    const result = await fill({ dir: cache, target, files });
+    assert.deepEqual([result.computed, result.cached], [1, 1], `target ${target}`);
+    assert.deepEqual(read(cache, key(ball, target)), measured);
+    assert.equal(read(cache, key(flow, target)).compressed, mark(keepMetadata(flow, compress(flow, target).output)).length, `target ${target}`);
+    assert.ok(read(cache, key(flow, target)).compressed > 1000);
+  }
+});
+
 test("slimdeer failing on an image counts for the run that saw it alone, but for a known bug of its engine", () => {
   const cache = join(project({ images: [] }), "cache");
   const failure = { skipped: "slimdeer couldn't compress this image: the engine stopped on this image (out of memory or a bug)", failed: true };
@@ -192,13 +213,17 @@ test("0.5.0's entries that --check would call invalid are measured again, not ca
   }
 });
 
-test("keys name cache format 4, and the automatic target's names its floor; 0.5.0's and 0.6.9's keys named 3", () => {
+test("keys name cache format 4, or 5 for a PNG that holds a diagram, and the automatic target's names its floor; 0.5.0's and 0.6.9's keys named 3", () => {
   const bytes = Buffer.from("image");
   // the bytes, the engine, the target ("auto" for 0.5.0's automatic one) and the cache format
-  const named = (target, format) => createHash("sha256").update(bytes).update(`\0${ENGINE}\0${target}\0${format}`).digest("hex");
+  const named = (target, format, image = bytes) => createHash("sha256").update(image).update(`\0${ENGINE}\0${target}\0${format}`).digest("hex");
   assert.equal(key(bytes, 70), named(70, 4));
   assert.equal(key(bytes, 0), named(0, 4));
   assert.equal(key(bytes), named("auto70", 4));
+  assert.equal(key(board()), named("auto70", 4, board()));
+  const diagram = withDiagram(board());
+  assert.equal(key(diagram), named("auto70", 5, diagram));
+  assert.equal(key(diagram, 70), named(70, 5, diagram));
   assert.equal(earlierKey(bytes, 70), named(70, 3));
   assert.equal(earlierKey(bytes), named("auto70", 3));
   assert.equal(legacyKey(bytes), named("auto", 3));

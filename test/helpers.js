@@ -187,6 +187,12 @@ export function turn(png, orientation, { order = "MM", late = false } = {}) {
   return Buffer.concat([png.subarray(0, at), chunk("eXIf", Buffer.from(tiff)), png.subarray(at)]);
 }
 
+/** `png` holding a diagram as draw.io exports it to be edited again, its text `size` bytes long. */
+export function withDiagram(png, size = 1000) {
+  const start = "mxfile\0%3Cmxfile%3E";
+  return Buffer.concat([png.subarray(0, 33), chunk("tEXt", Buffer.from(start.padEnd(size, "x"), "latin1")), png.subarray(33)]);
+}
+
 /** A 32 × 32 black and white checkerboard; with `stored`, deflated at level 0, so the file is large and its shrink tiny. */
 export function checker(stored = false) {
   const fields = Buffer.alloc(13);

@@ -135,7 +135,9 @@ Shrinking keeps file names and formats, and the metadata that says how to show t
 - **PNG:** its ICC profile (`iCCP`, unless an `sRGB` chunk says the same), its `sRGB`, `gAMA`, `cHRM`, `cICP` and `pHYs` chunks, and its `eXIf` orientation.
 - **JPEG:** its ICC profile (unless it is sRGB, which browsers assume without one), its EXIF orientation, and its pixel density (JFIF's, or else EXIF's resolution, written as JFIF's).
 
-It drops all other metadata: the rest of EXIF (GPS, camera, dates), XMP, IPTC, comments and text chunks, timestamps, and a PNG's background color. It writes a `pngdeer <size>` mark so the lint rule never flags the image again.
+It also keeps the editable diagram that draw.io and Excalidraw store in a PNG (a text chunk named `mxfile`, `mxGraphModel` or `application/vnd.excalidraw+json`), so a shrunk `.drawio.png` or `.excalidraw.png` still opens in its editor. The sizes and savings count the diagram.
+
+It drops all other metadata: the rest of EXIF (GPS, camera, dates), XMP, IPTC, comments and other text chunks, timestamps, and a PNG's background color. It writes a `pngdeer <size>` mark so the lint rule never flags the image again.
 
 For scripts and build steps that write images themselves, the same shrink is an [API](api.md) that takes and returns bytes.
 
