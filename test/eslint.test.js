@@ -88,6 +88,19 @@ test("ESLint owns suppression so used disable comments are not reported as unuse
   assert.deepEqual(readFlagged(dir) ?? [], []);
 });
 
+test("a comment that hides a failure to measure isn't called unused, so --fix keeps it", () => {
+  const files = { "src/App.jsx": '/* eslint-disable slimdeer/compressible-image */\nexport const hero = "/hero.png";\n', blocked: "" };
+  const dir = project({ files, images: ["public/hero.png"] });
+  const config = readFileSync(join(dir, "eslint.config.js"), "utf8");
+  writeFileSync(join(dir, "eslint.config.js"), config.replace("plugins:", 'settings: { slimdeer: { cacheDir: "blocked" } },\n  plugins:'));
+  const run = spawnSync(process.execPath, [join(plugin, "node_modules/eslint/bin/eslint.js"), "--format", "json", "--report-unused-disable-directives", "--fix", "src"], { cwd: dir, encoding: "utf8", timeout: 300_000 });
+  assert.deepEqual(JSON.parse(run.stdout).flatMap(({ messages }) => messages), []);
+  assert.equal(readFileSync(join(dir, "src/App.jsx"), "utf8"), files["src/App.jsx"]);
+  // the lint still fails, and says why
+  assert.equal(run.status, 1, run.stderr);
+  assert.match(run.stderr, /^slimdeer: this lint is incomplete, with 1 image not measured yet, so it fails/m);
+});
+
 test("block directives keep exactly the enabled references on their boundary lines in --flagged", () => {
   const bytes = readFileSync(join(plugin, "example/src/assets/crystal-ball.png"));
   const files = Object.fromEntries(["before", "inside", "repeat", "after"].map((name) => [`public/${name}.png`, bytes]));

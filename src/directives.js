@@ -33,9 +33,14 @@ export function disabledAt(source, id, ignores = NO_INLINE_CONFIG, also = []) {
   return (at) => lines.has(at.line) || blocks.some(([from, to]) => compare(from, at) <= 0 && (!to || compare(at, to) < 0));
 }
 
+/** Whether ESLint reads the file `source`, rather than oxlint. */
+export function isESLint(source) {
+  return typeof source.getInlineConfigNodes === "function";
+}
+
 /** The comments in a file that turn rules off or on again, as { kind, rules, comment }: `rules` empty for all of them. */
 export function directives(source) {
-  const eslint = typeof source.getInlineConfigNodes === "function";
+  const eslint = isESLint(source);
   const pattern = eslint ? ESLINT_DIRECTIVE : ANY_DIRECTIVE;
   return source.getAllComments().flatMap((comment) => {
     const directive = pattern.exec(comment.value);

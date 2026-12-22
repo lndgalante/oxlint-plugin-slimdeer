@@ -144,8 +144,24 @@ test("unnamed images past the table are added up, and the summary says how to st
   // the command takes the rows shown, and says so
   assert.match(stderr, /^slimdeer: to shrink the 5 biggest of 7 in place \(lossy, so commit first\), run: npx oxlint-plugin-slimdeer( public\/\d\.png){5}$/m);
   assert.match(stderr, /^slimdeer: to keep them as is and stop listing them, add their paths to the rule's "exclude" option$/m);
+  // and the page that shows them all takes no paths, with the rule's options
+  const page = /^slimdeer: to see every image that could be smaller on one page and pick the ones to shrink, run: (.*)$/m;
+  assert.equal(page.exec(stderr)[1], "npx oxlint-plugin-slimdeer --review");
+  const strict = await summaryIn(t, dir, Object.keys(files), [], { options: { minSavedBytes: 5000, exclude: ["old"] } });
+  assert.equal(page.exec(strict)[1], "npx oxlint-plugin-slimdeer --review --exclude old --min-saved-bytes 5000");
+  assert.doesNotMatch(await summaryIn(t, dir, Object.keys(files).slice(0, 5), Object.keys(files).slice(5)), page);
+  // --flagged takes them all already
+  assert.doesNotMatch(await summaryIn(t, dir, Object.keys(files), [], { options: { unreferenced: "flag" } }), page);
   const one = project({ images: [], files: { "public/0.png": "a".repeat(10000) } });
   assert.match(await summaryIn(t, one, ["public/0.png"]), /^slimdeer: to keep it as is and stop listing it, add its path to the rule's "exclude" option$/m);
+});
+
+test("images that save the same are listed by path, whatever order the files were linted in", async (t) => {
+  const dir = project({ images: [] });
+  const flagged = ["b.png", "a.png", "c.png"].map((file) => [file, saving(9000, 90)]);
+  const listed = (stderr) => [...stderr.matchAll(/^  (\w\.png) /gm)].map(([, file]) => file);
+  assert.deepEqual(listed(await summaryIn(t, dir, [], [], { flagged })), ["a.png", "b.png", "c.png"]);
+  assert.deepEqual(listed(await summaryIn(t, dir, [], [], { flagged: flagged.reverse() })), ["a.png", "b.png", "c.png"]);
 });
 
 test("linted from above a package, the summary names the exclude entries from the package's folder", async (t) => {
@@ -439,6 +455,9 @@ test("a lint thread's share left by a dead run with this process's PID isn't tak
     const state = { ...start, flagged: [[file, { original: 20000, compressed: 1000, score: 90, file, files: [join(dir, "src/a.js")] }]], named: [], roots: [], kinds: [], targets: [], owed: { left: "3 images" }, settled: false };
     writeFileSync(join(threads, name), JSON.stringify(state));
   }
+  // and one killed while it wrote its share, which its name says is another run's
+  const cut = `${process.pid}-903-123.jsonl`;
+  writeFileSync(join(threads, cut), '{"started":123,"sequence":0,"run":{');
   // a lint thread of this process flags live.png and leaves its share
   const summary = new URL("../src/summary.js", import.meta.url).href;
   const options = { minSavedBytes: 4096, minSavedPercent: 10, dir: cacheDir(dir), scan: "referenced", exclude: [], publicDirs: [] };
@@ -451,8 +470,8 @@ test("a lint thread's share left by a dead run with this process's PID isn't tak
   const stderr = await summaryIn(t, dir, []);
   assert.deepEqual(readFlagged(dir), [{ file: join(realpathSync(dir), "live.png") }]);
   assert.doesNotMatch(stderr, /incomplete/);
-  // each share is gone: this run's taken in, the dead run's dropped unread
-  assert.deepEqual(readdirSync(threads), []);
+  // this run's share is taken in, and the dead runs' are dropped unread, by name once they're an hour old
+  assert.deepEqual(readdirSync(threads), [cut]);
 });
 
 test("the summary offers the page first, for one flagged image too, and says how many score below 80", async (t) => {

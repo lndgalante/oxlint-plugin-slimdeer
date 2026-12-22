@@ -7,7 +7,7 @@ import { basename, dirname, resolve } from "node:path";
 import { isatty } from "node:tty";
 import { cacheDir, FLOOR, fileKey, read, readFirst, reportable, write } from "./cache.js";
 import { neverLine, notice, OLD_RULE, oldCacheLines, oldCommentLines, pluginSettings } from "./compat.js";
-import { directives, disabledAt } from "./directives.js";
+import { directives, disabledAt, isESLint } from "./directives.js";
 import { optimizers } from "./frameworks.js";
 import { knownFailure, knownLine } from "./known.js";
 import { EDITOR, MAY_WRAP, NO_INLINE_CONFIG, WRAP } from "./linter.js";
@@ -319,7 +319,7 @@ const rule = {
         }
         // A measurement problem that the first file turned off (measureNow).
         const owed = run.owing();
-        if (owed && !disabled(START)) incomplete(owed);
+        if (owed) incomplete(owed);
         const first = scan === "project" && measure !== "never" && !scanned.has(group);
         if (found.length === 0 && !first) {
           run.share();
@@ -436,19 +436,23 @@ const rule = {
           problem = error.after ? { after: error.after, left } : { reason: printable(error.message + fix), left };
         }
       }
-      // If a comment suppresses this problem, a later file can report it. Otherwise
-      // the summary fails a run with no visible diagnostic.
-      if (problem && !(disabled(START) && run.owe(problem))) incomplete(problem);
+      if (problem) incomplete(problem);
     }
 
+    // Where a comment hides this problem, a later file can show it. Otherwise the summary fails a run
+    // with no visible diagnostic. ESLint gets it there too, or it calls the comment unused and --fix
+    // deletes it; oxlint would show it, as it has some comments start at their end.
     function incomplete(data) {
-      context.report({
-        node: context.sourceCode.ast,
-        loc: { start: START, end: START },
-        messageId: data.reason ? "failed" : "incomplete",
-        data,
-      });
-      run.settle();
+      const hidden = disabled(START) && run.owe(data);
+      if (!hidden || isESLint(context.sourceCode)) {
+        context.report({
+          node: context.sourceCode.ast,
+          loc: { start: START, end: START },
+          messageId: data.reason ? "failed" : "incomplete",
+          data,
+        });
+      }
+      if (!hidden) run.settle();
     }
   },
 };

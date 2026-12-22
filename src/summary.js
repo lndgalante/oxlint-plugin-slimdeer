@@ -14,7 +14,7 @@ import { eslintCache, eslintCommand, forPeople } from "./linter.js";
 import { appendJobSummary, block, capital, code, inCheckout, table } from "./markdown.js";
 import { DOCS, namedIn, SOURCES } from "./mentions.js";
 import { RULE } from "./options.js";
-import { physical } from "./paths.js";
+import { physical, within } from "./paths.js";
 import { nextMetadata } from "./project.js";
 import { projectImages } from "./scan.js";
 import { belowReview, columns, count, LEGEND, pathFrom, printable, reviewCommand, runner, seeFirst, shrinkCommand, size, smaller } from "./text.js";
@@ -262,9 +262,11 @@ function gather(cwd) {
   let received = 0;
   let complete = true;
   for (const name of names) {
-    if (!/^\d+-\d+(?:-\d+)?\.jsonl?$/.test(name)) continue;
+    const [match, pid, started = STARTED] = /^(\d+)-\d+(?:-(\d+))?\.jsonl?$/.exec(name) ?? [];
+    if (!match) continue;
     const path = join(dir, name);
-    const mine = name.startsWith(`${process.pid}-`);
+    // not one a killed run with this process's ID left, maybe cut short
+    const mine = Number(pid) === process.pid && sameStart(started);
     try {
       if (!mine && Date.now() - statSync(path).mtimeMs < SHARE_HOURS * 3600e3) continue;
       if (mine && name.endsWith(".jsonl")) {
@@ -274,7 +276,7 @@ function gather(cwd) {
         if (lines.pop() !== "") complete = false;
         for (const line of lines) {
           const state = JSON.parse(line);
-          if (!(Math.abs(state.started - STARTED) < 100)) break; // stale PID
+          if (!sameStart(state.started)) break;
           if (state.sequence !== next++) complete = false;
           for (const [field, value] of Object.entries(state.run)) FIELDS[field].join(value);
           for (const [key, text] of state.notices) notice(key, text);
@@ -291,6 +293,11 @@ function gather(cwd) {
     }
   }
   return complete && (expected === undefined || expected === received);
+}
+
+/** Whether a process that started at `ms` is this one: another may have had its ID. */
+function sameStart(ms) {
+  return Math.abs(ms - STARTED) < 100;
 }
 
 /** ESLint suppresses a file's reports for a rule only while their count stays within its allowance.
@@ -518,9 +525,9 @@ function unnamedLines(cwd, { images, unnamed, places }) {
   const separate = ([, , , options]) => !options.unreferenced || options.unreferenced === "summary";
   const separateCount = unnamed.filter(separate).length;
   const commands = new Map(); // the commands' options -> the paths they name, and how many are below quality 80
-  for (const [file, entry, root, { minSavedBytes, minSavedPercent, dir }] of shownUnnamed.filter(separate)) {
-    // as the project's scan found it, the image is in that package, where --cache-dir starts
-    const settings = { target: entry.target, minSavedBytes, minSavedPercent, cacheDir: dir === cacheDir(root) ? undefined : pathFrom(root, dir) };
+  for (const image of shownUnnamed.filter(separate)) {
+    const [file, entry] = image;
+    const settings = commandSettings(image);
     const id = JSON.stringify(settings);
     const group = commands.get(id) ?? { settings, paths: [], low: 0 };
     group.paths.push(pathFrom(cwd, file));
@@ -541,6 +548,8 @@ function unnamedLines(cwd, { images, unnamed, places }) {
     const command = shrinkCommand(paths, settings.target);
     lines.push(`slimdeer: to shrink ${images.length ? `${shrunk} too` : `${shrunk} in place (lossy, so commit first)`}, run${command.shell}: ${command.text}`);
   }
+  const all = unnamed.length > UNNAMED_ROWS && reviewAll(cwd, unnamed.filter(separate));
+  if (all) lines.push(`slimdeer: to see every image that could be smaller on one page and pick the ones to shrink, run${all.shell}: ${all.text}`);
   // an ESLint config that lints only .js files, say: "exclude" isn't the answer there
   const unlinted = new Map(); // JS or TS extensions this run linted no file of -> a file that names an image
   for (const { what, page } of places.slice(0, UNNAMED_ROWS)) {
@@ -565,6 +574,24 @@ function unnamedLines(cwd, { images, unnamed, places }) {
     lines.push("slimdeer: an image nothing names may be unused (or its path is built at runtime): deleting it saves it all");
   }
   return lines;
+}
+
+/**
+ * The command for the page that shows all of `unnamed` (unnamedImages()), with no path in it but their
+ * project's folder, or null where one command can't: they were measured with different options, or are
+ * in projects outside `cwd`, which a review with no path doesn't reach.
+ */
+function reviewAll(cwd, unnamed) {
+  const settings = new Set(unnamed.map((image) => JSON.stringify({ ...commandSettings(image), exclude: image[3].exclude })));
+  const roots = [...new Set(unnamed.map(([, , root]) => root))];
+  const folder = roots.length === 1 && pathFrom(cwd, roots[0]);
+  if (settings.size !== 1 || !(folder || roots.every((root) => within(cwd, root)))) return null;
+  return reviewCommand(folder ? [folder] : [], JSON.parse([...settings][0]));
+}
+
+/** The options of the commands for one of unnamedImages(): it's in its own package, where --cache-dir starts. */
+function commandSettings([, { target }, root, { minSavedBytes, minSavedPercent, dir }]) {
+  return { target, minSavedBytes, minSavedPercent, cacheDir: dir === cacheDir(root) ? undefined : pathFrom(root, dir) };
 }
 
 /**
@@ -743,9 +770,9 @@ function stricter(entry, other) {
   return difference > 0 || (difference === 0 && entry.target !== undefined && other.target === undefined);
 }
 
-/** [path, entry] pairs, the biggest saving first. */
+/** [path, entry] pairs, the biggest saving first, and equal ones by path, whatever order the files were linted in. */
 function bySaving(images) {
-  return images.sort(([, a], [, b]) => b.original - b.compressed - (a.original - a.compressed));
+  return images.sort(([one, a], [other, b]) => b.original - b.compressed - (a.original - a.compressed) || (one < other ? -1 : one > other ? 1 : 0));
 }
 
 /** How an entry's quality reads in a summary table: "lossless" for a lossless result, else its rounded score. */
