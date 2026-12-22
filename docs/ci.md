@@ -41,6 +41,29 @@ The job stops after 30 minutes. Raise `timeout-minutes` if a PR brings hundreds 
 
 `npx oxlint-plugin-slimdeer --init --ci` prints this workflow. Add `--write` to create it. An existing workflow stays untouched.
 
+### Keep measurements between pushes
+
+By default each push to a PR measures its images again, which takes a few seconds per image. To measure only new ones, add the two cache steps around the Action, after the checkout:
+
+```yaml
+      - uses: actions/cache/restore@v6
+        with:
+          path: "**/node_modules/.cache/slimdeer"
+          key: slimdeer-${{ github.run_id }}
+          restore-keys: slimdeer-
+      - uses: lndgalante/oxlint-plugin-slimdeer@v0
+        with:
+          target: "90"
+          fail-on-findings: "false"
+      - uses: actions/cache/save@v6
+        if: always()
+        with:
+          path: "**/node_modules/.cache/slimdeer"
+          key: slimdeer-${{ github.run_id }}
+```
+
+The path covers every package, with or without an `npm install`. Leave `cache-dir` unset here: a relative one starts at each package, so caching `.slimdeer` at the root misses the others, and an absolute one ends up in the review command contributors copy.
+
 ### Which changes count
 
 The Action compares a PR merge commit with its first parent (`HEAD^1..HEAD`). On `push` it starts from `github.event.before` and on `merge_group` from `base_sha`. On a new branch's first push or an event without a base, it checks every image and says so. The `since` input selects another ref, or `all`. The Action runs on the job's own Node, 20.19+ or 22.12+, which GitHub-hosted runners include. On other runners, or in a job that sets up an older Node, add `actions/setup-node` before it. If a check on an older Node doesn't finish, its annotation names the version found.
