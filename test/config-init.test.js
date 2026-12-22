@@ -537,6 +537,29 @@ test("a missing or cyclic relative extends fails before measurements or review",
   assert.throws(() => loadConfig(join(dir, "app.json")), /circular extends/);
 });
 
+test("an extends path needs no ./ in front, as in oxlint, and setup leaves what it sets alone", () => {
+  const rule = ["error", { target: 87, minSavedBytes: 1000000 }];
+  const child = JSON.stringify({ extends: ["configs/base.jsonc", "@acme/config"] });
+  const dir = project({ images: [], files: {
+    "package.json": JSON.stringify({ devDependencies: { oxlint: "*", "oxlint-plugin-slimdeer": "*" } }),
+    "a.png": board(),
+    ".oxlintrc.json": child,
+    "configs/base.jsonc": JSON.stringify({ extends: ["more/rules.json"], jsPlugins: ["oxlint-plugin-slimdeer"] }),
+    "configs/more/rules.json": JSON.stringify({ rules: { "slimdeer/compressible-image": rule } }),
+  } });
+  const file = join(dir, ".oxlintrc.json");
+  assert.deepEqual(loadConfig(file), rule[1]);
+  const check = slimdeer(dir, "--check", "--config", ".oxlintrc.json");
+  assert.equal(check.status, 0, check.stdout + check.stderr);
+  assert.match(writeInit(dir, {}).text, /already configures slimdeer\/compressible-image/);
+  assert.equal(readFileSync(file, "utf8"), child);
+  // a name that isn't there stops the check, as it stops oxlint
+  writeFileSync(file, JSON.stringify({ extends: ["node_modules/gone/base.json"] }));
+  const missing = slimdeer(dir, "--check", "--config", ".oxlintrc.json");
+  assert.equal(missing.status, 2);
+  assert.match(missing.stderr, /cannot resolve extended config node_modules\/gone\/base\.json/);
+});
+
 test("--init --ci previews the same read-only PR workflow as the guides, and --write never replaces one", () => {
   const dir = project({ images: [], files: { "packages/site/package.json": "{}" } });
   mkdirSync(join(dir, ".git"));

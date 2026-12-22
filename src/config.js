@@ -69,7 +69,8 @@ function readChain(file, seen, config = parseConfig(file)) {
   let base = {};
   const extended = typeof config.extends === "string" ? [config.extends] : Array.isArray(config.extends) ? config.extends : [];
   for (const spec of extended) {
-    if (typeof spec !== "string" || (!spec.startsWith(".") && !isAbsolute(spec))) continue;
+    // oxlint takes a name with a file extension for a path, from the config's folder, with no ./ needed
+    if (typeof spec !== "string" || !(spec.startsWith(".") || isAbsolute(spec) || /\.jsonc?$/.test(spec))) continue;
     const target = resolveExtends(dirname(file), spec);
     if (!target) throw new Error(`${file}: cannot resolve extended config ${spec}`);
     base = merge(base, readChain(target, new Set(seen)));
