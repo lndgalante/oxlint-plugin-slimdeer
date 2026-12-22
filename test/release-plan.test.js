@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { releasePlan } from "../scripts/release-plan.js";
+import { approved } from "../scripts/wait-for-approval.js";
 
 const root = "oxlint-plugin-slimdeer";
 const companion = "eslint-plugin-slimdeer";
@@ -47,4 +48,34 @@ test("npm planning keeps prereleases on next and stops on lookup or manifest err
   await assert.rejects(releasePlan(...packages("0.6.10-"), registry(["0.6.9"])));
   pkgs[1].dependencies[root] = "0.6.9";
   await assert.rejects(releasePlan(...pkgs, registry(["0.6.9"])));
+});
+
+test("only the wrapper goes out without the owner's approval on npm, and only after the main package", () => {
+  const workflow = readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8");
+  const publish = workflow.split("\n  publish:\n")[1].split("\n  check-published:\n")[0];
+  const order = [/npm stage publish .*outputs\.main \}\}"/, /node scripts\/wait-for-approval\.js/, /npm publish .*outputs\.wrapper \}\}"/].map((step) => publish.search(step));
+  assert.ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2], order.join(" "));
+  assert.equal(publish.match(/(?:if ! |run: )npm publish/g).length, 1);
+});
+
+test("the wait ends when npm serves the approved version, whatever lookups fail before", async () => {
+  const main = { name: root, version: "0.7.1" };
+  const wait = async (answers, minutes = 60) => {
+    const said = [];
+    const get = async (url) => {
+      assert.equal(url, "https://registry.npmjs.org/oxlint-plugin-slimdeer/0.7.1");
+      const answer = answers.shift();
+      if (answer instanceof Error) throw answer;
+      const [status, info] = answer;
+      return { status, ok: status === 200, json: async () => info };
+    };
+    return { result: await approved(main, { get, pause: async () => {}, log: (line) => said.push(line), minutes }), said, left: answers.length };
+  };
+  const served = (user) => [200, { ...main, _npmUser: user }];
+  const { result, said, left } = await wait([[404], [503], new Error("socket hang up"), [200, { name: root, version: "0.7.0" }], [404], served({ approver: { name: "owner" }, trustedPublisher: { id: "github" } }), [404]]);
+  assert.deepEqual([result, left], [true, 1]);
+  assert.deepEqual(said.map((line) => line.replace(/^Waiting up to 60 minutes .*/, "waiting")), ["waiting", "npm registry lookup failed (HTTP 503), trying again", "npm registry lookup failed (socket hang up), trying again", "npm registry lookup failed (the answer is about another version), trying again"]);
+  // published some other way: npm serves it, and pnpm ranks it below 0.6.0
+  assert.equal((await wait([served({ trustedPublisher: { id: "github" } })])).result, false);
+  await assert.rejects(wait([[404]], 0), /wasn't approved on npm within 0 minutes\. Approve it there first, then re-run/);
 });

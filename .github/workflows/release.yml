@@ -1,7 +1,8 @@
 name: Release
 
 # Publishes to npm when a v* tag is pushed, with provenance, through npm's trusted publishing (no
-# token). Each job gets only what it needs: the tests run without publish rights, and the publish
+# token). The main package is only staged: nobody can install it until the owner approves it on npm
+# with 2FA. Each job gets only what it needs: the tests run without publish rights, and the publish
 # job, in the `npm` environment, runs no dependency code. The trusted publisher on npmjs.com names
 # this workflow and the `npm` environment. A new trusted publisher that hasn't published within 2
 # days expires, and has to be deleted and added again, so add it just before pushing a tag. A manual
@@ -73,7 +74,8 @@ jobs:
       cancel-in-progress: false
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # up to 60 of them waiting for the owner's approval on npm
+    timeout-minutes: 75
     environment: npm
     permissions:
       contents: read
@@ -91,10 +93,20 @@ jobs:
       - name: Check both npm versions and prevent a rollback of latest
         id: plan
         run: node scripts/release-plan.js
-      - name: Publish oxlint-plugin-slimdeer
+      # Never a plain `npm publish` here, not even once. 0.6.0 was approved with 2FA, which pnpm ranks
+      # above trusted publishing, so its `trustPolicy: no-downgrade` refuses any later version without
+      # that approval, as it does 0.6.1 to 0.7.0.
+      - name: Stage oxlint-plugin-slimdeer for the owner's approval
         if: steps.plan.outputs.main == 'latest' || steps.plan.outputs.main == 'next'
-        run: npm publish --provenance --access public --ignore-scripts --tag "${{ steps.plan.outputs.main }}"
-      # The wrapper pins the main package. A retry skips anything already published.
+        run: |
+          if ! npm stage publish --provenance --access public --ignore-scripts --tag "${{ steps.plan.outputs.main }}"; then
+            echo "::error::Could not stage oxlint-plugin-slimdeer. If an earlier attempt staged this version, approve it on npm, then re-run the failed jobs. Otherwise check that its trusted publisher on npmjs.com names release.yml and the npm environment."
+            exit 1
+          fi
+      - name: Wait for the owner's approval on npm
+        run: node scripts/wait-for-approval.js
+      # The wrapper pins the main package, so it goes out once npm serves that. It has no approved
+      # version to match, so it needs no approval. A retry skips anything already published.
       - name: Publish eslint-plugin-slimdeer companion wrapper
         if: steps.plan.outputs.wrapper == 'latest' || steps.plan.outputs.wrapper == 'next'
         working-directory: packages/eslint-plugin-slimdeer
