@@ -119,7 +119,7 @@ A live review checks the original when serving it, switching quality and applyin
 
 - **Comparison controls:** drag the divider, focus it and use arrow keys, or **hold `Space` / `B` / “Hold for before”** to flicker cleanly between Before and After. Switch between Fit, 100%, 200% (up to 800% for small icons), and checks/white/black transparency backgrounds.
 - **Selection & follow-up:** tick or untick cards, filter or untick images below quality 80, and copy the generated shrink command (split automatically past 6000 characters for Windows). Unticked images surface a collapsed helper in the footer with a `--review ... --target 90` command and a ready-to-paste JSON `"exclude"` snippet.
-- **Preview reuse** checks the SHA-256 of the final file, including metadata and any mark. Running review again regenerates a missing, altered or older preview without a digest. Preview files and their digests stay in the local cache.
+- **Preview reuse** checks the SHA-256 of the final file, including metadata and any mark. Running review again regenerates a missing, altered or older preview without a digest. Preview files and their digests stay in the local cache. Outside CI, a lint and `--check` keep the previews of the images they list too, so the first review or shrink after them starts at once. They go in each package's `node_modules/.cache/slimdeer/previews`, up to 100 MB, and the oldest go first.
 - **`--review --flagged`** shows only what the last lint in the current folder flagged, at each image's lint target, skipping images whose bytes changed since the lint.
 - **Exit codes:** `0` when the page was written or nothing needed review; `2` on usage errors, missing `--flagged` list, unreadable images, or a symlinked/unwritable review folder.
 
@@ -147,7 +147,7 @@ It writes a `pngdeer <size>` mark so the lint rule doesn't flag the image again.
 
 For scripts and build steps that write images themselves, the same shrink is an [API](api.md) that takes and returns bytes.
 
-- **Verified preview reuse:** if `--review` already generated a verified preview matching the image's bytes and target in the local cache, shrinking reuses those exact bytes immediately without re-running WASM.
+- **Verified preview reuse:** if a lint, `--check` or `--review` already generated a verified preview matching the image's bytes and target in the local cache, shrinking reuses those exact bytes immediately without re-running WASM.
 - **`-o OUT`:** writes to `OUT` (overwriting an existing file there, refusing the input image itself). `OUT`'s extension selects the output format (`.png`/`.jpg`/`.jpeg` for same-format shrink, `.webp`/`.avif` for copies). A PNG or JPEG `OUT` that git can't restore, and that isn't the command's own output, is copied first, as an image shrunk in place is ([Undo a shrink](#undo-a-shrink)), with the line that puts it back.
 - **`--flagged`** reads the last list saved to `node_modules/.cache/slimdeer/flagged.json` in this folder and skips images with changed bytes. The list omits shared images with conflicting targets.
 - **`--lint-id`** accompanies the bulk commands printed by lint in 0.7.0. It checks that the saved paths, keys, targets and cache locations still match that summary. A missing or different list stops the command with exit 2. Plain `--flagged` accepts whichever usable list is present. After an incomplete run, ESLint `--cache` or a warning about saving the list, run a full lint without `--cache` and copy the new command. If the directory is read-only, an older list may remain.

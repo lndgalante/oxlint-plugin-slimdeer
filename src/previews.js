@@ -1,8 +1,10 @@
 // The review's previews (review.js): each the very file the command would write, in the review folder
 // of the project the command runs in, named by the cache key of what it shows, so a shrink or a copy
-// written after a review takes its bytes instead of compressing again (shrink.js, convert.js).
+// written after a review takes its bytes instead of compressing again (shrink.js, convert.js). A lint
+// and --check keep what they compress for images worth listing the same way, in a folder beside it, for
+// the review or the shrink they tell the reader to run.
 import { createHash } from "node:crypto";
-import { lstatSync, readFileSync, statSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { cacheDir, key, read } from "./cache.js";
 import { kind } from "./images.js";
@@ -18,6 +20,49 @@ const OURS = /^(?:index\.html(?:\.\d+\.tmp)?|(?:before-)?[0-9a-f]{64}\.(?:png|jp
 /** The review folder of the project at `root`: in its local cache folder, never a --cache-dir, which a team may commit. */
 export function reviewFolder(root) {
   return join(cacheDir(root), "review");
+}
+
+// What the previews a lint or --check keeps may weigh in each package, a few hundred screenshots'
+// worth. The tests lower it with SLIMDEER_PREVIEW_BYTES.
+const ROOM = Number(process.env.SLIMDEER_PREVIEW_BYTES) || 100e6;
+
+/**
+ * Where a lint or --check keeps previews, in the local cache folder `local`, or undefined where it
+ * keeps none: in CI, where no one runs the next command, and where a link leads to that folder.
+ */
+export function keptPreviews(local) {
+  if (process.env.CI) return undefined;
+  const folder = join(local, "previews");
+  return firstLink(resolve(local, "../../.."), folder) ? undefined : folder;
+}
+
+/** Deletes the oldest previews in `folder` (keptPreviews()) beyond what they may weigh. */
+export function prune(folder) {
+  try {
+    const files = readdirSync(folder).filter(ours).map((name) => {
+      const { size, mtimeMs } = statSync(join(folder, name));
+      return { name, size, mtimeMs };
+    });
+    let total = 0;
+    for (const { name, size } of files.sort((a, b) => b.mtimeMs - a.mtimeMs)) {
+      total += size;
+      if (total > ROOM) rmSync(join(folder, name), { force: true });
+    }
+  } catch {
+    // none kept, or another run is changing them: the next one looks again
+  }
+}
+
+/** Deletes the preview of `k` that a lint or --check kept in the local cache folders `locals`, once it's used. */
+export function dropPreview(locals, k, type) {
+  for (const local of locals) {
+    const folder = keptPreviews(local);
+    try {
+      if (folder) rmSync(join(folder, previewName(k, type)), { force: true });
+    } catch {
+      // left for prune()
+    }
+  }
 }
 
 /** Whether a file named `name` in the review folder is one a review writes, which it may delete. */
@@ -91,14 +136,17 @@ export function readPreview(file, size, expected) {
   return null;
 }
 
-/** Look up the digest beside each review, including one made at a workspace root. */
+/** Look up the digest beside each review, including one made at a workspace root, and what a lint or --check kept. */
 export function findPreview(folders, k, type, size, output) {
   const out = physical(output);
   for (const folder of folders) {
-    const file = join(folder, "review", previewName(k, type));
-    if (physical(file) === out) continue;
-    const bytes = readPreview(file, size, read(folder, k)?.previewHash);
-    if (bytes) return bytes;
+    const previewHash = read(folder, k)?.previewHash;
+    for (const place of ["review", "previews"]) {
+      const file = join(folder, place, previewName(k, type));
+      if (physical(file) === out) continue;
+      const bytes = readPreview(file, size, previewHash);
+      if (bytes) return bytes;
+    }
   }
   return null;
 }

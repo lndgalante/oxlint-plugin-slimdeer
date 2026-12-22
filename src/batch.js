@@ -12,6 +12,7 @@ import { dimensions, kind, unsupported } from "./images.js";
 import { marked, restores } from "./marker.js";
 import { THRESHOLDS } from "./options.js";
 import { physical } from "./paths.js";
+import { prune } from "./previews.js";
 import { say } from "./progress.js";
 import { plain } from "./text.js";
 import { startWorker } from "./threads.js";
@@ -36,7 +37,9 @@ const HEARTBEAT_MS = STALE_MS / 6;
  * how many images go to the engine, if any, and the folders their results go into, and
  * `progress(done, total, { saved, file, request })` then hears about each one finished: the bytes it
  * could save (0 unless they clear both), its path and its request. Copies of one image count as
- * cached. When `failed` is positive, `firstFailure` names one affected input and the reason.
+ * cached. When `failed` is positive, `firstFailure` names one affected input and the reason. With
+ * `keep` (previews.js keptPreviews()), it saves there the smaller file of each image that clears both
+ * thresholds, and its digest in the entry in `failures`, for the review or the shrink that comes next.
  */
 export async function fill(request, progress = () => {}, onStart = () => {}) {
   const { errors, ...result } = await fillAll([request], progress, onStart);
@@ -60,7 +63,8 @@ export async function fillAll(requests, progress = () => {}, onStart = () => {})
 /**
  * Measures images as WebP or AVIF, for each request { failures, format, jobs: [{ file, target, out }] }:
  * the local cache folder, the format, and each image at a resolved target, with `out` where a hit's
- * file is written too (the review's previews). Skips what `failures` holds already, and writes
+ * file is written too (the review's previews, or with `keep`, as in fill(), those worth keeping by the
+ * job's `worth`, as worker.js takes it). Skips what `failures` holds already, and writes
  * entries there alone, as a committed cache folder never holds them: { format, original, compressed,
  * outcome, score, target (as the engine reports it) }; { format, original, skipped } for an image the
  * engine turns down in its own words; { format, skipped, failed: true } when it fails, with `known`
@@ -97,6 +101,7 @@ async function locked(requests, work, what) {
     // `ms` is the measuring alone, not the wait for another batch
     const start = performance.now();
     const counts = await work(ready);
+    for (const keep of new Set(ready.map((request) => request.keep))) if (keep) prune(keep);
     return { ...counts, ms: Math.round(performance.now() - start), errors };
   } finally {
     for (const release of releases) release();
@@ -123,7 +128,7 @@ async function measure(requests, progress, onStart) {
     counts.failed++;
   };
   for (const request of requests) {
-    const { dir, failures, target, previewDir } = request;
+    const { dir, failures, target, previewDir = request.keep } = request;
     const preview = previewDir === undefined ? undefined : { dir: previewDir, ...thresholds(request) };
     for (const file of new Set(request.files)) {
       let bytes;
@@ -200,7 +205,10 @@ async function measure(requests, progress, onStart) {
     const entry = { original: result.original, compressed: result.compressed, outcome: result.outcome, score: result.score };
     // slimdeer writes these same bytes everywhere: if they land on disk, they're done (a JPEG would
     // otherwise lose about another fifth each time it's recompressed). Such a mark is never replaced.
-    if (entryKind(read(dir, k, { original: result.original })) !== "output") write(dir, k, entry);
+    if (entryKind(read(dir, k, { original: result.original })) !== "output") {
+      write(dir, k, entry);
+      if (request.keep && result.previewHash) write(failures, k, { ...entry, previewHash: result.previewHash });
+    }
     if (result.output !== k) write(dir, result.output, { original: result.outputSize, outcome: "output" });
     if (floored(entry, request.target, thresholds(request))) counts.declined++;
     return saving(request, entry);
@@ -234,7 +242,7 @@ async function convertAll(requests, progress, onStart) {
   const counts = { computed: 0, cached: 0, skipped: 0, failed: 0 };
   for (const request of requests) {
     const { failures, format } = request;
-    for (const { file, target, out } of request.jobs) {
+    for (const { file, target, out, worth } of request.jobs) {
       let bytes;
       try {
         bytes = readFileSync(file);
@@ -248,12 +256,12 @@ async function convertAll(requests, progress, onStart) {
         continue;
       }
       queued.add(id);
-      todo.push({ request, file, k, size: bytes.length, peak: peakOf(bytes, format), message: { file, target, format, out } });
+      todo.push({ request, file, k, size: bytes.length, peak: peakOf(bytes, format), message: { file, target, format, out, preview: worth } });
     }
   }
   if (todo.length) onStart(todo.length);
 
-  const record = ({ request: { failures, format, rendered }, k, size }, result) => {
+  const record = ({ request: { failures, format, rendered, keep }, k, size }, result) => {
     // the file changed or went away after it was queued: cache nothing, the next run measures it again
     if (result.input !== k) {
       counts.failed++;
@@ -263,7 +271,7 @@ async function convertAll(requests, progress, onStart) {
     if (result.outcome !== undefined) {
       const { original, compressed, outcome, score, target } = result;
       if (result.previewHash) rendered?.set(k, result.previewHash);
-      write(failures, k, { format, original, compressed, outcome, score, target });
+      write(failures, k, { format, original, compressed, outcome, score, target, ...(keep && result.previewHash && { previewHash: result.previewHash }) });
       counts.computed++;
     } else if (result.refused) {
       write(failures, k, { format, original: size, skipped: result.error });

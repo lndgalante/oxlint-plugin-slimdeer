@@ -7,7 +7,7 @@ import { deep, dimensions, kind, refuse } from "./images.js";
 import { finalBytes, marked } from "./marker.js";
 import { inside, physical } from "./paths.js";
 import { projectRoot } from "./project.js";
-import { assertPreview, assertReviewed, digest, findPreview, previewName } from "./previews.js";
+import { assertPreview, assertReviewed, digest, dropPreview, findPreview, previewName } from "./previews.js";
 import { looks, pathFrom, plain, size, smaller } from "./text.js";
 
 /**
@@ -89,6 +89,7 @@ export function shrink(input, output, target, lint, committed, reviewed) {
   if (inPlace && !readFileSync(input).equals(bytes)) throw new Error("changed while shrinking; left as is");
   assertPreview(result, reviewed);
   const kept = put(result);
+  if (inPlace) dropPreview(folders, key(bytes, target), kind(bytes));
   let before;
   if (inPlace && reviewed?.before && !kept) {
     // Git has this original. Keep it for the served page in the worker that already read it.

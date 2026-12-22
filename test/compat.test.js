@@ -175,6 +175,8 @@ test("an old cache folder gets no line when the results go into a committed fold
   const lint = oxlintSummary(dir);
   assert.match(lint, /^slimdeer: measuring 2 images not in the cache yet\.\.\.$/m);
   assert.doesNotMatch(lint, /holds results from/);
+  // where the lint kept what it compressed, for the review
+  rmSync(join(dir, "node_modules/.cache/slimdeer"), { recursive: true });
   const check = slimdeer(dir, "--check", "--cache-dir", ".other").stderr;
   assert.match(check, /^slimdeer: measuring 2 images not in the cache yet\.\.\.$/m);
   assert.doesNotMatch(check, /holds results from/);

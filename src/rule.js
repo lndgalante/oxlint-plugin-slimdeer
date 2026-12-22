@@ -13,6 +13,7 @@ import { knownFailure, knownLine } from "./known.js";
 import { EDITOR, MAY_WRAP, NO_INLINE_CONFIG, WRAP } from "./linter.js";
 import { DEFAULTS, RULE, SCHEMA } from "./options.js";
 import { distinct, physical } from "./paths.js";
+import { keptPreviews } from "./previews.js";
 import { dependencies, packageImports, projectRoot } from "./project.js";
 import { between, finder, imagesIn, linkedFinder, urlsIn } from "./references.js";
 import { excluded, projectImages } from "./scan.js";
@@ -345,13 +346,14 @@ const rule = {
         const candidates = first ? new Set([...named, ...projectImages(root, minSavedBytes, exclude).filter((file) => !off(file))]) : named;
         const files = measure === "never" ? [] : distinct([...candidates].filter(unmeasured));
         if (files.length) {
+          const request = { dir, failures: local, target, minSavedBytes, minSavedPercent, keep: keptPreviews(local) };
           if (!wait) {
             // this file's own images first, in a batch of their own, so its warnings don't wait for
             // the whole project's (a batch measures the smallest image first, then the largest files)
             const own = files.filter((file) => named.has(file));
-            if (own.length && own.length < files.length) fillInBackground({ dir, failures: local, target, files: own });
-            fillInBackground({ dir, failures: local, target, files });
-          } else if (!failed.has(root)) measureNow(files, unmeasured);
+            if (own.length && own.length < files.length) fillInBackground({ ...request, files: own });
+            fillInBackground({ ...request, files });
+          } else if (!failed.has(root)) measureNow({ ...request, files }, unmeasured);
         }
         const reencoded = frameworks.reencoded(found);
         // a Vue template is walked before its script, wherever it sits in the file: the image's first
@@ -390,10 +392,11 @@ const rule = {
     return scriptVisitors;
 
     /**
-     * Measures `files` (none cached yet) while the lint waits. The batch says what the wait is for
+     * Measures `request`'s files (none cached yet) while the lint waits. The batch says what the wait is for
      * (fill-worker.js); `unmeasured` tells what's left if it runs out of time.
      */
-    function measureNow(files, unmeasured) {
+    function measureNow(request, unmeasured) {
+      const { files } = request;
       // on a terminal the batch's line is a count it rewrites, cleared after. Asked of the file
       // descriptor, as the batch does: in ESLint's --concurrency threads, process.stderr isn't a TTY.
       const clear = isatty(2) ? "\r\x1b[K" : "";
@@ -402,9 +405,7 @@ const rule = {
       let problem;
       try {
         // measure: "always" waits in an editor too: a core stays free for the editor, as in its background batches (sync.js)
-        const { computed, declined, ms, firstFailure, failed: failures } = fillSync({
-          dir, failures: local, target, files, progress: true, minSavedBytes, minSavedPercent, spare: EDITOR ? 1 : 0,
-        });
+        const { computed, declined, ms, firstFailure, failed: failures } = fillSync({ ...request, progress: true, spare: EDITOR ? 1 : 0 });
         run.measured({ computed, declined, files, stopped: failures > 0 });
         // A finished pool can still have failed inputs. Keep the other results and
         // measure later batches, but don't publish a partial list.

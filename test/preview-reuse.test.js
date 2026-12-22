@@ -1,14 +1,21 @@
 // Shrinking or writing WebP/AVIF copies after --review reuses verified previews instead of running
 // the engine again, and falls back to the engine if a preview is missing, altered, or a symlink.
 import assert from "node:assert/strict";
-import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { cacheDir, convertKey, key, read } from "../src/cache.js";
+import { cacheDir, convertKey, key, read, write } from "../src/cache.js";
 import { convertImage } from "../src/convert.js";
+import { compress } from "../src/engine.js";
+import { finalBytes } from "../src/marker.js";
 import { digest, readPreview } from "../src/previews.js";
 import { shrink } from "../src/shrink.js";
-import { board, project, slimdeer } from "./helpers.js";
+import { board, oxlint, project, slimdeer } from "./helpers.js";
+
+// CI keeps no previews of a check or a lint, and these tests run there too
+delete process.env.CI;
+
+const keptIn = (dir) => (existsSync(join(cacheDir(dir), "previews")) ? readdirSync(join(cacheDir(dir), "previews")).sort() : []);
 
 function damage(bytes) {
   const corrupted = Buffer.from(bytes);
@@ -148,4 +155,115 @@ test("shrink and convertImage reuse --review previews even when custom cacheDir 
   assert.ok(own, "local cache mirrors same-format entry for copy reuse");
   const ck = convertKey(ballBytes, own.score, "webp");
   assert.ok(read(cacheDir(dir), ck), "local cache mirrors conversion entry for copy reuse");
+});
+
+test("--review shows what --check compressed in each package, without compressing it again", () => {
+  const dir = project({ images: [], files: { "packages/a/package.json": "{}", "packages/a/a.png": board(1), "packages/b/package.json": "{}", "packages/b/b.png": board(2) } });
+  const packages = ["a", "b"].map((name) => join(dir, "packages", name));
+  const names = packages.map((folder, i) => `${key(readFileSync(join(folder, `${"ab"[i]}.png`)))}.png`);
+  assert.equal(slimdeer(dir, "--check", "packages/a", "packages/b").status, 1);
+  assert.deepEqual(packages.map(keptIn), names.map((name) => [name]));
+  assert.deepEqual(keptIn(dir), []);
+  const kept = packages.map((folder, i) => readFileSync(join(cacheDir(folder), "previews", names[i])));
+
+  const review = slimdeer(dir, "--review", "packages/a", "packages/b");
+  assert.equal(review.status, 0, review.stderr);
+  // nothing was left to write
+  assert.equal(review.stderr, "");
+  assert.deepEqual(names.map((name) => readFileSync(join(cacheDir(dir), "review", name))), kept);
+  // moved, not copied: one image takes its room once
+  assert.deepEqual(packages.map(keptIn), [[], []]);
+  assert.equal(slimdeer(dir, "packages/a/a.png", "packages/b/b.png").status, 0);
+  assert.deepEqual(packages.map((folder, i) => readFileSync(join(folder, `${"ab"[i]}.png`))), kept);
+});
+
+test("a shrink right after --check writes what the check kept, then lets it go, and compresses anew if it was damaged", () => {
+  const images = { "a.png": board(1), "b.png": board(2) };
+  const dir = project({ images: [], files: images });
+  assert.equal(slimdeer(dir, "--check").status, 1);
+  const folder = join(cacheDir(dir), "previews");
+  const [a, b] = Object.values(images).map((bytes) => ({ bytes, k: key(bytes), path: join(folder, `${key(bytes)}.png`) }));
+  assert.deepEqual(readFileSync(a.path), finalBytes(a.bytes, compress(a.bytes)));
+  // another image's shrink in its place, which only a reused preview could give
+  const other = finalBytes(board(9), compress(board(9)));
+  writeFileSync(a.path, other);
+  write(cacheDir(dir), a.k, { ...read(cacheDir(dir), a.k), compressed: other.length, previewHash: digest(other) });
+  writeFileSync(b.path, damage(readFileSync(b.path)));
+  assert.equal(slimdeer(dir, "a.png", "b.png").status, 0);
+  assert.deepEqual(readFileSync(join(dir, "a.png")), other);
+  assert.deepEqual(readFileSync(join(dir, "b.png")), finalBytes(b.bytes, compress(b.bytes)));
+  assert.deepEqual(keptIn(dir), []);
+});
+
+test("--review --flagged reuses what the lint compressed, whose digest a committed cache folder never holds", () => {
+  const image = board(1);
+  const dir = project({ images: [], files: { "public/a.png": image, "src/a.js": 'export const a = "/a.png";\n' } });
+  const config = JSON.parse(readFileSync(join(dir, ".oxlintrc.json"), "utf8"));
+  writeFileSync(join(dir, ".oxlintrc.json"), JSON.stringify({ ...config, settings: { slimdeer: { cacheDir: ".slimdeer" } } }));
+  assert.equal(oxlint(dir, "src").found.length, 1);
+  assert.deepEqual(keptIn(dir), [`${key(image)}.png`]);
+  assert.equal(read(join(dir, ".slimdeer"), key(image)).previewHash, undefined);
+  const review = slimdeer(dir, "--review", "--flagged");
+  assert.equal(review.status, 0, review.stderr);
+  assert.equal(review.stderr, "");
+});
+
+test("--check --format keeps the copies it lists alone, for --review --format to show", () => {
+  // the photo's copy saves too little beyond its shrink to be listed
+  const dir = project({ images: ["src/assets/crystal-ball.png", "public/photo.jpg"] });
+  assert.equal(slimdeer(dir, "--check", "--format", "webp").status, 1);
+  const bytes = readFileSync(join(dir, "src/assets/crystal-ball.png"));
+  assert.deepEqual(keptIn(dir), [`${convertKey(bytes, read(cacheDir(dir), key(bytes)).score, "webp")}.webp`]);
+  const review = slimdeer(dir, "--review", "--format", "webp");
+  assert.equal(review.status, 0, review.stderr);
+  assert.doesNotMatch(review.stderr, /writing/);
+});
+
+test("--check keeps no preview in CI or through a link, and checks all the same where it can't write one", (t) => {
+  const files = { "a.png": board(1) };
+  const ci = project({ images: [], files });
+  process.env.CI = "true";
+  try {
+    assert.equal(slimdeer(ci, "--check").status, 1);
+  } finally {
+    delete process.env.CI;
+  }
+  assert.equal(existsSync(join(cacheDir(ci), "previews")), false);
+
+  const blocked = project({ images: [], files });
+  mkdirSync(cacheDir(blocked), { recursive: true });
+  writeFileSync(join(cacheDir(blocked), "previews"), "someone's file");
+  const check = slimdeer(blocked, "--check");
+  assert.equal(check.status, 1, check.stderr);
+  assert.match(check.stdout, /^a\.png: could be/m);
+  assert.equal(readFileSync(join(cacheDir(blocked), "previews"), "utf8"), "someone's file");
+
+  const linked = project({ images: [], files });
+  mkdirSync(cacheDir(linked), { recursive: true });
+  mkdirSync(join(linked, "elsewhere"));
+  try {
+    symlinkSync(join(linked, "elsewhere"), join(cacheDir(linked), "previews"), "junction");
+  } catch (error) {
+    if (process.platform === "win32" && error.code === "EPERM") return t.skip("no links here");
+    throw error;
+  }
+  assert.equal(slimdeer(linked, "--check").status, 1);
+  assert.deepEqual(readdirSync(join(linked, "elsewhere")), []);
+});
+
+test("what --check keeps stays under its limit, the oldest going first", () => {
+  const dir = project({ images: [], files: { "a.png": board(1) } });
+  const folder = join(cacheDir(dir), "previews");
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, `${"0".repeat(64)}.png`), Buffer.alloc(200_000));
+  utimesSync(join(folder, `${"0".repeat(64)}.png`), 1, 1);
+  writeFileSync(join(folder, "notes.txt"), Buffer.alloc(200_000));
+  process.env.SLIMDEER_PREVIEW_BYTES = "200000";
+  try {
+    assert.equal(slimdeer(dir, "--check").status, 1);
+  } finally {
+    delete process.env.SLIMDEER_PREVIEW_BYTES;
+  }
+  // a file slimdeer didn't write is never deleted
+  assert.deepEqual(keptIn(dir), [`${key(board(1))}.png`, "notes.txt"].sort());
 });

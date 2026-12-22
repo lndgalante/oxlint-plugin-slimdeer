@@ -45,7 +45,7 @@ export async function check(inputs, options = {}) {
   // an error that may clear on its own names the run to repeat, as typed
   const staged = Boolean(options.index) && options.since === undefined;
   const again = `--check${staged ? " --staged" : options.since ? ` --since ${options.since}` : ""}${options.format ? ` --format ${options.format}` : ""}`;
-  const result = await measureAll(inputs, { ...settingsOf(options), onError, again, index: options.index, missing: options.missing });
+  const result = await measureAll(inputs, { ...settingsOf(options), onError, again, index: options.index, missing: options.missing, keep: true });
   // on stderr as the errors are, though none is one: the exit code goes by the rest (print())
   for (const line of knownLines(result.known)) console.error(printable(line));
   if (options.format) checkCopyNames([result], onError);

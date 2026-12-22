@@ -13,7 +13,7 @@ import { knownFailure } from "./known.js";
 import { marked as isMarked } from "./marker.js";
 import { THRESHOLDS } from "./options.js";
 import { physical, within } from "./paths.js";
-import { previewName } from "./previews.js";
+import { keptPreviews, previewName } from "./previews.js";
 import { convertLine, progressLine, startLine } from "./progress.js";
 import { dependencies, projectRoot } from "./project.js";
 import { diskGlob, excluded, off, projectImages } from "./scan.js";
@@ -47,7 +47,8 @@ const NOT_MEASURED = "not measured: ";
  * An error that running it again may clear names `again`, the run to repeat (--review's, say).
  * With `previewDir` (a folder the caller made, not a link), measuring saves each marked shrink that
  * clears both thresholds there, named by its cache key and extension. With `format`, it saves each
- * copy that reaches its target.
+ * copy that reaches its target. With `keep`, it saves those it will list in each package's own cache
+ * folder instead (previews.js keptPreviews()), for the review or the shrink that comes next.
  * For a flagged review, `expected` maps each file to the lint's { key, target } when its list has a key.
  * The review may ask for another target, but must still read the bytes the lint flagged.
  * A staged run reads each image from `index`. Workers use the snapshot path when the working
@@ -86,7 +87,7 @@ export async function measureAll(inputs, options = {}) {
   settings.cwd = resolve(settings.cwd);
   const mode = settings.format ? copies(settings) : shrinks(settings);
   // measuring writes the previews of the images' own shrinks; a copy's are written as it's measured
-  const found = await measureImages(inputs, { ...settings, previewDir: settings.format ? undefined : settings.previewDir, saving: !settings.format }, mode.sort);
+  const found = await measureImages(inputs, { ...settings, previewDir: settings.format ? undefined : settings.previewDir, keep: settings.keep && !settings.format, saving: !settings.format }, mode.sort);
   return mode.result(found);
 }
 
@@ -125,7 +126,7 @@ function shrinks({ target, minSavedBytes, minSavedPercent, expected, index, revi
  * `sort(image, bytes)`, which picks the ones to measure as that format, and `result(found)` measures
  * them (measureCopies()) and gives the lists.
  */
-function copies({ format, target, minSavedBytes, minSavedPercent, previewDir, again, jobs, index, review, rendered }) {
+function copies({ format, target, minSavedBytes, minSavedPercent, previewDir, keep, again, jobs, index, review, rendered }) {
   const left = []; // the images not measured as that format, and why
   const declined = [];
   const copies = []; // the images to measure as that format
@@ -143,7 +144,7 @@ function copies({ format, target, minSavedBytes, minSavedPercent, previewDir, ag
       }
     },
     async result({ marked, known, stored, errors, counts, builds, cached, error }) {
-      const found = await measureCopies(copies, { format, target, minSavedBytes, minSavedPercent, previewDir, again, jobs, rendered, index: review ? undefined : index }, error);
+      const found = await measureCopies(copies, { format, target, minSavedBytes, minSavedPercent, previewDir, keep, again, jobs, rendered, index: review ? undefined : index }, error);
       // an image counts as measured when this run measured its own result or its copy; a copy another
       // run measured while this one waited for the lock is read from the cache, so it counts as cached,
       // as an image's own result does then
@@ -170,7 +171,7 @@ function copies({ format, target, minSavedBytes, minSavedPercent, previewDir, ag
  * command's own output big enough to list ([{ file, path }]), `cached`, the images counted as
  * cached, as read, and `error(file, reason)`, which notes another error.
  */
-async function measureImages(inputs, { cwd, target, minSavedBytes, minSavedPercent, exclude, cacheDir: customCacheDir, onError, again, previewDir, expected, jobs, index, missing = [], review, saving, rendered, source }, sort) {
+async function measureImages(inputs, { cwd, target, minSavedBytes, minSavedPercent, exclude, cacheDir: customCacheDir, onError, again, previewDir, keep, expected, jobs, index, missing = [], review, saving, rendered, source }, sort) {
   const errors = [];
   const failed = new Set();
   const realCwd = physical(cwd);
@@ -242,7 +243,7 @@ async function measureImages(inputs, { cwd, target, minSavedBytes, minSavedPerce
       error(file, cause);
     }
   }
-  await measure(groups, { target, minSavedBytes, minSavedPercent, previewDir, jobs, saving, rendered }, counts, cached);
+  await measure(groups, { target, minSavedBytes, minSavedPercent, previewDir, keep, jobs, saving, rendered }, counts, cached);
 
   const known = [];
   // the cache folders a "measuring failed" line named (batch()), which packages may share
@@ -306,11 +307,11 @@ async function measureImages(inputs, { cwd, target, minSavedBytes, minSavedPerce
  * Notes on each group why it couldn't be measured, if so, and adds to `cached` the images the batch
  * counted as cached.
  */
-async function measure(groups, { target, minSavedBytes, minSavedPercent, previewDir, jobs, saving, rendered }, counts, cached) {
+async function measure(groups, { target, minSavedBytes, minSavedPercent, previewDir, keep, jobs, saving, rendered }, counts, cached) {
   const requests = new Map(); // request -> its group: fillAll() names a request it left out
   for (const group of groups.values()) {
     const pending = group.images.filter((image) => !image.entry);
-    if (pending.length) requests.set({ dir: group.dir, failures: group.local, target, files: pending.map(({ input }) => input), minSavedBytes, minSavedPercent, ...(previewDir !== undefined && { previewDir, rendered }), ...(jobs !== undefined && { workers: jobs }) }, group);
+    if (pending.length) requests.set({ dir: group.dir, failures: group.local, target, files: pending.map(({ input }) => input), minSavedBytes, minSavedPercent, ...(previewDir !== undefined && { previewDir, rendered }), ...(keep && { keep: keptPreviews(group.local) }), ...(jobs !== undefined && { workers: jobs }) }, group);
   }
   if (requests.size === 0) return;
   // the batch says it once it holds the locks, counting copies of one image once and leaving out what
@@ -346,15 +347,16 @@ async function measure(groups, { target, minSavedBytes, minSavedPercent, preview
  * leftOut, and `measured`, the images whose copy this run measured. A committed cache folder never
  * gets these: the lint doesn't read them.
  */
-async function measureCopies(copies, { format, target, minSavedBytes, minSavedPercent, previewDir, again, jobs, rendered, index }, error) {
+async function measureCopies(copies, { format, target, minSavedBytes, minSavedPercent, previewDir, keep, again, jobs, rendered, index }, error) {
   const { name } = FORMATS[format];
   const preview = ({ k }) => (previewDir === undefined ? undefined : join(previewDir, previewName(k, format)));
   const requests = new Map(); // local cache folder -> its request, which notes why it failed, if it does
   for (const copy of copies) {
     copy.entry = read(copy.local, copy.k, { original: copy.original, format, target: copy.equal });
     if (copy.entry) continue;
-    const request = requests.get(copy.local) ?? { failures: copy.local, format, jobs: [], rendered, ...(jobs !== undefined && { workers: jobs }) };
-    request.jobs.push({ file: copy.input, target: copy.equal, out: preview(copy) });
+    const request = requests.get(copy.local) ?? { failures: copy.local, format, jobs: [], rendered, ...(keep && { keep: keptPreviews(copy.local) }), ...(jobs !== undefined && { workers: jobs }) };
+    const kept = request.keep && { out: join(request.keep, previewName(copy.k, format)), worth: { base: baseOf(copy.sameFormat, copy.original), minSavedBytes, minSavedPercent } };
+    request.jobs.push({ file: copy.input, target: copy.equal, out: preview(copy), ...kept });
     requests.set(copy.local, request);
   }
   const measured = new Set();

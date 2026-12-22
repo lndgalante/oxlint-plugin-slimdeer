@@ -60,6 +60,7 @@ require("node:module").syncBuiltinESMExports();`);
   writeFileSync(join(dir, file), original);
   const check = slimdeer(dir, "--check", "--format", "webp", file);
   assert.equal(check.status, 1, check.stdout + check.stderr);
+  rmSync(join(cacheDir(dir), "previews"), { recursive: true, force: true }); // the one the check kept
   const copy = swap(["--review", "--flagged", "--format", "webp"], sameSize, 4);
   assert.equal(copy.status, 2, copy.stdout + copy.stderr);
   assert.match(copy.stderr, /changed while reviewing; run --review --flagged --format webp again/);

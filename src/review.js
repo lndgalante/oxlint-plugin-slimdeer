@@ -7,15 +7,16 @@ import { existsSync, lstatSync, readdirSync, readFileSync, renameSync, rmdirSync
 import { dirname, isAbsolute, join, relative, resolve, sep, win32 } from "node:path";
 import { pathToFileURL } from "node:url";
 import { peakOf, pool } from "./batch.js";
-import { convertKey, key, makeDir, read, write } from "./cache.js";
+import { cacheDir, convertKey, key, makeDir, read, write } from "./cache.js";
 import { bySaving, cautionsOf, checkCopyNames, knownLines, knownText, listing, notes, print, saving } from "./check.js";
 import { measureAll, shortened } from "./measure.js";
 import { cautions, FORMATS } from "./convert.js";
 import { dimensions, kind, transparent } from "./images.js";
 import { physical, within } from "./paths.js";
-import { firstLink, linked, ours, previewName, readPreview, reviewFolder, reviewProofs } from "./previews.js";
+import { digest, dropPreview, findPreview, firstLink, linked, ours, previewName, readPreview, reviewFolder, reviewProofs } from "./previews.js";
 import { counter, firstLine } from "./progress.js";
 import { projectRoot } from "./project.js";
+import { save } from "./shrink.js";
 import { commandCount, page } from "./review-page.js";
 import { offerRule } from "./setup.js";
 import { count, pathFrom, plain, printable, reviewCommand } from "./text.js";
@@ -306,7 +307,7 @@ function empty(folder, root, cwd, again) {
  * page shows is what the command does. A preview from an earlier run, or one measuring wrote, is kept
  * when its image hasn't changed (its name is the image's cache key, or its copy's), so a second
  * review is quick and an interrupted one goes on where it stopped; everything else in the folder
- * goes. Copies of one image share a preview, and a card. Resolves the cards previewed, biggest saving
+ * goes. One a lint or --check kept in the image's package moves here. Copies of one image share a preview, and a card. Resolves the cards previewed, biggest saving
  * first (with a format, beyond the image's own shrink, as --check orders its command), each with its
  * rows, its URLs from the folder and its pixel size; reports the images it couldn't preview to
  * `error(file, path, message)`, naming `again` where running it again may help.
@@ -363,6 +364,15 @@ async function previews(rows, folder, root, cwd, again, format, error, maxWorker
       jobs.delete(entry);
       return true;
     });
+    for (const [name, { k, card, message: { out } }] of jobs) {
+      const folders = [...new Set([local, ...card.rows.map(({ root }) => cacheDir(root))])];
+      const bytes = findPreview(folders, k, format ?? card.type, card.compressed, out);
+      if (!bytes) continue;
+      save(out, bytes);
+      card.previewHash = digest(bytes);
+      dropPreview(folders, k, format ?? card.type);
+      jobs.delete(name);
+    }
   });
 
   const failed = new Set();

@@ -8,9 +8,9 @@
 // `known` too when that is a known bug of the engine (known.js), or `refused` when the engine turned
 // the image down.
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { parentPort, workerData } from "node:worker_threads";
-import { convertKey, key, reportable, scoreOf } from "./cache.js";
+import { convertKey, key, makeDir, reportable, scoreOf } from "./cache.js";
 import { convertImage } from "./convert.js";
 import { compress, convert, setWasmModule, trapped } from "./engine.js";
 import { kind, refuse } from "./images.js";
@@ -30,7 +30,7 @@ parentPort.on("message", (message) => {
 
 function answer({ file, bytes: sent, target, format, out, mode, lint, committed, reviewed, preview, mark: marking }) {
   if (sent !== undefined) return compressBytes(Buffer.from(sent.buffer, sent.byteOffset, sent.byteLength), target, marking);
-  if (format !== undefined) return mode === undefined ? measureCopy(file, target, format, out) : writeCopy(file, out, { format, target, mode, reviewed });
+  if (format !== undefined) return mode === undefined ? measureCopy(file, target, format, out, preview) : writeCopy(file, out, { format, target, mode, reviewed });
   if (out !== undefined) {
     try {
       return shrink(file, out, target, lint, committed, reviewed);
@@ -53,6 +53,7 @@ function answer({ file, bytes: sent, target, format, out, mode, lint, committed,
     const result = { input, original: bytes.length, compressed, outcome, score, output: key(output, target), outputSize: output.length };
     if (preview && reportable(result, preview)) {
       try {
+        makeDir(preview.dir);
         save(join(preview.dir, previewName(input, kind(bytes))), final);
         result.previewHash = digest(final);
       } catch {
@@ -96,10 +97,11 @@ function failed(reply, error) {
 /**
  * The file as `format` at `target`, a resolved score: { input (convertKey() of the bytes read), original,
  * compressed, outcome, score, target (as the engine reports it) }, or { input, error, refused }. A hit is
- * also written to `out`, if given (the review's previews); if that fails, the measurement comes with
- * the `error`.
+ * also written to `out`, if given (the review's previews); with `worth` ({ base, minSavedBytes,
+ * minSavedPercent }, for one --check keeps), only if it beats `base` by both, its folder made then. If
+ * writing fails, the measurement comes with the `error`.
  */
-function measureCopy(file, target, format, out) {
+function measureCopy(file, target, format, out, worth) {
   let bytes;
   try {
     bytes = readFileSync(file);
@@ -115,7 +117,9 @@ function measureCopy(file, target, format, out) {
   }
   const reply = { input, original: bytes.length, compressed: copy.output.length, outcome: copy.outcome, score: copy.score, target: copy.target };
   if (out === undefined || copy.outcome !== "hit") return reply;
+  if (worth && !reportable({ ...reply, original: worth.base }, worth)) return reply;
   try {
+    if (worth) makeDir(dirname(out));
     save(out, copy.output);
     reply.previewHash = digest(copy.output);
   } catch (error) {
