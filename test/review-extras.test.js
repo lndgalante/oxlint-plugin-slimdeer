@@ -214,7 +214,8 @@ test("the review handler enforces loopback token/host/origin checks and supports
   const badHost = await request("", { headers: { Host: "evil.example" } });
   assert.equal(badHost.status, 403);
 
-  const indexRes = await request("");
+  assert.equal((await request("")).status, 403);
+  const indexRes = await request(srv.entry.slice(1));
   assert.equal(indexRes.status, 200);
   const html = await indexRes.text();
   assert.match(html, /connect-src 'self'/);

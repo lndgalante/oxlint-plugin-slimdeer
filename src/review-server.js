@@ -49,7 +49,7 @@ export async function startReviewServer({ folder, root, cards, format, pageModel
   let resolveWait;
   let idled = false;
   const wait = new Promise((res) => (resolveWait = res));
-  const { token, handler } = createReviewHandler({
+  const { token, entry, handler } = createReviewHandler({
     folder,
     root,
     cards,
@@ -106,16 +106,19 @@ export async function startReviewServer({ folder, root, cards, format, pageModel
     resolveWait?.();
   }
 
-  return { url: `http://127.0.0.1:${port}/`, port, token, wait, close, handler, idleMinutes: Math.round(idle / 60000), idled: () => idled };
+  return { url: `http://127.0.0.1:${port}${entry}`, port, token, wait, close, handler, idleMinutes: Math.round(idle / 60000), idled: () => idled };
 }
 
 /**
  * Builds the HTTP `(req, res)` handler and random 256-bit session token for `--review --serve`. The
- * images' URLs start with a secret of their own: another site's <img> can't load one to find the
- * server, and an image's address copied out of the page gives no way to write anything.
+ * page is at `entry`, a secret path that only the printed address has: another account on the computer
+ * can reach the port, and the page holds the token. The images' URLs start with a secret of their own:
+ * another site's <img> can't load one to find the server, and an image's address copied out of the page
+ * gives no way to write anything.
  */
 export function createReviewHandler({ folder, root, cards, format, pageModel, workers, expectedHost, onClose, engine = runWorkerJob, say = console.log }) {
   const token = randomBytes(32).toString("hex");
+  const entry = `/${randomBytes(16).toString("hex")}/`;
   const secret = randomBytes(16).toString("hex");
   const local = dirname(folder);
   const project = root ?? projectRoot(resolve(pageModel.cwd), resolve(pageModel.cwd));
@@ -157,7 +160,8 @@ export function createReviewHandler({ folder, root, cards, format, pageModel, wo
       if (req.headers.host !== host) return json(res, 403, { error: "Forbidden host" });
       const url = new URL(req.url ?? "/", `http://${host}`);
 
-      if (req.method === "GET" && url.pathname === "/") {
+      if (req.method === "GET" && url.pathname === "/") return json(res, 403, { error: "Open the whole address that the command printed" });
+      if (req.method === "GET" && matches(url.pathname, entry)) {
         const html = render();
         // the page's own policy, sent as a header too: frame-ancestors works only there
         const policy = /<meta http-equiv="Content-Security-Policy" content="([^"]*)">/.exec(html)?.[1] ?? "default-src 'none'";
@@ -445,7 +449,7 @@ export function createReviewHandler({ folder, root, cards, format, pageModel, wo
     return { results: answer, summary: `${summary}${notDone}`.trim() };
   }
 
-  return { token, handler };
+  return { token, entry, handler };
 }
 
 /** The card and target asked for by a /api/target `body`: { index, target }, the automatic one undefined. */

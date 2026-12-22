@@ -102,6 +102,14 @@ test("every answer forbids framing, sniffing and other sites' loads, and the ima
   };
   const page = await ask(srv, srv.entry);
   assert.equal(page.status, 200);
+  // the page holds the token: whoever knows only the port gets neither
+  assert.match(srv.entry, /^\/[0-9a-f]{32}\/$/);
+  for (const [path, status] of [["/", 403], [`/${"0".repeat(32)}/`, 404], [srv.entry.slice(0, -1), 404]]) {
+    const closed = await ask(srv, path);
+    assert.equal(closed.status, status, path);
+    assert.ok(!closed.body.toString().includes(srv.token));
+    safe(closed);
+  }
   safe(page);
   const html = page.body.toString("utf8");
   // the page's own policy, as its meta tag gives it, with framing forbidden on top
@@ -119,6 +127,7 @@ test("every answer forbids framing, sniffing and other sites' loads, and the ima
     safe(image);
   }
   const secret = before.split("/")[1];
+  assert.notEqual(`/${secret}/`, srv.entry);
   for (const path of ["/before/0", afterImage.replace(`/${secret}`, ""), `/${"0".repeat(32)}/before/0`, `/${secret}/before/0/x`, `/${secret}/before/1`]) {
     const refused = await ask(srv, path);
     assert.equal(refused.status, 404, path);
@@ -317,7 +326,7 @@ test("the CLI serves the selected WebP bytes and applies them only to the review
     let output = "";
     child.stdout.on("data", (chunk) => {
       output += chunk;
-      const match = /http:\/\/127\.0\.0\.1:\d+\//.exec(output);
+      const match = /http:\/\/127\.0\.0\.1:\d+\/[0-9a-f]{32}\//.exec(output);
       if (match) resolve(new URL(match[0]));
     });
     exited.then(() => reject(new Error(output + log)), reject);
