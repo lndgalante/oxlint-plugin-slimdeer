@@ -633,7 +633,7 @@ test("--init --ci previews the same read-only PR workflow as the guides, and --w
   assert.match(preview.stdout, /on: pull_request\npermissions:\n  contents: read/);
   assert.match(preview.stdout, /fail-on-findings: "false"/);
   assert.doesNotMatch(preview.stdout, /pull-requests: write|npm install|comment:|pull_request_target/);
-  for (const file of ["README.md", "docs/ci.md", "docs/check-screenshots-in-pull-requests.md"]) {
+  for (const file of ["README.md", "docs/ci.md", "docs/check-screenshots-in-pull-requests.md", "docs/frameworks.md"]) {
     const guide = readFileSync(join(plugin, file), "utf8").replaceAll("\r\n", "\n");
     assert.ok(guide.includes(preview.stdout), file);
   }

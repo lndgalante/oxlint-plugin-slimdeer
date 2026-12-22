@@ -122,79 +122,26 @@ Keep `--since` on the PR job. The two-core Linux benchmark finished a text-only 
 
 ## 2. PR summary comment (bypasses GitHub's 10-annotation limit)
 
-This version also posts the image table and review commands on the PR. A clean run removes the previous comment. If the check fails to finish, its comment links to the failed run. Fork and Dependabot PRs get the same check in Actions with a read-only token.
+The Action can also post the image table and review commands on the PR, in one comment that it updates on each push. A clean run removes the comment. If the check fails to finish, the comment says so and links to the run. Fork and Dependabot PRs get the same check without a comment.
+
+Start from [the workflow above](#0-zero-install-github-action). Let the job write to pull requests, and cancel the check of an older push so that it can't overwrite a newer comment:
 
 ```yaml
-# .github/workflows/images-comment.yml
-name: Image size check
-on: pull_request
 permissions:
   contents: read
   pull-requests: write
 concurrency:
-  group: slimdeer-comment-${{ github.event.pull_request.number }}
+  group: slimdeer-${{ github.event.pull_request.number }}
   cancel-in-progress: true
-jobs:
-  check:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-      - run: npm ci
-      - name: Check changed images
-        id: slimdeer
-        run: |
-          rm -f "$RUNNER_TEMP/slimdeer.md"
-          code=0
-          npx oxlint-plugin-slimdeer --check --since "origin/$GITHUB_BASE_REF" || code=$?
-          echo "code=$code" >> "$GITHUB_OUTPUT"
-          if [ "$code" -ne 0 ] && [ -s "$GITHUB_STEP_SUMMARY" ]; then
-            cp "$GITHUB_STEP_SUMMARY" "$RUNNER_TEMP/slimdeer.md"
-          fi
-          exit "$code"
-      - name: Update the PR comment
-        if: >-
-          !cancelled() && steps.slimdeer.outputs.code != '' &&
-          github.event.pull_request.head.repo.full_name == github.repository &&
-          github.event.pull_request.user.login != 'dependabot[bot]'
-        uses: actions/github-script@v7
-        env:
-          CHECK_CODE: ${{ steps.slimdeer.outputs.code }}
-        with:
-          script: |
-            const fs = require("node:fs");
-            const path = require("node:path");
-            const marker = "<!-- slimdeer-pr-check -->";
-            const issue = { ...context.repo, issue_number: context.issue.number };
-            const api = github.rest.issues;
-            const comments = await github.paginate(api.listComments, issue);
-            const existing = comments.find(c => c.user?.login === "github-actions[bot]" && c.body?.startsWith(marker));
-            if (process.env.CHECK_CODE === "0") {
-              if (existing) await api.deleteComment({ ...context.repo, comment_id: existing.id });
-              return;
-            }
-            const run = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${context.runId}`;
-            const details = `[Full image check](${run})`;
-            let report = "The image check could not finish.";
-            const file = path.join(process.env.RUNNER_TEMP, "slimdeer.md");
-            const summary = fs.existsSync(file) ? fs.readFileSync(file, "utf8").trim() : "";
-            if (process.env.CHECK_CODE === "1") {
-              // Longer reports fit in the Actions summary.
-              report = summary && summary.length < 60000 ? summary : "Heavy images were found.";
-            } else if (summary && summary.length < 60000) {
-              report = `${report}\n\n${summary}`;
-            }
-            const body = [marker, report, details].join("\n\n");
-            if (existing) {
-              await api.updateComment({ ...context.repo, comment_id: existing.id, body });
-            } else {
-              await api.createComment({ ...issue, body });
-            }
 ```
+
+Then turn the comment on under the Action's `with`:
+
+```yaml
+          comment: "true"
+```
+
+If your organization doesn't allow third-party Actions, use [the check above](#1-fast-pr-only-check-no-committed-cache-needed): it writes the same table to the job summary.
 
 ## 3. Linter annotations on PR lines
 

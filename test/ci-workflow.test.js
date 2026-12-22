@@ -7,85 +7,28 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { board, plugin, project } from "./helpers.js";
 
-test("the documented PR workflow gates on the CLI result and keeps one current bot comment", { skip: process.platform === "win32" }, async () => {
-  const guide = readFileSync(join(plugin, "docs", "ci.md"), "utf8");
-  const workflow = guide.split("# .github/workflows/images-comment.yml\n")[1].split("\n```")[0];
-  const check = workflow.match(/run: \|\n((?: {10}[^\n]+\n)+)/)[1];
-  const comment = workflow.split("          script: |\n")[1];
-  assert.match(workflow, /!cancelled\(\) && steps\.slimdeer\.outputs\.code != ''/);
-  assert.match(workflow, /CHECK_CODE: \$\{\{ steps\.slimdeer\.outputs\.code \}\}/);
-  assert.match(workflow, /pull_request\.head\.repo\.full_name == github\.repository/);
+test("action.yml keeps one current bot comment, and leaves other people's alone", { skip: process.platform === "win32" }, async () => {
+  const step = readFileSync(join(plugin, "action.yml"), "utf8").replaceAll("\r\n", "\n").split("- name: Update sticky PR comment\n")[1];
+  assert.match(step, /!cancelled\(\) &&/);
+  assert.match(step, /steps\.slimdeer\.outputs\.code != ''/);
+  assert.match(step, /pull_request\.head\.repo\.full_name == github\.repository/);
+  assert.match(step, /CHECK_CODE: \$\{\{ steps\.slimdeer\.outputs\.code \}\}/);
 
-  const cwd = project({ images: [], files: { "hero.png": board() } });
-  const run = (cmd, args) => {
-    const result = spawnSync(cmd, args, { cwd, encoding: "utf8" });
-    assert.equal(result.status, 0, result.stderr);
-  };
-  run("git", ["init", "-q"]);
-  run("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", "Base"]);
-  run("git", ["update-ref", "refs/remotes/origin/main", "HEAD"]);
-  run("git", ["add", "hero.png"]);
-
-  const env = {
-    ...process.env,
-    NODE_BIN: process.execPath,
-    SLIMDEER_BIN: join(plugin, "bin", "slimdeer.js"),
-    GITHUB_WORKSPACE: cwd,
-    GITHUB_BASE_REF: "main",
-    GITHUB_OUTPUT: join(cwd, "output"),
-    GITHUB_STEP_SUMMARY: join(cwd, "summary.md"),
-    RUNNER_TEMP: join(cwd, "temp"),
-    GITHUB_SERVER_URL: "https://github.com",
-    GITHUB_REPOSITORY: "org/site",
-  };
-  mkdirSync(env.RUNNER_TEMP);
-  const marker = "<!-- slimdeer-pr-check -->";
-  const comments = [{ id: 1, body: marker, user: { login: "some-user" } }];
-  const calls = [];
-  const issues = {
-    listComments() {},
-    createComment({ body }) {
-      calls.push("create");
-      comments.push({ id: 2, body, user: { login: "github-actions[bot]" } });
-    },
-    updateComment({ comment_id, body }) {
-      calls.push("update");
-      comments.find(c => c.id === comment_id).body = body;
-    },
-    deleteComment({ comment_id }) {
-      calls.push("delete");
-      comments.splice(comments.findIndex(c => c.id === comment_id), 1);
-    },
-  };
-  async function checkPR(code) {
-    writeFileSync(env.GITHUB_OUTPUT, "");
-    writeFileSync(env.GITHUB_STEP_SUMMARY, "");
-    const localCLI = 'npx() { shift; "$NODE_BIN" "$SLIMDEER_BIN" "$@"; }\n';
-    const result = spawnSync("bash", ["-e", "-c", localCLI + check], { cwd, encoding: "utf8", env });
-    assert.equal(result.status, code, result.stderr || result.stdout);
-    assert.equal(readFileSync(env.GITHUB_OUTPUT, "utf8").trim(), `code=${code}`);
-    await runInNewContext(`(async () => {\n${comment}\n})()`, {
-      require: createRequire(import.meta.url),
-      process: { env: { ...env, CHECK_CODE: String(code) } },
-      context: { repo: { owner: "org", repo: "site" }, issue: { number: 1 }, runId: 42 },
-      github: { rest: { issues }, paginate: async () => comments },
-    });
-  }
-
-  await checkPR(1);
-  assert.match(comments[1].body, /hero\.png/);
-  await checkPR(1);
-  env.GITHUB_BASE_REF = "missing";
-  await checkPR(2);
-  assert.match(comments[1].body, /could not finish/);
-  assert.doesNotMatch(comments[1].body, /hero\.png/);
-  env.GITHUB_BASE_REF = "main";
-  run("git", ["reset", "-q", "--", "hero.png"]);
-  unlinkSync(join(cwd, "hero.png"));
-  await checkPR(0);
-  await checkPR(0);
-  assert.deepEqual(calls, ["create", "update", "update", "delete"]);
-  assert.deepEqual(comments.map(c => c.id), [1]);
+  const cwd = project({ images: [], files: { "public/hero.png": board(), "clean/note.txt": "" } });
+  const theirs = { id: 1, body: "<!-- slimdeer-pr-check -->", user: { login: "some-user" } };
+  const comments = [theirs];
+  const check = (INPUT_PATHS) => runAction(cwd, { INPUT_PATHS }, comments);
+  const found = await check("public");
+  assert.deepEqual(found.calls, ["create"]);
+  assert.match(found.comment, /hero\.png/);
+  assert.deepEqual((await check("public")).calls, ["update"]);
+  const incomplete = await check("missing");
+  assert.deepEqual(incomplete.calls, ["update"]);
+  assert.match(incomplete.comment, /could not finish/);
+  assert.doesNotMatch(incomplete.comment, /hero\.png/);
+  assert.deepEqual((await check("clean")).calls, ["delete"]);
+  assert.deepEqual((await check("clean")).calls, []);
+  assert.deepEqual(comments, [theirs]);
 });
 
 test("root action.yml runs zero-install PR image checks, emits ::warning annotations, and respects fail-on-findings", { skip: process.platform === "win32" }, () => {
@@ -343,8 +286,9 @@ test("major Action tag promotion never rewinds a release during a re-run", { ski
 });
 
 // action.yml's check run as GitHub runs it, on every image in `cwd` unless `more` says otherwise, then
-// its comment step on what the check left: how the step ended, its output, its ::error lines, and the comment it would write.
-async function runAction(cwd, more = {}) {
+// its comment step on what the check left and the pull request's `comments`: how the step ended, its
+// output, its ::error lines, what it did to the comments, and the bot's comment after it.
+async function runAction(cwd, more = {}, comments = []) {
   const action = readFileSync(join(plugin, "action.yml"), "utf8");
   const script = action.split("      run: |\n")[1].split("\n\n    - name: Update sticky PR comment")[0].replace(/^ {8}/gm, "");
   const temp = join(cwd, ".runner");
@@ -366,14 +310,30 @@ async function runAction(cwd, more = {}) {
   };
   const step = spawnSync("/bin/bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", script], { cwd, encoding: "utf8", env });
   const code = readFileSync(output, "utf8").trim();
-  const comments = [];
+  const bot = { login: "github-actions[bot]" };
+  const calls = [];
+  const issues = {
+    listComments() {},
+    createComment({ body }) {
+      calls.push("create");
+      comments.push({ id: 2, body, user: bot });
+    },
+    updateComment({ comment_id, body }) {
+      calls.push("update");
+      comments.find((comment) => comment.id === comment_id).body = body;
+    },
+    deleteComment({ comment_id }) {
+      calls.push("delete");
+      comments.splice(comments.findIndex((comment) => comment.id === comment_id), 1);
+    },
+  };
   await runInNewContext(`(async () => {\n${action.split("        script: |\n")[1]}\n})()`, {
     require: createRequire(import.meta.url),
     process: { env: { ...env, CHECK_CODE: code.replace("code=", "") } },
     context: { repo: { owner: "org", repo: "site" }, issue: { number: 1 }, runId: 42 },
-    github: { rest: { issues: { listComments() {}, createComment: ({ body }) => comments.push(body) } }, paginate: async () => [] },
+    github: { rest: { issues }, paginate: async () => comments },
   });
-  return { ...step, code, errors: step.stdout.match(/^::error [^\n]*/gm) ?? [], comment: comments[0] };
+  return { ...step, code, errors: step.stdout.match(/^::error [^\n]*/gm) ?? [], calls, comment: comments.find((comment) => comment.user.login === bot.login)?.body };
 }
 
 test("action.yml reads the history of a checkout another user owns, as in a container job", { skip: process.platform === "win32" }, async () => {

@@ -2,7 +2,7 @@
 
 Different frameworks handle images differently: some re-encode imported assets at build or request time, while serving `public/` or `static/` files untouched byte-for-byte. This guide shows how to configure `oxlint-plugin-slimdeer` (or `eslint-plugin-slimdeer`) so it catches every unoptimized image visitors actually download without double-compressing assets your framework already converts.
 
-**`.astro`, `.vue` and `.svelte` files under oxlint:** oxlint gives a JS plugin only the file's script block (an Astro file's frontmatter), so an image that only the markup names, like `<img src="/hero.png">`, gets no warning in the editor or the lint output. The lint's summary still lists it, with the file that names it, and with `"unreferenced": "flag"`, `--flagged` and `--review --flagged` include it. Use `"unreferenced": "flag"` in these projects, as the configs below do. Under ESLint, markup gets its warnings with `vue-eslint-parser`, `svelte-eslint-parser` or `astro-eslint-parser`, which the ESLint plugins for Vue, Svelte and Astro set up.
+**`.astro`, `.vue` and `.svelte` files under oxlint:** oxlint gives a JS plugin only the file's script block (an Astro file's frontmatter), so an image that only the markup names, like `<img src="/hero.png">`, gets no warning in the editor or the lint output. The lint's summary still lists it, with the file that names it, and with `"unreferenced": "flag"`, `--flagged` and `--review --flagged` include it. Use `"unreferenced": "flag"` in these projects, as the configs below do. `"flag"` never fails the lint: to block such images in CI, use `"unreferenced": "error"`, which also adds them to `--flagged`. Under ESLint, markup gets its warnings with `vue-eslint-parser`, `svelte-eslint-parser` or `astro-eslint-parser`, which the ESLint plugins for Vue, Svelte and Astro set up.
 
 ---
 
@@ -97,24 +97,27 @@ In Vue 3 and Nuxt, standard `<img>` tags and `public/` files are served as commi
 
 Documentation sites store screenshots and diagrams in `static/img/`, `docs/`, or `assets/` and reference them primarily from Markdown—often in Python, Go, Rust, or Ruby repositories with **no `package.json` at all**.
 
-Add the zero-install GitHub Action to check only the PNGs and JPEGs touched by a pull request, annotate the PR diff, and optionally post a sticky summary table:
+Add the zero-install GitHub Action to check only the PNGs and JPEGs touched by a pull request, and annotate the PR diff. Findings leave the job green until you set `fail-on-findings: "true"`; the [CI guide](ci.md#0-zero-install-github-action) has the other options, such as a summary comment on the PR.
 
 ```yaml
 # .github/workflows/images.yml
-name: Images
+name: Image review
 on: pull_request
-
 permissions:
   contents: read
-
 jobs:
   images:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: lndgalante/oxlint-plugin-slimdeer@v0
         with:
-          target: "90" # optional: 90+ looks identical at 1:1, ideal for text-heavy UI screenshots
+          target: "90"
+          fail-on-findings: "false"
 ```
 
 Locally, contributors can inspect and shrink screenshots before pushing with zero setup:
