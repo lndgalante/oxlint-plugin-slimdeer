@@ -331,6 +331,11 @@ function changed(raw) {
   return { names, removed };
 }
 
+/** The commit checked out in the repository `cwd` is in, if git can say. */
+export function headCommit(cwd) {
+  return query(cwd, ["rev-parse", "HEAD"]).stdout?.trim();
+}
+
 function isImage(name) {
   return EXTENSIONS.includes(extname(name).toLowerCase());
 }

@@ -144,7 +144,9 @@ test("root action.yml runs zero-install PR image checks, emits ::warning annotat
   const report = readFileSync(join(temp, "slimdeer.md"), "utf8");
   assert.match(report, /hero\.png/);
   assert.match(report, /\| Where \|/);
-  assert.ok(report.includes(`https://github.com/org/site/blob/${"a".repeat(40)}/docs/try%20%28this%29.mdx#L3`), report);
+  // the commit checked out, not GITHUB_SHA: under pull_request_target that is the base branch's
+  const head = spawnSync("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8" }).stdout.trim();
+  assert.ok(report.includes(`https://github.com/org/site/blob/${head}/docs/try%20%28this%29.mdx#L3`), report);
   assert.ok(report.includes("docs/try (this).mdx:3"));
 
   writeFileSync(output, "");
@@ -359,6 +361,7 @@ async function runAction(cwd, more = {}) {
     RUNNER_TEMP: temp,
     INPUT_SINCE: "all",
     INPUT_FAIL_ON_FINDINGS: "false",
+    CHECK_INPUTS: ".||",
     ...more,
   };
   const step = spawnSync("/bin/bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", script], { cwd, encoding: "utf8", env });
@@ -372,6 +375,86 @@ async function runAction(cwd, more = {}) {
   });
   return { ...step, code, errors: step.stdout.match(/^::error [^\n]*/gm) ?? [], comment: comments[0] };
 }
+
+test("action.yml reads the history of a checkout another user owns, as in a container job", { skip: process.platform === "win32" }, async () => {
+  const cwd = project({ images: [], files: { "site/public/old.png": board(1) } });
+  const site = join(cwd, "site");
+  const git = (...args) => {
+    const res = spawnSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: site, encoding: "utf8" });
+    assert.equal(res.status, 0, res.stderr);
+    return res.stdout.trim();
+  };
+  git("init", "-q", "-b", "main");
+  git("add", "-A");
+  git("commit", "-qm", "Base");
+  git("checkout", "-qb", "pr");
+  writeFileSync(join(site, "text.md"), "text");
+  git("add", "-A");
+  git("commit", "-qm", "Only text");
+  git("checkout", "-q", "main");
+  git("merge", "-q", "--no-ff", "pr", "-m", "Merge pr into main");
+  // git's own switch to act as if another user owned it, with none of this machine's exceptions
+  const env = {
+    GIT_TEST_ASSUME_DIFFERENT_OWNER: "1",
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CONFIG_GLOBAL: join(cwd, "none"),
+    GITHUB_WORKSPACE: cwd, // checked out in a subfolder of it
+    GITHUB_EVENT_NAME: "pull_request",
+    GITHUB_BASE_REF: "main",
+    GITHUB_SHA: git("rev-parse", "HEAD"),
+    INPUT_SINCE: "",
+  };
+  // the job's own git settings stay
+  for (const own of [{}, { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.quotePath", GIT_CONFIG_VALUE_0: "true" }]) {
+    const run = await runAction(site, { ...env, ...own });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(run.code, "code=0");
+    assert.doesNotMatch(run.stdout, /^::/m);
+  }
+  // a git before 2.38, which takes no such exception from the environment
+  const real = spawnSync("/bin/sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+  mkdirSync(join(cwd, "bin"));
+  writeFileSync(join(cwd, "bin/git"), `#!/bin/sh\nunset GIT_CONFIG_COUNT\nexec "${real}" "$@"\n`);
+  chmodSync(join(cwd, "bin/git"), 0o755);
+  const old = await runAction(site, { ...env, PATH: `${join(cwd, "bin")}${delimiter}${process.env.PATH}` });
+  assert.equal(old.code, "code=1", old.stderr);
+  assert.match(old.stdout, /^::warning title=slimdeer::git won't read this checkout, which another user owns \(in a step before this one, run: git config --global --add safe\.directory \S+\); checking all/m);
+});
+
+test("two uses of action.yml on one pull request keep a comment each", async () => {
+  const action = readFileSync(join(plugin, "action.yml"), "utf8").replaceAll("\r\n", "\n");
+  const temp = project({ images: [] });
+  const comments = [];
+  let id = 0;
+  const issues = {
+    listComments() {},
+    createComment: ({ body }) => comments.push({ id: ++id, body, user: { login: "github-actions[bot]" } }),
+    updateComment: ({ comment_id, body }) => { comments.find((comment) => comment.id === comment_id).body = body; },
+    deleteComment: ({ comment_id }) => comments.splice(comments.findIndex((comment) => comment.id === comment_id), 1),
+  };
+  const use = async (code, inputs = {}) => {
+    const given = { "working-directory": ".", paths: "", format: "", ...inputs };
+    const CHECK_INPUTS = /^ +CHECK_INPUTS: (.+)$/m.exec(action)[1].replace(/\$\{\{ inputs\.([\w-]+) \}\}/g, (_, name) => given[name]);
+    await runInNewContext(`(async () => {\n${action.split("        script: |\n")[1]}\n})()`, {
+      require: createRequire(import.meta.url),
+      process: { env: { RUNNER_TEMP: temp, CHECK_CODE: String(code), CHECK_INPUTS } },
+      context: { repo: { owner: "org", repo: "site" }, issue: { number: 1 }, runId: 42 },
+      github: { rest: { issues }, paginate: async () => comments },
+    });
+  };
+  const uses = [{}, { "working-directory": "apps/docs" }, { paths: "a -->\nb" }, { format: "webp" }];
+  for (const inputs of uses) await use(1, inputs);
+  assert.equal(new Set(comments.map(({ body }) => body.split("\n")[0])).size, 4);
+  // with the defaults, the marker the comments already on pull requests have
+  assert.ok(comments[0].body.startsWith("<!-- slimdeer-pr-check -->\n"));
+  for (const { body } of comments) assert.match(body, /^<!-- slimdeer-pr-check(?: [0-9a-f]+)? -->\n/);
+  await use(0, { "working-directory": "apps/web" });
+  assert.equal(comments.length, 4);
+  await use(1, uses[1]);
+  assert.equal(comments.length, 4);
+  await use(0, uses[1]);
+  assert.deepEqual(comments.map((comment) => comment.id), [1, 3, 4]);
+});
 
 test("action.yml fails on a path that isn't there, and passes the ones a pull request deletes", { skip: process.platform === "win32" }, async () => {
   const cwd = project({ images: [], files: { "docs/a.png": board(1), "my images/b.png": board(2), "old/c.png": board(3) } });

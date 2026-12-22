@@ -5,6 +5,7 @@ import { basename, dirname, resolve } from "node:path";
 import { FLOOR, reportable } from "./cache.js";
 import { cautions, FORMATS, missText, sameText, SUGGESTED } from "./convert.js";
 import { firstCopy, listed } from "./copies.js";
+import { headCommit } from "./git.js";
 import { LFS } from "./images.js";
 import { knownLine, reportOf } from "./known.js";
 import { appendJobSummary, block, capital, code, inCheckout, prose, table } from "./markdown.js";
@@ -593,10 +594,12 @@ function markdown({ rows, known = [], errors, format }, { cwd, github, documenta
       blocks.push(`**Review the biggest three**${at}. Compare text and icons at 100% before choosing what to keep.`, block(`${says.firstThree.text} --open`));
     }
     const references = uses?.size > 0;
+    // the commit checked out, which pull_request_target, say, doesn't give as GITHUB_SHA
+    const sha = references ? headCommit(cwd) ?? process.env.GITHUB_SHA : undefined;
     const columns = references ? [...header, "Where"] : header;
     const data = listed.map((row) => {
       const use = uses?.get(row.file);
-      return references ? [...cells(row), use ? location(use, cwd) : ""] : cells(row);
+      return references ? [...cells(row), use ? location(use, cwd, sha) : ""] : cells(row);
     });
     blocks.push(`${capital(says.total)}:`, table(columns, data));
     if (rows.length > REPORT_ROWS) {
@@ -623,9 +626,9 @@ function markdown({ rows, known = [], errors, format }, { cwd, github, documenta
 }
 
 /** Link a source location to this checkout. Without a runner origin and revision, show plain code. */
-function location({ file, line }, cwd) {
+function location({ file, line }, cwd, sha) {
   const label = code(`${pathFrom(cwd, file)}:${line}`);
-  const { GITHUB_WORKSPACE: workspace, GITHUB_SERVER_URL: server, GITHUB_REPOSITORY: repo, GITHUB_SHA: sha } = process.env;
+  const { GITHUB_WORKSPACE: workspace, GITHUB_SERVER_URL: server, GITHUB_REPOSITORY: repo } = process.env;
   if (!workspace || !/^https:\/\/[a-z\d.-]+(?::\d+)?$/i.test(server) || !/^[\w.-]+\/[\w.-]+$/.test(repo) || !/^[a-f0-9]{40}$/i.test(sha)) return label;
   const root = physical(workspace);
   const disk = physical(file);
