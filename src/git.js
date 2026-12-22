@@ -21,7 +21,7 @@ import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import { EXTENSIONS, pointer } from "./images.js";
 import { CASELESS, inside, physical, within } from "./paths.js";
 import { dependencies, dependencyNames, manifestKind, parseManifest, projectFolders, projectRoot } from "./project.js";
-import { diskGlob, inputGlob, projectImages, skipEntry } from "./scan.js";
+import { diskGlob, excluded, inputGlob, off, projectImages, skipEntry } from "./scan.js";
 import { pathFrom } from "./text.js";
 
 // A git that hangs (a network drive, a filter waiting on a server) mustn't hold the command: past
@@ -211,13 +211,14 @@ function ask(folder, images) {
  * PNG and JPEG files changed in git, relative to `cwd`: with `staged`, those staged in the index
  * (`git diff --cached`); with `since` (a git ref or range), those added or modified since `since`
  * (relative to the merge-base with HEAD for a single ref, untracked files .gitignore doesn't leave out
- * included, else the range as typed, commits only), where a pure rename within the scope is no change:
- * its bytes were there before. Scoped to `inputs` when given, else to `cwd`. Returns `{ files, missing }`,
+ * included, else the range as typed, commits only), where a pure rename of an image the check already
+ * measured is no change: its bytes were there before. Scoped to `inputs` when given, else to `cwd`.
+ * `files` still has what `exclude` matches, for the check to leave out. Returns `{ files, missing }`,
  * with an `index` reader for staged or range-end blobs or a `warning` to print, or `{ error }`. Close the
  * reader after use. `missing` has the inputs that name nothing on disk, nor in Git before or after the
  * change: mistyped, most likely.
  */
-export function changedImages(cwd, { staged = false, since, inputs = [] } = {}) {
+export function changedImages(cwd, { staged = false, since, inputs = [], exclude = [] } = {}) {
   cwd = resolve(cwd);
   // Keep hook env vars (like GIT_INDEX_FILE during `git commit -a`) so --staged sees the active index.
   const run = (dir, args, statuses = [0]) => git(dir, args, undefined, statuses, true);
@@ -228,7 +229,7 @@ export function changedImages(cwd, { staged = false, since, inputs = [] } = {}) 
     // Without rename detection each new name gets one record, including rename destinations.
     const diff = run(root, ["diff", "--cached", "--ita-invisible-in-index", "--raw", "--no-abbrev", "--no-renames", "--diff-filter=ADMT", "-z", "--"]);
     if (diff.error) return diff;
-    return snapshot(diff.stdout, root, cwd, inputs);
+    return snapshot(diff.stdout, root, cwd, inputs, exclude);
   }
   if (!since || since.startsWith("-")) return { error: `invalid git revision ${since ?? ""}`.trim() };
   // -M whatever diff.renames says, so that a pure rename comes as one R100 record, left out; D for the
@@ -248,7 +249,7 @@ export function changedImages(cwd, { staged = false, since, inputs = [] } = {}) 
     if (!from || !to || extra.length) return { error: `unknown git revision ${since}` };
     diff = run(root, ["diff", "--raw", "--no-abbrev", "-z", "-M", "--diff-filter=ACDMRT", `${from}${dots}${to}`, "--"]);
     if (diff.error) return { error: `unknown git revision ${since}` };
-    return snapshot(diff.stdout, root, cwd, inputs, to);
+    return snapshot(diff.stdout, root, cwd, inputs, exclude, to);
   } else {
     const verified = run(root, ["rev-parse", "--verify", "--end-of-options", `${since}^{commit}`]);
     if (verified.error) return { error: `unknown git revision ${since}` };
@@ -273,14 +274,15 @@ export function changedImages(cwd, { staged = false, since, inputs = [] } = {}) 
   const files = [];
   const here = physical(cwd);
   const inScope = scopeMatcher(cwd, inputs);
+  const leftOut = (path) => off(exclude, path, projectRoot(dirname(path), here), here);
   // as a walk of the folders does (measure.js), one the scope reaches but can't be read leaves the check incomplete
   for (const [, folder, reason] of unread) {
     const path = physical(join(root, folder));
-    if (inScope.reaches(path)) return { error: `${pathFrom(here, path) || "."}: ${reason.toLowerCase()}, so git couldn't list the new images in it` };
+    if (inScope.reaches(path) && !leftOut(path)) return { error: `${pathFrom(here, path) || "."}: ${reason.toLowerCase()}, so git couldn't list the new images in it` };
   }
   const { names, removed } = changed(diff.stdout);
   for (const { name, from } of [...names, ...untracked.split("\0").map((name) => ({ name }))]) {
-    if (!name || !EXTENSIONS.includes(extname(name).toLowerCase())) continue;
+    if (!name || !isImage(name)) continue;
     const full = join(root, name);
     try {
       if (!lstatSync(full).isFile()) continue;
@@ -289,8 +291,9 @@ export function changedImages(cwd, { staged = false, since, inputs = [] } = {}) 
     }
     const disk = physical(full);
     if (!inScope(disk) || seen.has(disk)) continue;
-    // a pure rename brings no new bytes into the scope, unless they come from outside it
-    if (from && inScope(physical(join(root, from)))) continue;
+    // a pure rename brings no new bytes to the check, unless it left them out under the old name
+    const old = from && physical(join(root, from));
+    if (old && inScope(old) && !leftOut(old)) continue;
     seen.add(disk);
     files.push(pathFrom(here, disk));
   }
@@ -306,8 +309,8 @@ export function changedImages(cwd, { staged = false, since, inputs = [] } = {}) 
 
 /**
  * What `git diff --name-status -z` gives: `names`, the paths added or changed, as { name }: each one's
- * own, or a rename's or copy's new one, with `from`, the old name, for a pure rename (R100), whose bytes
- * were there under the old name; and `removed`, the paths deleted or renamed away.
+ * own, or a rename's or copy's new one, with `from`, the old name, for a pure rename (R100) of an image,
+ * whose bytes were there under the old name; and `removed`, the paths deleted or renamed away.
  */
 function changed(raw) {
   const fields = raw.split("\0");
@@ -317,7 +320,7 @@ function changed(raw) {
     const status = fields[i];
     if (status[0] === "D" || status[0] === "R") removed.push(fields[i + 1]);
     if (status[0] === "R" || status[0] === "C") {
-      names.push({ name: fields[i + 2], from: status === "R100" ? fields[i + 1] : undefined });
+      names.push({ name: fields[i + 2], from: status === "R100" && isImage(fields[i + 1]) ? fields[i + 1] : undefined });
       i += 3;
     } else {
       if (status[0] !== "D") names.push({ name: fields[i + 1] });
@@ -325,6 +328,10 @@ function changed(raw) {
     }
   }
   return { names, removed };
+}
+
+function isImage(name) {
+  return EXTENSIONS.includes(extname(name).toLowerCase());
 }
 
 /** A working-tree link must not move an indexed or committed name out of its Git scope. */
@@ -412,7 +419,7 @@ function namedBy(input, here, root, fold) {
   const literal = places(resolve(here, input));
   const glob = inputGlob(input);
   const folders = glob ? places(resolve(here, glob.folder)) : [];
-  const matched = (folder, path) => under(folder, path) && EXTENSIONS.includes(extname(path).toLowerCase()) && glob.matches(folder ? path.slice(folder.length + 1) : path);
+  const matched = (folder, path) => under(folder, path) && isImage(path) && glob.matches(folder ? path.slice(folder.length + 1) : path);
   return (name) => {
     const path = fold(name);
     return literal.some((place) => under(place, path)) || folders.some((folder) => matched(folder, path));
@@ -426,7 +433,7 @@ function located(path) {
 }
 
 /** Pin each regular image to its blob in a commit, or the active index (including a hook's alternate index). */
-function snapshot(raw, root, cwd, inputs, revision) {
+function snapshot(raw, root, cwd, inputs, exclude, revision) {
   const fields = raw.split("\0");
   const here = physical(cwd);
   const candidates = [];
@@ -437,8 +444,8 @@ function snapshot(raw, root, cwd, inputs, revision) {
     // A rename or copy has two names. Its destination is the blob at the right end.
     if (status.startsWith("R") || status.startsWith("C")) i++;
     const name = fields[i + 1];
-    if (!mode.startsWith("100") || !EXTENSIONS.includes(extname(name).toLowerCase())) continue;
-    candidates.push({ full: resolve(root, name), oid, from: status === "R100" ? resolve(root, fields[i]) : undefined });
+    if (!mode.startsWith("100") || !isImage(name)) continue;
+    candidates.push({ full: resolve(root, name), oid, from: status === "R100" && isImage(fields[i]) ? resolve(root, fields[i]) : undefined });
   }
   const projects = snapshotProjects(root, cwd, candidates, revision, readGit);
   const literal = (path) => {
@@ -447,11 +454,12 @@ function snapshot(raw, root, cwd, inputs, revision) {
     return Boolean(readGit([...args, "--", `:(literal)${pathFrom(root, path)}`]));
   };
   const inScope = scopeMatcher(cwd, inputs, literal, projects);
+  const leftOut = (path) => [projects.projectRoot(dirname(path), here), here].some((anchor) => excluded(anchor, path, exclude));
   const blobs = new Map();
   const byFull = new Map();
   for (const { full, oid, from } of candidates) {
-    // a pure rename brings no new bytes into the scope, unless they come from outside it
-    if (inScope(full) && !(from && inScope(from))) {
+    // a pure rename brings no new bytes to the check, unless it left them out under the old name
+    if (inScope(full) && !(from && inScope(from) && !leftOut(from))) {
       blobs.set(pathFrom(here, full), oid);
       byFull.set(CASELESS ? full.toLowerCase() : full, oid);
     }
@@ -528,12 +536,12 @@ function literalRuns(paths) {
   return runs;
 }
 
-/** Read only regular package manifests above candidate images. Unstaged and untracked
- * manifests must not change exclusions, framework checks or package-relative output. */
+/** Read only regular package manifests above candidate images and their old names. Unstaged and
+ * untracked manifests must not change exclusions, framework checks or package-relative output. */
 function snapshotProjects(root, cwd, candidates, revision, readGit) {
   const paths = new Set();
-  for (const { full } of candidates) {
-    for (let dir = dirname(full); within(root, dir); dir = dirname(dir)) {
+  for (const file of candidates.flatMap(({ full, from }) => (from ? [full, from] : [full]))) {
+    for (let dir = dirname(file); within(root, dir); dir = dirname(dir)) {
       const path = pathFrom(root, join(dir, "package.json"));
       if (paths.has(path)) break; // its ancestors have already been added
       paths.add(path);

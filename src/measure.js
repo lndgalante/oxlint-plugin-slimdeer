@@ -16,7 +16,7 @@ import { physical, within } from "./paths.js";
 import { previewName } from "./previews.js";
 import { convertLine, progressLine, startLine } from "./progress.js";
 import { dependencies, projectRoot } from "./project.js";
-import { diskGlob, excluded, projectImages } from "./scan.js";
+import { diskGlob, excluded, off, projectImages } from "./scan.js";
 import { cached as inCache } from "./shrink.js";
 import { pathFrom, plain, printable } from "./text.js";
 
@@ -517,17 +517,6 @@ function collect(inputs, cwd, exclude, error, filesOnly, index, patterns) {
     if (!files.has(path)) builds.set(build, (builds.get(build) ?? 0) + 1);
   }
   return { files, builds: [...builds].map(([folder, images]) => ({ path: pathFrom(cwd, folder) || ".", images })) };
-}
-
-/**
- * Whether --exclude leaves a named path out: matched from its project's root, as the rule's option
- * is, or from the folder the check runs in, as it was typed; as spelled or as it is on disk, as the
- * rule does (a link, another letter case).
- */
-function off(exclude, path, root, cwd) {
-  if (exclude.length === 0) return false;
-  const real = physical(path);
-  return [root, cwd].some((anchor) => excluded(anchor, path, exclude) || excluded(physical(anchor), real, exclude));
 }
 
 /** An error as the lines show it: a cache folder's reason once, on its "measuring failed" line. */

@@ -328,7 +328,7 @@ async function measuring(o) {
   let paths = o.inputs.length ? o.inputs : ["."];
   let source;
   if (o.staged || o.since !== undefined) {
-    const found = changedImages(process.cwd(), { staged: o.staged, since: o.since, inputs: o.inputs });
+    const found = changedImages(process.cwd(), { staged: o.staged, since: o.since, inputs: o.inputs, exclude: settings.exclude });
     if (found.error) return fail(found.error, false);
     if (found.warning) warn(found.warning, o.github);
     if (found.index) settings.index = found.index;

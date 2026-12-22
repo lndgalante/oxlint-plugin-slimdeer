@@ -67,6 +67,17 @@ export function excluded(root, file, exclude = []) {
 }
 
 /**
+ * Whether --exclude leaves a named path out: matched from its project's root, as the rule's option
+ * is, or from the folder the check runs in, as it was typed; as spelled or as it is on disk, as the
+ * rule does (a link, another letter case).
+ */
+export function off(exclude, path, root, cwd) {
+  if (exclude.length === 0) return false;
+  const real = physical(path);
+  return [root, cwd].some((anchor) => excluded(anchor, path, exclude) || excluded(physical(anchor), real, exclude));
+}
+
+/**
  * Skip inferred paths only. An explicit file or starting folder bypasses its own name. With `github`,
  * a .github folder stays in: the commands check the images the repository's page shows (a README
  * screenshot, the social preview), which no linted code names.

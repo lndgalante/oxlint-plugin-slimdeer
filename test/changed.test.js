@@ -629,6 +629,13 @@ test("--since REF is incomplete when git can't read an untracked folder the chec
   }
   // nor outside the check's folder or pattern
   for (const args of [["src"], ["public/*.png"]]) assert.equal(since(...args).status, 0, args.join(" "));
+  // nor one --exclude leaves out, as in a check without --since
+  writeFileSync(join(dir, "public/new.png"), board(2));
+  for (const excluded of ["public/locked", "**/locked/**"]) {
+    const run = since("--exclude", excluded, "--json");
+    assert.equal(run.status, 1, run.stdout + run.stderr);
+    assert.deepEqual(JSON.parse(run.stdout).images.map(({ file }) => file), ["public/new.png"]);
+  }
 });
 
 test("since a ref, a pure rename brings an image into the checked folder, and one within it changes nothing", () => {
@@ -646,6 +653,28 @@ test("since a ref, a pure rename brings an image into the checked folder, and on
     assert.deepEqual(files("--since", since, "public"), ["public/hero.png"], since);
     // the whole project had both images before
     assert.deepEqual(files("--since", since), [], since);
+    // a check that leaves design out never measured hero.png there
+    assert.deepEqual(files("--since", since, "--exclude", "design"), ["public/hero.png"], since);
+  }
+});
+
+test("since a ref, a pure rename counts when the check never measured the old name", () => {
+  const dir = project({ images: [], files: {
+    "photo.jfif": board(1),
+    "apps/drafts/package.json": '{"name":"drafts"}',
+    "apps/drafts/src/new.png": board(2),
+    "apps/site/package.json": '{"name":"site"}',
+  } });
+  initRepo(dir);
+  git(dir, "mv", "photo.jfif", "photo.png");
+  mkdirSync(join(dir, "apps/site/public"));
+  git(dir, "mv", "apps/drafts/src/new.png", "apps/site/public/new.png");
+  git(dir, "commit", "-m", "move");
+  for (const since of ["HEAD^", "HEAD^..HEAD"]) {
+    // src is excluded from each package's own folder
+    const run = slimdeer(dir, "--check", "--json", "--since", since, "--exclude", "src");
+    assert.equal(run.status, 1, run.stderr);
+    assert.deepEqual(JSON.parse(run.stdout).images.map(({ file }) => file).sort(), ["apps/site/public/new.png", "photo.png"], since);
   }
 });
 
