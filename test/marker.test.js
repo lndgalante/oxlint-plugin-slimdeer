@@ -10,7 +10,7 @@ import { dimensions, kind, unsupported } from "../src/images.js";
 import { keepMetadata, keepOrientation, mark, marked } from "../src/marker.js";
 import { THRESHOLDS } from "../src/options.js";
 import { shrink } from "../src/shrink.js";
-import { board, checker, gradient, project, tight, withDiagram } from "./helpers.js";
+import { board, checker, cutPhoto, gradient, project, tight, withDiagram } from "./helpers.js";
 
 const fixture = (path) => readFileSync(new URL(`../example/${path}`, import.meta.url));
 const png = fixture("src/assets/crystal-ball.png");
@@ -375,6 +375,21 @@ test("a CMYK JPEG is left alone before starting the engine, and cached as skippe
   assert.equal(result.skipped, 1);
   assert.equal(result.failed, 0);
   assert.deepEqual(read(cacheDir(dir), key(cmyk)), { original: cmyk.length, skipped: why });
+});
+
+test("a JPEG cut short is turned down, not shrunk with the missing part gray, but one without its end marker alone is shrunk", () => {
+  const whole = compress(jpeg, 70);
+  // the end marker missing, or half of it
+  for (const cut of [2, 1]) assert.deepEqual(compress(jpeg.subarray(0, -cut), 70), whole, `${cut} bytes missing`);
+  // other data may follow the end marker
+  assert.deepEqual(compress(Buffer.concat([jpeg, Buffer.alloc(100)]), 70), whole);
+  for (const share of [0.3, 0.99]) {
+    assert.throws(() => compress(cutPhoto(share), 70), { message: "a damaged JPEG (cut short, so part of the picture is missing)", refused: true });
+  }
+  const dir = project({ images: [], files: { "half.jpg": cutPhoto() } });
+  const file = join(dir, "half.jpg");
+  assert.throws(() => shrink(file, file, 70), /^Error: a damaged JPEG/);
+  assert.deepEqual(readFileSync(file), cutPhoto());
 });
 
 test("anything else comes back unmarked, and nothing throws on junk", () => {

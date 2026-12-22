@@ -31,9 +31,9 @@ const REPORT_ROWS = 200;
 const REPORT_ERRORS = 10;
 // What images.js says of a file that isn't a PNG or JPEG.
 const NOT_IMAGE = "not a PNG or JPEG";
-// How the other reasons images.js's unsupported() gives start: a file a check finds again each time
-// (a Git LFS pointer, which git lfs pull fixes, has a line of its own).
-const REFUSED = [NOT_IMAGE, "unreadable header", "a damaged PNG", "a CMYK JPEG", "a grayscale PNG", "too large", "animation too large"];
+// How the other reasons images.js's unsupported() and engine.js give start: a file a check finds again
+// each time (a Git LFS pointer, which git lfs pull fixes, has a line of its own).
+const REFUSED = [NOT_IMAGE, "unreadable header", "a damaged PNG", "a damaged JPEG", "slimdeer can't read this image", "a CMYK JPEG", "a grayscale PNG", "too large", "animation too large"];
 
 /**
  * Checks images without rewriting them: 0 clean, 1 savings found, 2 incomplete or failed. The lines

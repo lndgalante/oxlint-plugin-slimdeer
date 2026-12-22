@@ -7,7 +7,7 @@ import { fill } from "../src/batch.js";
 import { cacheDir, convertKey, earlierKey, ENGINE, fileKey, key, legacyKey, read, reportable, RUN, write } from "../src/cache.js";
 import { compress } from "../src/engine.js";
 import { keepMetadata, mark } from "../src/marker.js";
-import { board, eslint, oxlint, oxlintSummary, slimdeer, project, withDiagram } from "./helpers.js";
+import { board, cutPhoto, eslint, oxlint, oxlintSummary, slimdeer, project, withDiagram } from "./helpers.js";
 
 test("cache readers reject invalid values and mismatched sizes, formats, targets and outcomes", () => {
   const dir = cacheDir(project({ images: [] }));
@@ -213,7 +213,7 @@ test("0.5.0's entries that --check would call invalid are measured again, not ca
   }
 });
 
-test("keys name cache format 4, or 5 for a PNG that holds a diagram, and the automatic target's names its floor; 0.5.0's and 0.6.9's keys named 3", () => {
+test("keys name cache format 4, or 5 where 0.7.0's result no longer holds, and the automatic target's names its floor; 0.5.0's and 0.6.9's keys named 3", () => {
   const bytes = Buffer.from("image");
   // the bytes, the engine, the target ("auto" for 0.5.0's automatic one) and the cache format
   const named = (target, format, image = bytes) => createHash("sha256").update(image).update(`\0${ENGINE}\0${target}\0${format}`).digest("hex");
@@ -224,6 +224,9 @@ test("keys name cache format 4, or 5 for a PNG that holds a diagram, and the aut
   const diagram = withDiagram(board());
   assert.equal(key(diagram), named("auto70", 5, diagram));
   assert.equal(key(diagram, 70), named(70, 5, diagram));
+  // a JPEG with no end marker may be cut short
+  assert.equal(key(cutPhoto(1)), named("auto70", 4, cutPhoto(1)));
+  assert.equal(key(cutPhoto()), named("auto70", 5, cutPhoto()));
   assert.equal(earlierKey(bytes, 70), named(70, 3));
   assert.equal(earlierKey(bytes), named("auto70", 3));
   assert.equal(legacyKey(bytes), named("auto", 3));

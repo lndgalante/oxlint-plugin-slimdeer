@@ -5,7 +5,8 @@
 // With a `format` ("webp", "avif"): { file, target, format } measures the file as that format, and
 // { file, target, format, out, mode } writes it as the command does (convert.js). { bytes, target,
 // mark } answers the API (api.js) for bytes sent along. A reply with an `error` the engine made has
-// `known` too when that is a known bug of the engine (known.js).
+// `known` too when that is a known bug of the engine (known.js), or `refused` when the engine turned
+// the image down.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parentPort, workerData } from "node:worker_threads";
@@ -87,9 +88,9 @@ function compressBytes(bytes, target, marking) {
   }
 }
 
-/** `reply` with `error` as a line says it, and the known bug it is, if it is one (known.js). */
+/** `reply` with `error` as a line says it, and what the engine says of it: `known`, a known bug (known.js), or `refused`. */
 function failed(reply, error) {
-  return { ...reply, error: plain(error), ...(error?.known && { known: error.known }) };
+  return { ...reply, error: plain(error), ...(error?.known && { known: error.known }), ...(error?.refused && { refused: true }) };
 }
 
 /**
@@ -110,7 +111,7 @@ function measureCopy(file, target, format, out) {
   try {
     copy = convert(bytes, format, target);
   } catch (error) {
-    return failed({ input, refused: error.refused === true }, error);
+    return failed({ input }, error);
   }
   const reply = { input, original: bytes.length, compressed: copy.output.length, outcome: copy.outcome, score: copy.score, target: copy.target };
   if (out === undefined || copy.outcome !== "hit") return reply;

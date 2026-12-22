@@ -6,7 +6,7 @@ import { availableParallelism, totalmem } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { threadId } from "node:worker_threads";
-import { belowFloor, convertKey, earlierKey, entryKind, floored, key, legacyKey, read, readFirst, reportable, RUN, valid, write } from "./cache.js";
+import { belowFloor, changed, convertKey, earlierKey, entryKind, floored, key, legacyKey, read, readFirst, reportable, RUN, valid, write } from "./cache.js";
 import { wasmModule } from "./engine.js";
 import { dimensions, kind, unsupported } from "./images.js";
 import { marked, restores } from "./marker.js";
@@ -167,11 +167,17 @@ async function measure(requests, progress, onStart) {
   }
 
   // a finished image's result, in its request's folders; returns what it could save
-  const record = ({ request, k, file }, result) => {
+  const record = ({ request, k, file, size }, result) => {
     const { dir, failures } = request;
     // the file changed or went away after it was queued: cache nothing, the next lint measures it again
     if (result.input !== k) {
       fail(file, "the file changed during measurement");
+      return 0;
+    }
+    if (result.refused) {
+      // the same on any machine, as unsupported()'s reasons are
+      write(dir, k, { original: size, skipped: result.error });
+      counts.skipped++;
       return 0;
     }
     if (result.error) {
@@ -303,11 +309,11 @@ function thresholds({ minSavedBytes = THRESHOLDS.minSavedBytes, minSavedPercent 
  * Copies an earlier version's result for `bytes` at `target` to its key `k` now, where what changed
  * since changes nothing for this image, so an upgrade measures again only the images it changes: the
  * result 0.6.0 to 0.6.9 kept (cache.js FORMAT 3), unless the command now keeps chunks of this PNG
- * (marker.js restores()); else, at the automatic target, 0.5.0's, unless the quality floor
- * (engine.js) turns it down. Whether it did. (A new engine leaves nothing to carry: remove it then.)
+ * (marker.js restores()) or even 0.7.0's no longer holds (cache.js changed()); else, at the automatic
+ * target, 0.5.0's, unless the quality floor (engine.js) turns it down. Whether it did. (A new engine leaves nothing to carry: remove it then.)
  */
 function carried(bytes, k, target, dir, failures) {
-  if (restores(bytes)) return false;
+  if (changed(bytes) || restores(bytes)) return false;
   let old = readFirst(earlierKey(bytes, target), { original: bytes.length }, dir, failures);
   if (!old && target === undefined) {
     old = readFirst(legacyKey(bytes), { original: bytes.length }, dir, failures);

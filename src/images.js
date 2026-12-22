@@ -72,6 +72,15 @@ export function* jpegSegments(bytes) {
   }
 }
 
+/** Whether a JPEG has no end marker (EOI) after its header: it is cut short, or lacks those two bytes alone. */
+export function unended(bytes) {
+  if (kind(bytes) !== "jpeg") return false;
+  let header = 2;
+  for (const { end } of jpegSegments(bytes)) header = end;
+  // a thumbnail in the header has an end marker of its own, and other data may follow the image's
+  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).lastIndexOf("ffd9", undefined, "hex") < header;
+}
+
 /** The data of a PNG's first chunk of this type before its image data, or null. */
 export function pngChunk(bytes, type) {
   for (const chunk of pngChunks(bytes)) {
@@ -169,7 +178,7 @@ export function unsupported(bytes) {
 /**
  * Why slimdeer's decoder would stop on a damaged PNG, or null: a header, palette or image-data chunk
  * cut short or failing its checksum. The decoder still reads a PNG with a broken checksum in any other
- * chunk, or one that ends after its image data, so those aren't damaged here.
+ * chunk, so that isn't damaged here. It finds other faults itself, like a missing IEND (engine.js).
  */
 function damaged(bytes) {
   for (const { type, data, crc } of pngChunks(bytes)) {

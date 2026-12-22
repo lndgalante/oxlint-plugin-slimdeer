@@ -6,7 +6,7 @@ import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
 import { cacheDir, key, read, write } from "../src/cache.js";
 import { floorLine } from "../src/rule.js";
-import { board, broken, eslint, eslintSummary, fade, flatJpeg, names, oxlint, oxlintSummary, plugin, slimdeer, project, tight } from "./helpers.js";
+import { board, broken, cutPhoto, eslint, eslintSummary, fade, flatJpeg, names, oxlint, oxlintSummary, plugin, slimdeer, project, starved, tight } from "./helpers.js";
 
 // ESLint 9.34 added --concurrency, its worker threads
 const [eslintMajor, eslintMinor] = JSON.parse(readFileSync(join(plugin, "node_modules", "eslint", "package.json"), "utf8")).version.split(".").map(Number);
@@ -67,6 +67,37 @@ test("a damaged PNG nobody names is skipped, so it fails no lint at \"error\", a
   assert.match(check.stdout, /1 file slimdeer can't take \(see above\); to leave it out, run: .*--exclude src\/cut\.png/);
 });
 
+test("so is an image only slimdeer's decoder finds broken, or a JPEG cut short", () => {
+  const photo = cutPhoto(1);
+  const garbled = Buffer.from(photo);
+  for (let i = 700; i < 5000; i += 3) garbled[i] = i;
+  const images = {
+    "src/data.png": broken(),
+    "src/no-end.png": board().subarray(0, -12),
+    "src/garbled.jpg": garbled,
+    "src/half.jpg": cutPhoto(),
+  };
+  const dir = project({ files: { "src/code.js": "export const a = 1;\n", ...images }, images: ["src/assets/crystal-ball.png"] });
+  const config = join(dir, ".oxlintrc.json");
+  writeFileSync(config, readFileSync(config, "utf8").replace('["warn",', '["error",'));
+  // exit 0, twice: measured, then read from the cache
+  for (const run of ["measured", "cached"]) assert.deepEqual(oxlint(dir, "src").found, [], run);
+  const check = slimdeer(dir, "--check", "src");
+  assert.equal(check.status, 2, check.stdout);
+  assert.match(check.stderr, /^src\/data\.png: slimdeer can't read this image, which may be damaged: Corrupt deflate stream/m);
+  assert.match(check.stderr, /^src\/no-end\.png: slimdeer can't read this image, which may be damaged: unexpected end of file$/m);
+  assert.match(check.stderr, /^src\/garbled\.jpg: slimdeer can't read this image, which may be damaged: /m);
+  assert.match(check.stderr, /^src\/half\.jpg: a damaged JPEG \(cut short, so part of the picture is missing\)$/m);
+  // the command it gives leaves them out
+  assert.match(check.stdout, /4 files slimdeer can't take \(see above\); to leave them out, run: .*(?: --exclude src\/\S+){4}$/m);
+  assert.equal(slimdeer(dir, "--check", "src", ...Object.keys(images).flatMap((image) => ["--exclude", image])).status, 1);
+  // code that names one is told, as for any image slimdeer skips
+  writeFileSync(join(dir, "src/code.js"), 'import "./half.jpg";\n');
+  const named = oxlint(dir, "src");
+  assert.deepEqual(named.found, []);
+  assert.match(named.stderr, /^slimdeer: skipped src\/half\.jpg: a damaged JPEG \(cut short, so part of the picture is missing\)$/m);
+});
+
 // the engine's words for its two known bugs (known.js), as 0.6.4 cached them too, and a panic of another kind
 const FLAT = "slimdeer couldn't compress this image: no such JPEG quality or table: Options { quality: 0, quant_table: Some(2), full_chroma: false, progressive: true }";
 
@@ -74,7 +105,7 @@ const PANIC = "slimdeer couldn't compress this image: unreachable (a bug in HeyD
 
 // a panic's words now, as a known bug keeps them, and the engine's on an image whose data is broken
 const STOPPED = "slimdeer couldn't compress this image: the engine stopped on this image (out of memory or a bug)";
-const BROKEN = "slimdeer couldn't compress this image: Corrupt deflate stream. BadZlibHeader";
+const BROKEN = "slimdeer can't read this image, which may be damaged: Corrupt deflate stream. BadZlibHeader";
 
 const KNOWN = [
   `slimdeer: public/flat.jpg: slimdeer 0.3.1 can't measure a flat-color JPEG (a known bug, reported with a fix: https://github.com/heydeer/slimdeer/pull/10). To stop seeing this, add "public/flat.jpg" to the rule's "exclude" option`,
@@ -88,17 +119,16 @@ test("a known bug of the engine is named once a run, with its report and the rul
   // slimdeer's engine fails on both at target 85 (known.js); if it ever stops, known.test.js says so
   const files = { "src/A.jsx": NAMING, "src/B.jsx": NAMING, "public/flat.jpg": flatJpeg(), "src/assets/fade.png": fade() };
   const dir = project({ files, options: { target: 85 }, images: [] });
-  // the engine fails on the third image another way, which no known bug explains, every run
+  // the engine can't read the third image, which is no bug of its own
   const other = join(dir, "src/assets/board.png");
   writeFileSync(other, broken());
   const once = (stderr, line) => stderr.split("\n").filter((each) => each === line).length;
   for (const run of ["measured", "read from the cache"]) {
     const { found, stderr } = oxlint(dir, "src");
-    assert.equal(found.length, 1, run);
-    assert.match(found[0].message, /this lint is incomplete.*board\.png.*Corrupt deflate/);
+    assert.deepEqual(found, [], run);
     for (const line of KNOWN) assert.equal(once(stderr, line), 1, `${run}\n${stderr}`);
-    // the engine's own words only for the failure no known bug explains
-    assert.equal(once(stderr, `slimdeer: src/assets/board.png: ${BROKEN}`), 1, `${run}\n${stderr}`);
+    // the engine's own words only for the image it can't read
+    assert.equal(once(stderr, `slimdeer: skipped src/assets/board.png: ${BROKEN}`), 1, `${run}\n${stderr}`);
     assert.deepEqual([stderr.includes(FLAT), stderr.includes(STOPPED), stderr.split(BROKEN).length], [false, false, 2], `${run}\n${stderr}`);
   }
   // the way out it gives works
@@ -398,9 +428,9 @@ test("a lint waiting for another one's batch says so", { timeout: 60_000 }, asyn
   assert.ok(seconds + 1.5 <= (performance.now() - start) / 1000, stderr);
 });
 
-test("an unexpected decoder failure prevents publishing a partial list for named and unreferenced inputs", () => {
-  for (const source of ['import "./broken.png";', "export const a = 1;"]) {
-    const dir = project({ files: { "src/code.js": source, "src/broken.png": broken() }, images: ["src/assets/crystal-ball.png"] });
+test("an engine that stops on an image prevents publishing a partial list for named and unreferenced inputs", () => {
+  for (const source of ['export const a = "/hero.png";', "export const a = 1;"]) {
+    const dir = project({ files: { "src/code.js": source }, images: ["src/assets/heart.png", "public/hero.png"] });
     for (const config of [".oxlintrc.json", "eslint.config.js"]) {
       const file = join(dir, config);
       writeFileSync(file, readFileSync(file, "utf8").replace('["warn",', '["error",'));
@@ -409,12 +439,12 @@ test("an unexpected decoder failure prevents publishing a partial list for named
     mkdirSync(cacheDir(dir), { recursive: true });
     for (const bin of ["oxlint/bin/oxlint", "eslint/bin/eslint.js"]) {
       writeFileSync(list, "{}");
-      const result = spawnSync(process.execPath, [join(plugin, "node_modules", bin), "--format", "json", "src"], { cwd: dir, encoding: "utf8" });
+      const result = starved(dir, join(plugin, "node_modules", bin), "--format", "json", "src");
       assert.equal(result.status, 1, result.stdout + result.stderr);
       const parsed = JSON.parse(result.stdout);
       const messages = parsed.diagnostics ?? parsed.flatMap((file) => file.messages);
       assert.equal(messages.length, 1, result.stdout);
-      assert.match(messages[0].message, /this lint is incomplete.*broken\.png.*Corrupt deflate/);
+      assert.match(messages[0].message, /this lint is incomplete.*hero\.png.*the engine stopped on this image/);
       assert.equal(existsSync(list), false);
     }
   }

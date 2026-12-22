@@ -1,7 +1,7 @@
 // Small projects in temporary directories, and the tools run on them.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after } from "node:test";
@@ -113,11 +113,20 @@ export function starved(cwd, script, ...args) {
 }
 
 /**
- * A 64 × 64 PNG whose image data isn't deflated, big enough to be measured (12 kB): slimdeer fails on
- * it at once, at any target, and no known bug explains it.
+ * A 64 × 64 PNG whose image data isn't deflated, though its checksum holds, big enough to be measured
+ * (12 kB): only slimdeer's decoder finds that it can't read it.
  */
 export function broken() {
   return Buffer.concat([board().subarray(0, 33), chunk("IDAT", Buffer.alloc(12000, "not deflated ")), chunk("IEND", Buffer.alloc(0))]);
+}
+
+/**
+ * example/public/photo.jpg cut short after `share` of its bytes, as a stopped download leaves it: slimdeer
+ * would fill the rest with gray.
+ */
+export function cutPhoto(share = 0.5) {
+  const photo = readFileSync(join(example, "public/photo.jpg"));
+  return photo.subarray(0, Math.floor(photo.length * share));
 }
 
 /** The image names the warnings start with, sorted. */

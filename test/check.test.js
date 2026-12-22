@@ -509,13 +509,18 @@ test("check copies successful local results into a requested shared cache, but k
   assert.deepEqual(JSON.parse(readFileSync(join(dir, ".slimdeer", `${k}.json`), "utf8")), entry);
 
   // a failure no known bug explains stays local, kept for that run alone
-  const damaged = join(dir, "src/assets/broken.png");
-  writeFileSync(damaged, broken());
-  const failureKey = key(broken(), 90);
-  const failed = check(dir, damaged, "--target", "90", "--cache-dir", ".slimdeer");
+  const hero = join(dir, "hero.png");
+  copyFileSync(join(plugin, "example/public/hero.png"), hero);
+  const failureKey = key(readFileSync(hero));
+  const failed = starved(dir, join(plugin, "bin", "slimdeer.js"), "--check", hero, "--cache-dir", ".slimdeer");
   assert.equal(failed.status, 2, failed.stderr);
   assert.equal(existsSync(join(dir, ".slimdeer", `${failureKey}.json`)), false);
   assert.match(JSON.parse(readFileSync(join(cacheDir(dir), `${failureKey}.json`), "utf8")).run, /^\d+@\d+$/);
+
+  // an image the engine can't read is the same on every machine
+  writeFileSync(join(dir, "broken.png"), broken());
+  assert.equal(check(dir, "broken.png", "--cache-dir", ".slimdeer").status, 2);
+  assert.match(JSON.parse(readFileSync(join(dir, ".slimdeer", `${key(broken())}.json`), "utf8")).skipped, /^slimdeer can't read this image/);
 });
 
 test("directory checks include symlinked images and report dangling image links", (t) => {
