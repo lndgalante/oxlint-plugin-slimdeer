@@ -139,6 +139,8 @@ Shrinking keeps file names and formats, and the metadata that says how to show t
 
 It also keeps the editable diagram that draw.io and Excalidraw store in a PNG (a text chunk named `mxfile`, `mxGraphModel` or `application/vnd.excalidraw+json`), so a shrunk `.drawio.png` or `.excalidraw.png` still opens in its editor. The sizes and savings count the diagram.
 
+A PNG with 16 bits a channel comes out with 8, as many as most screens show. If code reads the pixels as data, as with a height or displacement map, leave the image out with `--exclude` and the rule's `exclude` option.
+
 It drops all other metadata: the rest of EXIF (GPS, camera, dates), XMP, IPTC, comments and other text chunks, timestamps, and a PNG's background color. It writes a `pngdeer <size>` mark so the lint rule never flags the image again.
 
 For scripts and build steps that write images themselves, the same shrink is an [API](api.md) that takes and returns bytes.
@@ -160,7 +162,7 @@ For scripts and build steps that write images themselves, the same shrink is an 
 | `version` | string | The plugin's version. |
 | `input`, `output` | string | `IMAGE` and `OUT`, as given. |
 | `outcome` | string or null | `"hit"`, `"lossless"` or `"exact"` when `OUT` is the shrink; `"miss"` (no smaller file reaches the target), `"original"` (slimdeer can't make it smaller) or `"marked"` (the command's own output) when `OUT` is the image copied as it is. Null on an error. |
-| `score` | number or null | The SSIMULACRA2 quality of the shrink, 0–100; on a `"miss"`, the best a smaller file reached; `100` for `"original"`. Null for `"marked"` and on an error. |
+| `score` | number or null | The SSIMULACRA2 quality of the shrink, 0–100; on a `"miss"`, the best a smaller file reached; `100` for `"original"`, `"lossless"` and `"exact"`. Null for `"marked"` and on an error. |
 | `original`, `compressed` | bytes or null | The image's size, and `OUT`'s. Null on an error. |
 | `copiedAsIs` | boolean | `OUT` holds the image's own bytes. |
 | `kept` | string or null | Where the command kept what was at `OUT` (a file git can't restore), from the current folder. |

@@ -4,7 +4,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { dimensions, kind, unended } from "./images.js";
+import { deep, dimensions, kind, unended } from "./images.js";
 import { holdsDiagram, losesProfile, marked } from "./marker.js";
 
 const keys = new Map(); // image path -> file metadata and content key, so images aren't re-read on every keystroke
@@ -70,12 +70,12 @@ export function key(bytes, target) {
 }
 
 /**
- * Whether what 0.7.0 and earlier measured for an image no longer holds: a PNG whose diagram a shrink
- * now keeps, a JPEG whose color profile it now keeps (marker.js), or one with no end marker, which may
- * be cut short (engine.js).
+ * Whether what 0.7.0 and earlier measured for an image no longer holds: a shrink now keeps a PNG's
+ * diagram and more JPEGs' color profile (marker.js), is never exact for a PNG with 16 bits a channel,
+ * and turns down a JPEG cut short, which has no end marker (engine.js).
  */
 export function changed(bytes) {
-  return holdsDiagram(bytes) || losesProfile(bytes) || unended(bytes);
+  return holdsDiagram(bytes) || losesProfile(bytes) || deep(bytes) || unended(bytes);
 }
 
 /** The key 0.6.0 to 0.6.9 gave an image's bytes at `target`, under FORMAT 3: batch.js carries over what 4 doesn't change. */
@@ -198,6 +198,11 @@ export function floored(entry, target, thresholds) {
 /** Whether an outcome is a file slimdeer would write: one that reached the target, or kept every pixel. */
 export function saves(outcome) {
   return outcome === "hit" || outcome === "exact" || outcome === "lossless";
+}
+
+/** The score to give for a result: 100 when it kept every pixel, as the engine gives that of the lossy file it tried. */
+export function scoreOf({ outcome, score }) {
+  return outcome === "exact" || outcome === "lossless" ? 100 : score;
 }
 
 /** Whether an entry is a saving the rule reports: smaller at the target, by both thresholds. */

@@ -67,7 +67,7 @@ Resolves the file slimdeer would write for `input` (a `Uint8Array` or `Buffer` h
 
 | `outcome` | `output` |
 |---|---|
-| `"hit"` | A smaller file that reaches the target. |
+| `"hit"` | A smaller file that reaches the target. A PNG with 16 bits a channel comes out with 8, so it is never `"exact"`. |
 | `"lossless"`, `"exact"` | A smaller file that keeps every pixel. |
 | `"miss"` | No smaller file reaches the target: the best file the engine found, which scores below it (`score`). The command leaves the image as it is instead; keep this one only if its `score` is good enough for you. |
 | `"original"` | The input itself: slimdeer can't make the file smaller (with the mark, on some tiny files). |

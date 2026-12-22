@@ -5,6 +5,7 @@
 import { existsSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { eachImage } from "./batch.js";
+import { scoreOf } from "./cache.js";
 import { readFlagged } from "./flagged.js";
 import { restorable } from "./git.js";
 import { knownLine } from "./known.js";
@@ -113,7 +114,7 @@ function asJson({ input, error, outcome, score, original, written, copied }, out
     input,
     output,
     outcome: failed ? null : outcome,
-    score: failed ? null : score,
+    score: failed ? null : scoreOf({ outcome, score }),
     original: failed ? null : original,
     compressed: failed ? null : (written ?? original),
     copiedAsIs: copied === true,

@@ -307,6 +307,30 @@ export function mosaic() {
   return Buffer.concat([SIGNATURE, chunk("IHDR", fields), chunk("IDAT", deflateSync(raw, { level: 9 })), chunk("IEND", Buffer.alloc(0))]);
 }
 
+/** A 160 × 120 PNG of one `type`, its rows filled by `write(raw, at, x, y)`, `size` bytes a pixel, `depth` bits a sample. */
+function plot(type, depth, size, write) {
+  const [width, height] = [160, 120];
+  const raw = Buffer.alloc((width * size + 1) * height);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) write(raw, y * (width * size + 1) + 1 + x * size, x, y);
+  }
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([depth, type], 8);
+  return Buffer.concat([SIGNATURE, chunk("IHDR", header), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+}
+
+/** A soft black shadow, whose shrink keeps every pixel though the engine gives it the score of a lossy file. */
+export function shadow() {
+  return plot(6, 8, 4, (raw, at, x, y) => (raw[at + 3] = Math.round(255 * Math.exp(-((x - 80) ** 2 + (y - 60) ** 2) / 1200))));
+}
+
+/** A height map: gray at 16 bits a channel, each pixel another level. */
+export function heights() {
+  return plot(0, 16, 2, (raw, at, x, y) => raw.writeUInt16BE(Math.round(((x + y * 160) * 65535) / (160 * 120)), at));
+}
+
 /** A 320 × 240 RGBA gradient fading to transparent, as a PNG. */
 export function fade() {
   const [width, height] = [320, 240];

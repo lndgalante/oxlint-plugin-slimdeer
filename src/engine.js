@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { compress as compressPng, compress_avif as compressAvif, compress_jpeg as compressJpeg, compress_webp as compressWebp, initSync } from "../engine/slimdeer_wasm.js";
 import { belowFloor, FLOOR } from "./cache.js";
-import { kind, unended } from "./images.js";
+import { deep, kind, unended } from "./images.js";
 import { knownBug } from "./known.js";
 
 let started = false;
@@ -139,6 +139,9 @@ function run(bytes, target) {
     throw refusal(`slimdeer can't read this image, which may be damaged: ${error.message.replace("not a JPEG slimdeer can read: ", "")}`);
   }
   const { output, report } = take(out, type);
+  // a copy exact at 8 bits a channel isn't one of 16; its score is that of the search, which may have
+  // fallen short of the target that the copy itself reaches
+  if (report.outcome === "exact" && deep(bytes)) return { output, outcome: "hit", score: Math.max(report.score, target ?? FLOOR) };
   return { output, outcome: report.outcome, score: report.score };
 }
 

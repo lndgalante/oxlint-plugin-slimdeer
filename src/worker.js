@@ -10,7 +10,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parentPort, workerData } from "node:worker_threads";
-import { convertKey, key, reportable } from "./cache.js";
+import { convertKey, key, reportable, scoreOf } from "./cache.js";
 import { convertImage } from "./convert.js";
 import { compress, convert, setWasmModule, trapped } from "./engine.js";
 import { kind, refuse } from "./images.js";
@@ -82,7 +82,7 @@ function compressBytes(bytes, target, marking) {
     if (outcome === "original") return original;
     const file = finalBytes(bytes, { output, outcome }, marking);
     // a miss is the caller's to judge, whatever its size
-    return outcome !== "miss" && file.length >= bytes.length ? original : { output: file, outcome, score };
+    return outcome !== "miss" && file.length >= bytes.length ? original : { output: file, outcome, score: scoreOf({ outcome, score }) };
   } catch (error) {
     return failed({}, error);
   }

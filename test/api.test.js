@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url";
 import { close, compress, marked } from "../src/api.js";
 import { compress as engine } from "../src/engine.js";
 import { keepMetadata, mark } from "../src/marker.js";
-import { checker, flatJpeg, plugin, project, starved, withDiagram } from "./helpers.js";
+import { checker, flatJpeg, heights, plugin, project, shadow, slimdeer, starved, withDiagram } from "./helpers.js";
 
 const fixture = (path) => readFileSync(join(plugin, "example", path));
 // sRGB, gAMA and pHYs, which the command keeps
@@ -48,6 +48,24 @@ test("an image slimdeer can't make smaller comes back as it is", async () => {
   const flow = withDiagram(checker(), 50_000);
   const kept = await compress(flow);
   assert.deepEqual([kept.outcome, kept.compressed], ["original", flow.length]);
+});
+
+test("a shrink that keeps every pixel scores 100, and one of a 16-bit PNG, cut to 8 bits, isn't called exact", async () => {
+  const [soft, map] = [shadow(), heights()];
+  assert.ok(engine(soft).score < 100, "the engine gives the score of the lossy file it tried");
+  const exact = await compress(soft);
+  assert.deepEqual([exact.outcome, exact.score], ["exact", 100]);
+  const cut = await compress(map);
+  assert.deepEqual([cut.outcome, map[24], cut.output[24]], ["hit", 16, 8]);
+  // the command says the same
+  const dir = project({ images: [], files: { "soft.png": soft, "map.png": map } });
+  const run = (image) => slimdeer(dir, image, "-o", `out-${image}`, "--json");
+  const { outcome, score } = JSON.parse(run("soft.png").stdout);
+  assert.deepEqual([outcome, score], ["exact", 100]);
+  const said = run("map.png");
+  assert.equal(JSON.parse(said.stdout).outcome, "hit");
+  assert.match(said.stderr, /^map\.png → out-map\.png: .* smaller, quality \d+\/100: looks identical, 8 bits a channel instead of 16\)$/m);
+  assert.doesNotMatch(slimdeer(dir, "--check", "map.png").stdout, /lossless/);
 });
 
 test("arguments it can't take are TypeErrors, an image it can't take an Error, and a known bug says which", async () => {

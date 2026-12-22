@@ -7,7 +7,7 @@ import { fill } from "../src/batch.js";
 import { cacheDir, convertKey, earlierKey, ENGINE, fileKey, key, legacyKey, read, reportable, RUN, write } from "../src/cache.js";
 import { compress } from "../src/engine.js";
 import { keepMetadata, mark } from "../src/marker.js";
-import { board, cutPhoto, eslint, oxlint, oxlintSummary, slimdeer, project, withDiagram } from "./helpers.js";
+import { board, cutPhoto, eslint, heights, oxlint, oxlintSummary, slimdeer, project, withDiagram } from "./helpers.js";
 
 test("cache readers reject invalid values and mismatched sizes, formats, targets and outcomes", () => {
   const dir = cacheDir(project({ images: [] }));
@@ -224,6 +224,7 @@ test("keys name cache format 4, or 5 where 0.7.0's result no longer holds, and t
   const diagram = withDiagram(board());
   assert.equal(key(diagram), named("auto70", 5, diagram));
   assert.equal(key(diagram, 70), named(70, 5, diagram));
+  assert.equal(key(heights()), named("auto70", 5, heights()));
   // a JPEG with no end marker may be cut short
   assert.equal(key(cutPhoto(1)), named("auto70", 4, cutPhoto(1)));
   assert.equal(key(cutPhoto()), named("auto70", 5, cutPhoto()));

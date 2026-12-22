@@ -3,7 +3,7 @@ import { accessSync, chmodSync, closeSync, constants, fsyncSync, lstatSync, open
 import { basename, dirname, join, resolve } from "node:path";
 import { cacheDir, floored, key, localCache, makeDir, readFirst, saves, valid } from "./cache.js";
 import { compress } from "./engine.js";
-import { dimensions, kind, refuse } from "./images.js";
+import { deep, dimensions, kind, refuse } from "./images.js";
 import { finalBytes, marked } from "./marker.js";
 import { inside, physical } from "./paths.js";
 import { projectRoot } from "./project.js";
@@ -101,7 +101,8 @@ export function shrink(input, output, target, lint, committed, reviewed) {
     }
   }
   const quality = outcome === "hit" ? `quality ${Math.round(score)}/100: looks ${looks(score)}` : "lossless: looks identical";
-  const text = `${size(bytes.length)} → ${size(result.length)} (${smaller(bytes.length, result.length)}% smaller, ${quality})`;
+  const depth = deep(bytes) && !deep(result) ? ", 8 bits a channel instead of 16" : "";
+  const text = `${size(bytes.length)} → ${size(result.length)} (${smaller(bytes.length, result.length)}% smaller, ${quality}${depth})`;
   return { text, outcome, score, original: bytes.length, written: result.length, ...(before && { before }), ...(!inPlace && { previewHash: digest(result) }), ...(kept && { kept }) };
 }
 

@@ -90,6 +90,11 @@ export function pngChunk(bytes, type) {
   return null;
 }
 
+/** Whether an image is a PNG with 16 bits a channel. slimdeer reads such pixels as 8 bits, all that screens show. */
+export function deep(bytes) {
+  return kind(bytes) === "png" && bytes[24] === 16;
+}
+
 /** Whether an image of `type` may hold transparent pixels: a PNG with an alpha channel, or a tRNS chunk. */
 export function transparent(bytes, type) {
   return type === "png" && (bytes[25] === 4 || bytes[25] === 6 || pngChunk(bytes, "tRNS") !== null);
