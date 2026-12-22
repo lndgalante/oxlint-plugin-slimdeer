@@ -129,6 +129,37 @@ export function cutPhoto(share = 0.5) {
   return photo.subarray(0, Math.floor(photo.length * share));
 }
 
+/**
+ * The JPEG `bytes` with a color profile called `name`, in two segments, the second part first: of
+ * Display P3's red and green unless `red` and `green` say another X for each.
+ */
+export function withProfile(bytes, name, { red = 0.515, green = 0.292 } = {}) {
+  const color = (x) => {
+    const data = Buffer.alloc(20);
+    data.write("XYZ ", 0, "latin1");
+    data.writeInt32BE(Math.round(x * 65536), 8);
+    return data;
+  };
+  const tags = { desc: Buffer.concat([Buffer.from("mluc"), Buffer.from(name, "utf16le").swap16()]), rXYZ: color(red), gXYZ: color(green) };
+  const table = Buffer.alloc(4 + 12 * 3);
+  table.writeUInt32BE(3, 0);
+  let offset = 128 + table.length;
+  Object.entries(tags).forEach(([tag, data], i) => {
+    table.write(tag, 4 + 12 * i, "latin1");
+    table.writeUInt32BE(offset, 8 + 12 * i);
+    table.writeUInt32BE(data.length, 12 + 12 * i);
+    offset += data.length;
+  });
+  const icc = Buffer.concat([Buffer.alloc(128), table, ...Object.values(tags)]);
+  const segment = (part, data) => {
+    const head = Buffer.from("\xff\xe2\0\0ICC_PROFILE\0\0\x02", "latin1");
+    head.writeUInt16BE(head.length + data.length - 2, 2);
+    head[16] = part;
+    return Buffer.concat([head, data]);
+  };
+  return Buffer.concat([bytes.subarray(0, 2), segment(2, icc.subarray(150)), segment(1, icc.subarray(0, 150)), bytes.subarray(2)]);
+}
+
 /** The image names the warnings start with, sorted. */
 export const names = ({ found }) => found.map((d) => d.message.split(" ")[0]).sort();
 

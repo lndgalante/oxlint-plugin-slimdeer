@@ -4,13 +4,13 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { crc32, deflateRawSync, deflateSync } from "node:zlib";
 import { fill } from "../src/batch.js";
-import { cacheDir, key, read, reportable } from "../src/cache.js";
+import { cacheDir, earlierKey, key, read, reportable, write } from "../src/cache.js";
 import { compress } from "../src/engine.js";
-import { dimensions, kind, unsupported } from "../src/images.js";
-import { keepMetadata, keepOrientation, mark, marked } from "../src/marker.js";
+import { dimensions, jpegSegments, kind, unsupported } from "../src/images.js";
+import { keepMetadata, keepOrientation, losesProfile, mark, marked } from "../src/marker.js";
 import { THRESHOLDS } from "../src/options.js";
 import { shrink } from "../src/shrink.js";
-import { board, checker, cutPhoto, gradient, project, tight, withDiagram } from "./helpers.js";
+import { board, checker, cutPhoto, gradient, project, tight, withDiagram, withProfile } from "./helpers.js";
 
 const fixture = (path) => readFileSync(new URL(`../example/${path}`, import.meta.url));
 const png = fixture("src/assets/crystal-ball.png");
@@ -336,6 +336,32 @@ test("a JPEG keeps its pixel density, from JFIF or else Exif, in the engine's JF
     assert.deepEqual(density(keepMetadata(exif, output)), [2, 300, 300], order);
   }
   assert.deepEqual(keepMetadata(jpeg, output), output);
+});
+
+test("a JPEG keeps a wide-gamut color profile with sRGB in its name, at the size the lint measured", async () => {
+  const profile = (bytes) => [...jpegSegments(bytes)].filter(({ marker }) => marker === 0xe2).map(({ data }) => Buffer.from(data));
+  const canvas = withProfile(jpeg, "Display P3 Gamut with sRGB Transfer");
+  const shrunk = compress(canvas, 70).output;
+  assert.equal(profile(shrunk).length, 0, "the engine drops it");
+  const kept = keepMetadata(canvas, shrunk);
+  assert.deepEqual(profile(kept), profile(canvas));
+  assert.equal(keepMetadata(canvas, kept).length, kept.length, "it is added once");
+  // JFIF stays first, and the mark goes after them
+  assert.equal(kept[3], 0xe0);
+  assert.equal(marked(mark(kept)), true);
+  assert.deepEqual(profile(mark(kept)), profile(canvas));
+  const dir = project({ images: [], files: { "canvas.jpg": canvas } });
+  const file = join(dir, "canvas.jpg");
+  // as 0.7.0 left it, without the profile
+  write(cacheDir(dir), earlierKey(canvas, 70), { original: canvas.length, compressed: shrunk.length, outcome: "hit", score: 70 });
+  assert.equal((await fill({ dir: cacheDir(dir), target: 70, files: [file] })).computed, 1);
+  assert.equal(read(cacheDir(dir), key(canvas, 70)).compressed, mark(kept).length);
+  // sRGB's own is still left out, as browsers assume it
+  const srgb = withProfile(jpeg, "sRGB IEC61966-2.1", { red: 0.436, green: 0.385 });
+  assert.equal(losesProfile(srgb), false);
+  assert.equal(keepMetadata(srgb, shrunk).length, shrunk.length);
+  // the engine keeps one with another name
+  assert.equal(losesProfile(withProfile(jpeg, "Display P3")), false);
 });
 
 test("a grayscale PNG with a color profile is left alone, as slimdeer's output can look darker", () => {

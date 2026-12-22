@@ -8,7 +8,7 @@
 // engine drops that says how to show the image, or lets draw.io or Excalidraw open it again
 // (keepMetadata()).
 import { crc32 } from "node:zlib";
-import { jpegSegments, kind, pngChunk, pngChunks } from "./images.js";
+import { jpegFrame, jpegSegments, kind, pngChunk, pngChunks } from "./images.js";
 
 const LABEL = /^(?:pngdeer|slimdeer) (\d+)$/;
 // where a PNG's IHDR ends: 8 bytes of signature, 25 of IHDR
@@ -38,12 +38,8 @@ export function mark(bytes) {
   const text = Buffer.from(`pngdeer ${bytes.length}`, "latin1");
   if (type === "png") return insert(bytes, markAt(bytes), "tEXt", Buffer.concat([Buffer.from("Software\0", "latin1"), text]));
   if (type === "jpeg") {
-    // a COM segment after SOI and the APPn segments, which JFIF and Exif readers expect first
-    let pos = 2;
-    for (const { marker, end } of jpegSegments(bytes)) {
-      if (marker < 0xe0 || marker > 0xef) break;
-      pos = end;
-    }
+    // a COM segment after the APPn segments, which JFIF and Exif readers expect first
+    const pos = afterApps(bytes);
     const segment = Buffer.alloc(4 + text.length);
     segment.writeUInt16BE(0xfffe, 0);
     segment.writeUInt16BE(2 + text.length, 2);
@@ -56,12 +52,12 @@ export function mark(bytes) {
 /**
  * The engine's `output` for the image `input` with what the command keeps put back (docs/cli.md): for
  * a PNG, its eXIf turn (keepOrientation()), the CHUNKS chunks and the diagram it holds (diagrams());
- * for a JPEG, its pixel density.
+ * for a JPEG, its pixel density and the color profile the engine takes for sRGB's (losesProfile()).
  */
 export function keepMetadata(input, output) {
   const type = kind(output);
   if (type !== kind(input)) return output;
-  if (type === "jpeg") return keepDensity(input, output);
+  if (type === "jpeg") return keepDensity(input, keepProfile(input, output));
   return type === "png" ? keepChunks(input, keepOrientation(input, output)) : output;
 }
 
@@ -130,6 +126,60 @@ function keepChunks(input, output) {
   // before the image data, where draw.io stops reading, and in their order, as each editor opens the first
   for (const { type, data } of diagrams(input).reverse()) result = afterHeader(result, type, Buffer.from(data));
   return result;
+}
+
+/** The JPEG `output` with the color profile of `input` that the engine wrongly dropped (losesProfile()). */
+function keepProfile(input, output) {
+  if (!losesProfile(input) || profileSegments(output).length) return output;
+  const at = afterApps(output);
+  const segments = profileSegments(input).map(({ data, end }) => input.subarray(end - data.length - 4, end));
+  return Buffer.concat([output.subarray(0, at), ...segments, output.subarray(at)]);
+}
+
+/**
+ * Whether `bytes` is a JPEG whose color profile the engine drops though its colors need it. The engine
+ * takes any profile with "sRGB" in its name for sRGB, which browsers assume without one; Chrome names
+ * Display P3 "Display P3 Gamut with sRGB Transfer".
+ */
+export function losesProfile(bytes) {
+  if (kind(bytes) !== "jpeg") return false;
+  const icc = Buffer.concat(profileSegments(bytes).sort((a, b) => a.data[12] - b.data[12]).map(({ data }) => data.subarray(14)));
+  const name = profileTag(icc, "desc")?.toString("latin1").replaceAll("\0", "");
+  if (!name?.includes("sRGB")) return false;
+  // the X of its red and green: 0.436 and 0.385 in sRGB; 0.515 and 0.292 in Display P3, the nearest other
+  return [["rXYZ", 0.436], ["gXYZ", 0.385]].some(([tag, srgb]) => {
+    const color = profileTag(icc, tag);
+    return color?.length >= 12 && Math.abs(color.readInt32BE(8) / 65536 - srgb) > 0.04;
+  });
+}
+
+/** Whether `bytes` is a grayscale JPEG with a color profile, which its WebP or AVIF, a color image, can't use. */
+export function grayProfile(bytes) {
+  return kind(bytes) === "jpeg" && jpegFrame(bytes)?.[2] === 1 && profileSegments(bytes).length > 0;
+}
+
+/** The segments of a JPEG that hold its color profile, each a part of it: byte 12 of its data says which. */
+function profileSegments(jpeg) {
+  return [...jpegSegments(jpeg)].filter(({ marker, data }) => marker === 0xe2 && Buffer.from(data.subarray(0, 12)).toString("latin1") === "ICC_PROFILE\0");
+}
+
+/** The data of the tag `name` in an ICC profile, or undefined. */
+function profileTag(icc, name) {
+  // a count at 128, then 12 bytes a tag: its name, where its data is and how long
+  for (let at = 132; at + 12 <= icc.length && at < 132 + 12 * icc.readUInt32BE(128); at += 12) {
+    if (icc.toString("latin1", at, at + 4) === name) return icc.subarray(icc.readUInt32BE(at + 4), icc.readUInt32BE(at + 4) + icc.readUInt32BE(at + 8));
+  }
+  return undefined;
+}
+
+/** Where a JPEG's APPn segments end, right after SOI. */
+function afterApps(jpeg) {
+  let pos = 2;
+  for (const { marker, end } of jpegSegments(jpeg)) {
+    if (marker < 0xe0 || marker > 0xef) break;
+    pos = end;
+  }
+  return pos;
 }
 
 /**

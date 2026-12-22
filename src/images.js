@@ -198,7 +198,7 @@ export function refuse(bytes) {
 }
 
 /** Width, height and component count of a JPEG's frame header, or null if unreadable. */
-function jpegFrame(bytes) {
+export function jpegFrame(bytes) {
   // a JPEG's frame header: SOF0–SOF15 but DHT, JPG and DAC, before the scan
   for (const { marker, data } of jpegSegments(bytes)) {
     if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker) && data.length >= 6) {

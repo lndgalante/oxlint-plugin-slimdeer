@@ -38,6 +38,8 @@ When you use `--check --staged --format webp` or `avif`, Git's index supplies th
 | Already shrunk by this command (marked) | `leftOut` | Convert the uncompressed original from git history. |
 | Animated PNG | `leftOut` | Keep as PNG. |
 | PNG turned by eXIf orientation | `leftOut` | Shrink in place as PNG (slimdeer#11). |
+| JPEG whose wide-gamut profile has "sRGB" in its name (as in a photo saved from a Chrome canvas) | `leftOut` | Shrink in place as JPEG: the copy would lose the profile. |
+| Grayscale JPEG with a color profile | `leftOut` | Shrink in place as JPEG: Chrome can't show its AVIF, and can show its WebP darker or lighter. |
 | Too wide/tall for WebP (> 16,383 px a side) | `leftOut` | Keep or try AVIF. |
 | Too large for AVIF (> 24 MP) | `leftOut` | Keep or try WebP. |
 | Next.js `app/` metadata image (`opengraph-image`, `icon`, etc.) | `leftOut` | Keep as PNG/JPEG. |

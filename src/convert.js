@@ -7,7 +7,7 @@ import { cacheDir, convertKey, FLOOR, key, readFirst, reportable, saves, valid }
 import { compress, convert } from "./engine.js";
 import { dimensions, kind, refuse } from "./images.js";
 import { knownFailure, knownLine } from "./known.js";
-import { finalBytes, marked, turned } from "./marker.js";
+import { finalBytes, grayProfile, losesProfile, marked, turned } from "./marker.js";
 import { THRESHOLDS } from "./options.js";
 import { physical, within } from "./paths.js";
 import { dependencies, nextMetadata, projectRoot } from "./project.js";
@@ -51,6 +51,8 @@ export function leftOut(bytes, file, format, root, depends = dependencies) {
   if (marked(bytes)) return MARKED;
   if (frames > 1) return { kind: "animated", reason: `animated PNGs can't be written as ${name} yet` };
   if (turned(bytes)) return { kind: "turned", reason: `its eXIf data turns it, and the ${name} file would show it unturned; shrink it as PNG instead` };
+  if (losesProfile(bytes)) return { kind: "profile", reason: `the ${name} file would lose its color profile, and its colors would look duller; shrink it as JPEG instead` };
+  if (grayProfile(bytes)) return { kind: "gray", reason: `a grayscale JPEG with a color profile, which ${format === "avif" ? "Chrome can't show" : "can look darker or lighter"} as ${name}; shrink it as JPEG instead` };
   // rounded up, so an image just over the limit doesn't read as 24.0 MP
   if (format === "avif" && width * height > AVIF_MAX_PIXELS) return { kind: "size", reason: `too large for AVIF: ${(Math.ceil((width * height) / 1e5) / 10).toFixed(1)} MP, at most ${AVIF_MAX_PIXELS / 1e6}` };
   if (format === "webp" && Math.max(width, height) > WEBP_MAX_SIDE) return { kind: "size", reason: `too wide or tall for WebP: at most ${WEBP_MAX_SIDE.toLocaleString("en-US")} pixels a side` };

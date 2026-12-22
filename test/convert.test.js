@@ -11,7 +11,7 @@ import { compress, convert } from "../src/engine.js";
 import { knownLine } from "../src/known.js";
 import { keepMetadata, mark, turned } from "../src/marker.js";
 import { looks, pathFrom, reviewCommand, shrinkCommand, size, smaller } from "../src/text.js";
-import { animate, checker, chunk, gradient, grayWithProfile, mosaic, project, turn } from "./helpers.js";
+import { animate, checker, chunk, gradient, grayWithProfile, mosaic, project, turn, withProfile } from "./helpers.js";
 
 const SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const ANIMATED = (name) => `animated PNGs can't be written as ${name} yet`;
@@ -82,6 +82,16 @@ test("an image is left out for the first reason that holds, in the words the com
     assert.equal(leftOut(mark(animate(png)), file, format, dir).kind, "marked");
     assert.equal(leftOut(turn(animate(png), 6), file, format, dir).kind, "animated");
   }
+  // a JPEG's color profile that a copy would lose, or that browsers can't use in it
+  const photo = readFileSync(new URL("../example/public/photo.jpg", import.meta.url));
+  const canvas = withProfile(photo, "Display P3 Gamut with sRGB Transfer");
+  assert.deepEqual(leftOut(canvas, file, "webp", dir), { kind: "profile", reason: "the WebP file would lose its color profile, and its colors would look duller; shrink it as JPEG instead" });
+  for (const kept of [photo, withProfile(photo, "Display P3")]) assert.equal(leftOut(kept, file, "avif", dir), null);
+  const gray = Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0, 16, 0, 16, 1, 1, 0x11, 0, 0xff, 0xda, 0, 2, 0xff, 0xd9]);
+  assert.equal(leftOut(gray, file, "avif", dir), null);
+  const profiled = withProfile(gray, "Generic Gray Profile");
+  assert.deepEqual(leftOut(profiled, file, "avif", dir), { kind: "gray", reason: "a grayscale JPEG with a color profile, which Chrome can't show as AVIF; shrink it as JPEG instead" });
+  assert.match(leftOut(profiled, file, "webp", dir).reason, /which can look darker or lighter as WebP;/);
   // the engines' limits, by the header alone
   assert.deepEqual(leftOut(header(5000, 5000), file, "avif", dir), { kind: "size", reason: "too large for AVIF: 25.0 MP, at most 24" });
   assert.equal(leftOut(header(6000, AVIF_MAX_PIXELS / 6000), file, "avif", dir), null);
