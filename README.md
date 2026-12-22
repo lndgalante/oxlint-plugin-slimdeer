@@ -102,6 +102,8 @@ npm install --save-dev --save-exact oxlint
 npm install --save-dev oxlint-plugin-slimdeer
 ```
 
+pnpm 12 then lists the package's `skills` as awaiting approval. That is [the skill for coding agents](#for-coding-agents), not a script: the lint works without it, and `pnpm approve oxlint-plugin-slimdeer` adds it to `.claude/skills`.
+
 No `.oxlintrc.json` yet? Create it next to `package.json`:
 
 ```json

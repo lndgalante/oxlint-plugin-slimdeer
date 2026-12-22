@@ -2,7 +2,7 @@
 // run that listed or shrank images, for a person at a terminal in a project without the rule.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -65,8 +65,26 @@ test("the line is for a project where no package.json from here up depends on th
   writeFileSync(join(bare, "packages", "web", "package.json"), "{}");
   assert.equal(ruleLine({ ...PERSON, cwd: join(bare, "packages", "web") }), LINE);
   assert.equal(ruleLine({ ...PERSON, cwd: bare }), LINE);
-  // no package.json at all: no project to add the rule to (where the temporary folder has none above it)
-  if (projectRoot(tmpdir(), null) === null) assert.equal(ruleLine({ ...PERSON, cwd: tmpdir() }), null);
+  // no package.json at all: no project to add the rule to (where the temporary folder has none above
+  // it), but a repository can still check its pull requests
+  if (projectRoot(tmpdir(), null) === null) {
+    assert.equal(ruleLine({ ...PERSON, cwd: tmpdir() }), null);
+    const site = withManifest({});
+    rmSync(join(site, "package.json"));
+    mkdirSync(join(site, ".git"));
+    mkdirSync(join(site, "docs"));
+    assert.equal(ruleLine({ ...PERSON, cwd: join(site, "docs") }), "slimdeer: to catch the next heavy image on GitHub pull requests, run npx oxlint-plugin-slimdeer --init --ci");
+  }
+});
+
+test("no line where a GitHub workflow of the repository checks images already", () => {
+  const workflow = (text) => ({ ".git/HEAD": "", "package.json": "{}", ".github/workflows/images.yaml": text, "packages/web/package.json": "{}" });
+  for (const step of ["- uses: lndgalante/oxlint-plugin-slimdeer@v0", "- run: npx oxlint-plugin-slimdeer --check"]) {
+    const dir = project({ images: [], files: workflow(step) });
+    assert.equal(ruleLine({ ...PERSON, cwd: dir }), null);
+    assert.equal(ruleLine({ ...PERSON, cwd: join(dir, "packages", "web") }), null);
+  }
+  assert.equal(ruleLine({ ...PERSON, cwd: project({ images: [], files: workflow("- run: npm test") }) }), LINE);
 });
 
 test("the quick start follows the project: Vite+, ESLint without oxlint, else oxlint", () => {

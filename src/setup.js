@@ -1,7 +1,7 @@
 // The way from the command to the lint rule: the README's quick start for the project the command
 // runs in, and the line that offers it to a person at a terminal after a run that found or shrank
 // images.
-import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { compileFunction } from "node:vm";
 import { OLD_PACKAGE } from "./compat.js";
@@ -51,14 +51,17 @@ export function quickStart(cwd, env = process.env) {
  * The line that offers the lint rule after a run that listed or wrote at least one image, or null
  * where it isn't for: only a person at a terminal (`tty`, stdout or stderr is one; no CI and no coding
  * agent in `env`), in a project where neither the nearest package.json nor one above it (a workspace's
- * root, whose lint covers its packages) depends on the plugin, and where no lint left its list of
- * flagged images (`linted`), as a lint here runs the rule already.
+ * root, whose lint covers its packages) depends on the plugin, where no lint left its list of flagged
+ * images (`linted`), as a lint here runs the rule already, and where no GitHub workflow checks images.
+ * In a repository with no package.json, the line offers that workflow instead.
  */
 export function ruleLine({ cwd = process.cwd(), tty = Boolean(process.stdout.isTTY || process.stderr.isTTY), env = process.env, linted } = {}) {
   if (!tty || on(env.CI) || agent(env)) return null;
+  if (checkedInCi(resolve(cwd))) return null;
+  const home = projectRoot(resolve(cwd), null);
+  if (home === null) return gitRoot(resolve(cwd)) ? `slimdeer: to catch the next heavy image on GitHub pull requests, run ${runner(env)} --init --ci` : null;
   const names = readPackage(cwd)?.names;
   if (!names || PACKAGES.some((name) => names.has(name))) return null;
-  const home = projectRoot(resolve(cwd), null);
   for (let root = home; root !== null && dirname(root) !== root;) {
     root = projectRoot(dirname(root), null);
     const above = root === null ? null : readPackage(root)?.names;
@@ -93,16 +96,35 @@ function setupContext(cwd, env) {
 }
 
 /**
- * Tailored setup instructions for the project in `cwd` (`--init`): detects Vite+, ESLint, Biome or
- * oxlint and prints the install and config snippet without modifying any project files.
+ * Tailored setup instructions for the project in `cwd` (`--init`), without modifying any project files:
+ * the linter's (linterGuide()) and the pull request check, which comes first where there is no linter.
  */
 export function initGuide(cwd = process.cwd(), env = process.env) {
-  const { dir, root, pkg, names, tool, pm, found, dependency, installed, installAt } = setupContext(cwd, env);
+  const context = setupContext(cwd, env);
+  const { dir, names, tool, found } = context;
+  const guide = linterGuide(context);
+  const check = pullRequestCheck(context, env);
+  if (!check) return guide;
+  if (tool !== "oxlint" || found || hasDependency(dir, names, "oxlint")) return `${guide}\n\n${check}`;
+  return `This project has no oxlint or ESLint, so start with the check that needs neither.\n\n${check}\n\nFor warnings in your editor too, add a linter:\n\n${guide}`;
+}
+
+/**
+ * What tells of the check for the images a lint can't warn on, or null where a workflow has it already.
+ * Biome's own setup is a check of every image.
+ */
+function pullRequestCheck({ dir, tool }, env) {
+  if (tool === "biome" || checkedInCi(dir)) return null;
+  return `To catch heavy images on GitHub pull requests, also those named in Markdown, CSS or templates, add the image check. This prints it, and with --write creates it:\n   ${runner(env, dir)} --init --ci`;
+}
+
+/** The install and config snippet for the linter setupContext() found: Vite+, ESLint, Biome or oxlint. */
+function linterGuide({ dir, root, pkg, names, tool, pm, found, dependency, installed, installAt }) {
   const lines = [];
 
   if (tool === "biome") {
     lines.push("oxlint-plugin-slimdeer setup (Biome)");
-    if (!installed) lines.push("", `1. Install${installAt}:`, `   ${pm.addDev("oxlint-plugin-slimdeer")}`);
+    if (!installed) lines.push("", `1. Install${installAt}:`, ...pm.installPlugin);
     const step = installed ? 1 : 2;
     lines.push(
       "",
@@ -142,7 +164,7 @@ export function initGuide(cwd = process.cwd(), env = process.env) {
     const legacy = found ? null : upward(dir, legacyIn);
     const commonjs = usesCommonJS(found, found ? readPackage(dirname(found))?.type : pkg?.type);
     lines.push("oxlint-plugin-slimdeer setup (ESLint)");
-    if (!installed) lines.push("", `1. Install${installAt}:`, `   ${pm.addDev("oxlint-plugin-slimdeer")}`);
+    if (!installed) lines.push("", `1. Install${installAt}:`, ...pm.installPlugin);
     // ESLint 9 and later read only a flat config, and a new one would leave the old one unread
     const old = legacy && pathFrom(dir, legacy.file);
     const step = !legacy
@@ -174,7 +196,7 @@ export function initGuide(cwd = process.cwd(), env = process.env) {
   if (!installed || !hasOxlint) {
     lines.push("", `1. Install${installAt}:`);
     if (!hasOxlint) lines.push(`   ${pm.addExact("oxlint")}`);
-    if (!installed) lines.push(`   ${pm.addDev("oxlint-plugin-slimdeer")}`);
+    if (!installed) lines.push(...pm.installPlugin);
   }
   const step = !installed || !hasOxlint ? 2 : 1;
   lines.push(
@@ -200,7 +222,14 @@ export function initGuide(cwd = process.cwd(), env = process.env) {
  * the text, starting "Nothing written:", says before the guide. It writes nothing it can't merge.
  */
 export function writeInit(cwd = process.cwd(), env = process.env) {
-  const { dir, root, pkg, names, tool, pm, found, dependency, installed, installAt } = setupContext(cwd, env);
+  const context = setupContext(cwd, env);
+  const { text, done } = writeLinter(context, cwd, env);
+  // where a step is left, the guide in the text says it
+  const check = done && pullRequestCheck(context, env);
+  return { text: check ? `${text}\n\n${check}` : text, done };
+}
+
+function writeLinter({ dir, root, pkg, names, tool, pm, found, dependency, installed, installAt }, cwd, env) {
   const manual = (why) => ({ text: `Nothing written: ${why}. To set it up by hand:\n\n${initGuide(cwd, env)}`, done: false });
 
   if (tool === "oxlint") {
@@ -210,7 +239,7 @@ export function writeInit(cwd = process.cwd(), env = process.env) {
     const hasOxlint = hasDependency(dir, names, "oxlint");
     const missingPkgs = [...(!hasOxlint ? [pm.exactFlag, "oxlint"] : []), ...(!installed ? ["oxlint-plugin-slimdeer"] : [])].filter(Boolean);
     const installHint = missingPkgs.length
-      ? `\nNext, install${installAt}: ${pm.addDev(missingPkgs.join(" "))}`
+      ? `\nNext, install${installAt}: ${pm.addDev(missingPkgs.join(" "))}\nThen lint: ${pm.exec("oxlint")}`
       : `\nRun: ${pm.exec("oxlint")}`;
     if (!found) {
       const created = { jsPlugins: ["oxlint-plugin-slimdeer"], rules: { [RULE]: "warn" } };
@@ -223,17 +252,31 @@ export function writeInit(cwd = process.cwd(), env = process.env) {
     if (!parsed) return manual(`${shown} is not a JSON object`);
     const { hasPlugin, rule, setting } = oxlintSetup(full, parsed);
     if (hasPlugin && setting !== undefined) return { text: `Nothing written: ${shown} already configures ${rule}.${installHint}`, done: true };
-    if (!hasPlugin) parsed.jsPlugins = [...(Array.isArray(parsed.jsPlugins) ? parsed.jsPlugins : []), "oxlint-plugin-slimdeer"];
-    if (setting === undefined) parsed.rules = { ...object(parsed.rules), [rule]: "warn" };
     // rewritten as JSON, a JSONC file's comments and trailing commas would go
     if (!jsonObject(raw, JSON.parse)) return manual(`${shown} has comments or trailing commas, which rewriting it would drop`);
-    writeFileSync(full, rewrite(raw, parsed));
+    const list = Array.isArray(parsed.jsPlugins) ? parsed.jsPlugins : null;
+    const rules = object(parsed.rules);
+    // of a kind oxlint doesn't take, which the new ones replace
+    const wrong = (!list && parsed.jsPlugins !== undefined) || (!rules && parsed.rules !== undefined);
+    const add = wrong ? rewrite : insert;
+    let text = raw;
+    if (!hasPlugin) {
+      const entry = '"oxlint-plugin-slimdeer"';
+      parsed.jsPlugins = [...(list ?? []), "oxlint-plugin-slimdeer"];
+      text = add(text, parsed, list ? entry : `"jsPlugins": [${entry}]`);
+    }
+    if (setting === undefined) {
+      const entry = `${JSON.stringify(rule)}: "warn"`;
+      parsed.rules = { ...rules, [rule]: "warn" };
+      text = add(text, parsed, rules ? entry : `"rules": { ${entry} }`);
+    }
+    writeFileSync(full, text);
     return { text: `Updated ${shown} with ${rule}.${installHint}`, done: true };
   }
 
   if (tool === "eslint") {
     const specifier = dependency ?? "oxlint-plugin-slimdeer";
-    const installHint = !installed ? `\nNext, install${installAt}: ${pm.addDev("oxlint-plugin-slimdeer")}` : `\nRun: ${pm.exec("eslint .")}`;
+    const installHint = !installed ? `\nNext, install${installAt}: ${pm.addDev("oxlint-plugin-slimdeer")}\nThen lint: ${pm.exec("eslint .")}` : `\nRun: ${pm.exec("eslint .")}`;
     const legacy = !found && upward(dir, legacyIn);
     if (legacy) return manual(`${pathFrom(dir, legacy.file)}${legacy.key ? `'s ${legacy.key}` : ""} is an old-style ESLint config, which ESLint 8.57 and later stop reading once an eslint.config file is there`);
     const target = pkg?.type === "commonjs" ? "eslint.config.cjs" : "eslint.config.mjs";
@@ -280,8 +323,7 @@ export function initCi(cwd = process.cwd(), write = false) {
   const workflow = readFileSync(new URL("./images.yml", import.meta.url), "utf8").replaceAll("\r\n", "\n");
   if (!write) return { text: workflow.trimEnd(), done: true };
   const dir = resolve(cwd);
-  const git = upward(dir, configIn([".git"]));
-  let folder = git ? dirname(git) : workspaceRoot(dir) ?? projectRoot(dir, dir);
+  let folder = gitRoot(dir) ?? workspaceRoot(dir) ?? projectRoot(dir, dir);
   for (const part of [".github", "workflows"]) {
     folder = join(folder, part);
     try {
@@ -301,6 +343,23 @@ export function initCi(cwd = process.cwd(), write = false) {
   }
   writeFileSync(file, workflow, { flag: "wx" });
   return { text: `Created ${pathFrom(dir, file)}. Commit it to report image savings on pull requests. Findings leave the check green. An incomplete check fails.`, done: true };
+}
+
+/** The top of the git repository `dir` is in, or null. */
+function gitRoot(dir) {
+  const git = upward(dir, configIn([".git"]));
+  return git && dirname(git);
+}
+
+/** Whether a GitHub workflow of the repository runs this package, as the Action or as a command. */
+function checkedInCi(dir) {
+  const folder = join(gitRoot(dir) ?? dir, ".github", "workflows");
+  try {
+    return readdirSync(folder).some((name) => /\.ya?ml$/.test(name) && readFileSync(join(folder, name), "utf8").includes("-plugin-slimdeer"));
+  } catch {
+    // no workflows, or none that can be read
+    return false;
+  }
 }
 
 /** The Vite config in `root`, or the name to create one under. */
@@ -348,16 +407,40 @@ export function writeSkill(cwd = process.cwd(), { force = false } = {}) {
 }
 
 /**
+ * `raw`, a JSON file's text, with `entry` added at the end of one of its lists so that it reads as
+ * `value`, and the rest left as it is; else all of it written again (rewrite()), as a file on one line is.
+ */
+function insert(raw, value, entry) {
+  const wanted = JSON.stringify(value);
+  const lists = raw.trim().includes("\n") ? raw.matchAll(/[}\]]/g) : [];
+  // only the end of the right list gives `value`, so no parser of our own has to find it
+  for (const { 0: bracket, index } of lists) {
+    const before = raw.slice(0, index).trimEnd();
+    const gap = raw.slice(before.length, index);
+    const empty = /[{[]$/.test(before);
+    const close = /\r?\n[ \t]*$/.exec(gap)?.[0];
+    const pad = bracket === "}" ? " " : "";
+    const added = close ? `${empty ? "" : ","}${close}${indentOf(raw)}${entry}${close}` : empty ? `${pad}${entry}${pad}` : `, ${entry}${gap}`;
+    const text = `${before}${added}${raw.slice(index)}`;
+    if (JSON.stringify(jsonObject(text, JSON.parse)) === wanted) return text;
+  }
+  return rewrite(raw, value);
+}
+
+/** The indent of a JSON file's text: its first indented line's, of spaces or tabs alone, as \s would take a CRLF's \n along. */
+function indentOf(raw) {
+  return /^[ \t]+(?=\S)/m.exec(raw)?.[0] ?? "  ";
+}
+
+/**
  * `value` as JSON in place of `raw`, a JSON file's text, in its style: its byte order mark, its
- * indent (the first indented line's, of spaces or tabs alone, as \s would take a CRLF's \n along),
- * its line ends, and its last line end or none.
+ * indent, its line ends, and its last line end or none.
  */
 function rewrite(raw, value) {
   const bom = raw.startsWith("\uFEFF") ? "\uFEFF" : "";
   const eol = raw.includes("\r\n") ? "\r\n" : "\n";
-  const indent = /^[ \t]+(?=\S)/m.exec(raw)?.[0] ?? "  ";
   const end = raw.endsWith("\n") ? eol : "";
-  return `${bom}${JSON.stringify(value, null, indent).replace(/\n/g, eol)}${end}`;
+  return `${bom}${JSON.stringify(value, null, indentOf(raw)).replace(/\n/g, eol)}${end}`;
 }
 
 /** `raw`, a JSON file's text, as `parse` reads it past any byte order mark: an object, or null. */
@@ -512,6 +595,11 @@ function detectPackageManager(root) {
   return {
     exactFlag: pm.exactFlag,
     addDev: (pkgs) => `${add} ${pkgs}`,
+    // the guide's lines for the plugin
+    installPlugin: [
+      `   ${add} oxlint-plugin-slimdeer`,
+      ...(kind === "pnpm" ? ["   (pnpm 12 asks you to approve its `skills`: that is the skill for coding agents, not a script. The lint works without it.)"] : []),
+    ],
     addExact: (pkg) => `${add} ${pm.exactFlag} ${pkg}`,
     exec: (cmd) => `${pm.exec} ${cmd}`,
     run: (script) => `${pm.run} ${script}`,

@@ -408,12 +408,74 @@ test("--init --write keeps package.json's line ends and indent, and says when it
   // and a tab-indented .oxlintrc.json stays tab-indented
   const tabs = project({ images: [], files: { "package.json": JSON.stringify({ devDependencies: { oxlint: "1.90.0" } }), ".oxlintrc.json": '{\n\t"rules": {\n\t\t"eqeqeq": "error"\n\t}\n}\n' } });
   assert.equal(slimdeer(tabs, "--init", "--write").status, 0);
-  assert.equal(readFileSync(join(tabs, ".oxlintrc.json"), "utf8"), '{\n\t"rules": {\n\t\t"eqeqeq": "error",\n\t\t"slimdeer/compressible-image": "warn"\n\t},\n\t"jsPlugins": [\n\t\t"oxlint-plugin-slimdeer"\n\t]\n}\n');
+  assert.equal(readFileSync(join(tabs, ".oxlintrc.json"), "utf8"), '{\n\t"rules": {\n\t\t"eqeqeq": "error",\n\t\t"slimdeer/compressible-image": "warn"\n\t},\n\t"jsPlugins": ["oxlint-plugin-slimdeer"]\n}\n');
   // Vite+ keeps it in code: the guide, after the words a script can tell it by
   const vite = project({ images: [], files: { "package.json": JSON.stringify({ devDependencies: { "vite-plus": "1.0.0" } }), "vite.config.ts": "export default {};\n" } });
   const guide = slimdeer(vite, "--init", "--write");
   assert.equal(guide.status, 1, guide.stderr);
   assert.match(guide.stdout, /^Nothing written: Vite\+ keeps its lint settings in vite\.config\.ts/);
+});
+
+test("--init --write adds its entries to .oxlintrc.json and leaves the rest of the file as it is", () => {
+  const RULE = '"slimdeer/compressible-image": "warn"';
+  const PLUGIN = '"jsPlugins": ["oxlint-plugin-slimdeer"]';
+  const cases = [
+    // as Vite's React TypeScript template ships it
+    [`{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["react", "typescript", "oxc"],
+  "rules": {
+    "react/rules-of-hooks": "error",
+    "react/only-export-components": ["warn", { "allowConstantExport": true }]
+  }
+}
+`, (raw) => raw.replace("true }]\n  }\n}", `true }],\n    ${RULE}\n  },\n  ${PLUGIN}\n}`)],
+    // brackets in a string, lists on one line, a byte order mark, CRLF, and no last line end
+    ['\uFEFF{\r\n\t"rules": { "a}": "off" },\r\n\t"jsPlugins": ["x]"]\r\n}', (raw) => raw.replace('"off" }', `"off", ${RULE} }`).replace('"x]"]', '"x]", "oxlint-plugin-slimdeer"]')],
+    ['{\n  "jsPlugins": [],\n  "rules": {}\n}\n', () => `{\n  "jsPlugins": ["oxlint-plugin-slimdeer"],\n  "rules": { ${RULE} }\n}\n`],
+    ['{\n  "categories": {}\n}\n', () => `{\n  "categories": {},\n  ${PLUGIN},\n  "rules": { ${RULE} }\n}\n`],
+    // of two rules lists, the last counts
+    ['{\n  "rules": { "a": "off" },\n  "rules": { "b": "off" }\n}\n', (raw) => raw.replace('"b": "off" }\n', `"b": "off", ${RULE} },\n  ${PLUGIN}\n`)],
+    // written again: one line, and rules that are no object
+    ["{}", () => `{\n  "jsPlugins": [\n    "oxlint-plugin-slimdeer"\n  ],\n  "rules": { ${RULE} }\n}`],
+    ['{\n  "rules": null\n}\n', () => `{\n  "rules": {\n    ${RULE}\n  },\n  "jsPlugins": [\n    "oxlint-plugin-slimdeer"\n  ]\n}\n`],
+  ];
+  for (const [raw, expected] of cases) {
+    const dir = project({ images: [], files: { "package.json": '{"devDependencies":{"oxlint":"1.90.0"}}', ".oxlintrc.json": raw } });
+    assert.match(writeInit(dir, {}).text, /^Updated \.oxlintrc\.json with slimdeer\/compressible-image\.\nNext, install: npm install --save-dev oxlint-plugin-slimdeer\nThen lint: npx oxlint\n/);
+    assert.equal(readFileSync(join(dir, ".oxlintrc.json"), "utf8"), expected(raw));
+  }
+});
+
+test("--init and --init --write name the pull request check, first where there is no linter, until a workflow has it", () => {
+  const line = /^To catch heavy images on GitHub pull requests, .*:\n {3}npx oxlint-plugin-slimdeer --init --ci$/m;
+  const manifests = [{ devDependencies: { oxlint: "*" } }, { devDependencies: { eslint: "*" } }, { devDependencies: { "vite-plus": "*" } }];
+  for (const manifest of manifests) {
+    const dir = project({ images: [], files: { "package.json": JSON.stringify(manifest) } });
+    assert.match(initGuide(dir, {}), /^oxlint-plugin-slimdeer setup /);
+    assert.match(initGuide(dir, {}), line);
+    assert.equal(writeInit(dir, {}).text.split("--init --ci").length, 2);
+  }
+  const bare = project({ images: [], files: { "package.json": "{}", ".git/HEAD": "" } });
+  unlinkSync(join(bare, ".oxlintrc.json"));
+  assert.match(initGuide(bare, {}), /^This project has no oxlint or ESLint, so start with the check that needs neither\.\n\nTo catch heavy images [\s\S]+\n\noxlint-plugin-slimdeer setup \(oxlint\)\n/);
+  assert.match(writeInit(bare, {}).text, line);
+  // Biome's script checks every image already
+  assert.doesNotMatch(initGuide(project({ images: [], files: { "package.json": '{"devDependencies":{"@biomejs/biome":"2"}}' } }), {}), /--init --ci/);
+  assert.equal(slimdeer(bare, "--init", "--ci", "--write").status, 0);
+  assert.match(initGuide(bare, {}), /^oxlint-plugin-slimdeer setup /);
+  assert.doesNotMatch(initGuide(bare, {}) + writeInit(bare, {}).text, /--init --ci/);
+});
+
+test("--init says what pnpm 12 asks about the skill, only where pnpm installs the plugin", () => {
+  const guide = (manifest) => initGuide(project({ images: [], files: { "package.json": JSON.stringify(manifest) } }), {});
+  const asked = /pnpm add -D oxlint-plugin-slimdeer\n {3}\(pnpm 12 asks you to approve its `skills`: /;
+  for (const tool of ["oxlint", "eslint", "@biomejs/biome"]) {
+    assert.match(guide({ packageManager: "pnpm@12.30.1", devDependencies: { [tool]: "*" } }), asked);
+    assert.doesNotMatch(guide({ devDependencies: { [tool]: "*" } }), /skills/);
+  }
+  assert.doesNotMatch(guide({ packageManager: "pnpm@12.30.1", devDependencies: { oxlint: "*", "oxlint-plugin-slimdeer": "*" } }), /skills/);
+  assert.match(guide({ devEngines: { packageManager: { name: "bun" } }, devDependencies: { oxlint: "*" } }), /bun add -d oxlint-plugin-slimdeer/);
 });
 
 test("--init --skill never replaces a SKILL.md that differs from its own without --force", () => {
