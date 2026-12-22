@@ -71,6 +71,30 @@ export function unticked(data, on) {
 }
 
 /**
+ * What the page's heading and the line under it say of the images: those still to shrink, or once each
+ * is done, what shrinking them saved. A copy leaves its image as it was, so a page of copies speaks of
+ * them all throughout.
+ */
+export function heading(data) {
+  const left = data.images.filter((image) => data.name || !image.done);
+  const images = left.length ? left : data.images;
+  const files = images.reduce((sum, image) => sum + image.count, 0);
+  const original = images.reduce((sum, image) => sum + image.original, 0);
+  const compressed = images.reduce((sum, image) => sum + image.compressed, 0);
+  const verb = left.length ? "could be" : files === 1 ? "is" : "are";
+  return {
+    title: unbroken(`${data.name ? `as ${data.name}, ` : ""}${count(files, "image")} ${verb} ${size(original - compressed)} smaller`),
+    sum: unbroken(`${size(original)} → ${size(compressed)}, ${smaller(original, compressed)}% smaller`),
+  };
+}
+
+/** What a page that shrinks images says it did to the files. */
+export function changes(data) {
+  const files = data.images.reduce((sum, image) => sum + (image.done ? image.count : 0), 0);
+  return `Nothing was uploaded, and ${files ? `this page shrank ${count(files, "image file")} in place` : "no image file was changed"}.`;
+}
+
+/**
  * What the ticked images add up to, every copy counted: "could save", as the terminal's "could be",
  * since a bare "smaller" reads as done and nothing has changed yet; on a page of copies, as data.name
  * ("WebP", "AVIF"); with one card, its tick is all there is to count.
@@ -87,6 +111,7 @@ export function tally(data, on) {
   const one = data.images.length === 1;
   if (chosen.length === 0) {
     if (one) return "Not ticked.";
+    if (all === 1) return "The remaining image isn't ticked.";
     return remaining.length < data.images.length ? `None of the remaining ${count(all, "image")} ticked.` : `None of the ${count(all, "image")} ticked.`;
   }
   const ticked = chosen.reduce((sum, image) => sum + image.count, 0);
@@ -152,6 +177,14 @@ export function start() {
       const totalLow = data.images.filter((image) => image.low).length;
       lowFilterSpan.textContent = `Quality below 80 (${totalLow})`;
     }
+    // a shrink from here, or another target, changes what the page says of the files
+    if (data.serve && !data.name) {
+      const { title, sum } = heading(data);
+      document.title = `slimdeer review: ${title}`;
+      document.querySelector("h1").textContent = title;
+      document.querySelector(".sum").textContent = sum;
+      document.getElementById("changes").textContent = changes(data);
+    }
     const result = commands(data, on);
     lines = result.lines;
     document.getElementById("tally").textContent = tally(data, on);
@@ -167,7 +200,7 @@ export function start() {
     });
     const skipped = unticked(data, on);
     const box = document.getElementById("skipped");
-    box.classList.toggle("hidden", skipped.count === 0);
+    box.hidden = skipped.count === 0;
     if (skipped.count > 0) {
       const label = skipped.review ? "try quality 90 or exclude" : "keep as is in exclude";
       document.getElementById("skipped-summary").textContent = `Unticked (${count(skipped.count, "image")}): ${label}`;
@@ -490,6 +523,7 @@ export function copy(lines, shown) {
     if (!copied) getSelection().selectAllChildren(shown);
     button.textContent = copied ? "Copied" : "Copy";
     status.textContent = copied ? `Copied the ${several ? "commands" : "command"}.` : `Couldn't copy. The ${several ? "commands are" : "command is"} selected: press Ctrl+C (⌘C on a Mac).`;
+    status.classList.toggle("ok", copied);
     // the button says it copied; that it didn't, and what to press, everyone needs to read
     status.classList.toggle("hidden", copied);
     setTimeout(() => {
@@ -548,8 +582,9 @@ export function serveControls({ data, on, cards, ticks, update, status }) {
       apply.disabled = stopped || inflight > 0 || !anyPicked;
     }
   };
-  const sayStatus = (message) => {
+  const sayStatus = (message, done = false) => {
     status.textContent = message;
+    status.classList.toggle("ok", done);
     status.classList.toggle("hidden", !message);
   };
   const post = async (url, payload, signal) => {
@@ -684,7 +719,7 @@ export function serveControls({ data, on, cards, ticks, update, status }) {
         note(card, item.text, false);
       }
       update();
-      sayStatus(result.summary);
+      sayStatus(result.summary, result.results.every((item) => item.status !== "failed"));
     } catch (err) {
       sayStatus(err.message);
     } finally {

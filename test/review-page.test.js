@@ -436,3 +436,31 @@ test("viewer fixes an already-loaded EXIF-rotated photo's aspect ratio and clean
   assert.equal(view.listeners.get("pointerup")?.size, 0);
   assert.equal(view.listeners.get("pointercancel")?.size, 0);
 });
+
+test("a live page's heading, sentence and tally follow what it shrank; one of copies, which leaves the images, keeps its own", () => {
+  const { data, script } = parse(page(model([card("a.png", { saved: 30000 }), card(["b.png", "copy/b.png"], { saved: 20000 })], { serve: { token: "t" } })));
+  const { heading, changes, tally } = run(script);
+  const says = () => ({ ...Object.fromEntries(Object.entries(plain(heading(data))).map(([name, text]) => [name, spaced(text)])), changes: changes(data) });
+  assert.deepEqual(says(), { title: "3 images could be 70 kB smaller", sum: "300 kB → 230 kB, 23% smaller", changes: "Nothing was uploaded, and no image file was changed." });
+  data.images[1].done = true;
+  assert.deepEqual(says(), { title: "1 image could be 30 kB smaller", sum: "100 kB → 70 kB, 30% smaller", changes: "Nothing was uploaded, and this page shrank 2 image files in place." });
+  assert.equal(tally(data, [false, false]), "The remaining image isn't ticked.");
+  data.images[0].done = true;
+  assert.deepEqual(says(), { title: "3 images are 70 kB smaller", sum: "300 kB → 230 kB, 23% smaller", changes: "Nothing was uploaded, and this page shrank 3 image files in place." });
+  assert.equal(spaced(heading({ ...data, name: "WebP" }).title), "as WebP, 3 images could be 70 kB smaller");
+});
+
+test("the box for unticked images takes no keyboard focus while every image is ticked", () => {
+  const html = page(model([card("a.png"), card("b.png")]));
+  // hidden by the attribute, which no rule of the page's style shows again
+  assert.ok(html.includes(`<details id="skipped" class="skipped" hidden>`));
+  assert.doesNotMatch(/<style>([\s\S]*?)<\/style>/.exec(html)[1], /\.skipped \{[^}]*display/);
+  let change;
+  const box = {};
+  const all = { checked: true, addEventListener: (type, listener) => (change = listener) };
+  started(html, "all", { all, skipped: box });
+  assert.equal(box.hidden, true);
+  all.checked = false;
+  change();
+  assert.equal(box.hidden, false);
+});

@@ -13,7 +13,7 @@ import { FORMATS, own, sameText, SUGGESTED } from "./convert.js";
 import { capital } from "./markdown.js";
 import { THRESHOLDS } from "./options.js";
 import { within } from "./paths.js";
-import { commands, copy, follow, instruction, serveControls, start, startDemo, startViews, tally, unbroken, unshown, unticked, viewer } from "./review-client.js";
+import { changes, commands, copy, follow, heading, instruction, serveControls, start, startDemo, startViews, tally, unbroken, unshown, unticked, viewer } from "./review-client.js";
 import { apart, checkCommand, count, literal, looks, pathFrom, quote, REVIEW, seeFirst as low, shrinkCommand, size, smaller } from "./text.js";
 
 // A command longer than this is split in two, and so on: cmd.exe takes at most 8191 characters, and
@@ -60,15 +60,12 @@ export function page({ cwd, date, target, cards, declined = [], missed = [], kno
   const on = images.map((image) => !image.done);
   const files = images.reduce((sum, image) => sum + image.count, 0);
   const ticked = images.reduce((sum, image, i) => sum + (on[i] ? image.count : 0), 0);
-  const original = images.reduce((sum, image) => sum + image.original, 0);
-  const compressed = images.reduce((sum, image) => sum + image.compressed, 0);
-  const headline = `${as ? `as ${as.name}, ` : ""}${count(files, "image")} could be ${size(original - compressed)} smaller`;
-  const sum = `${size(original)} → ${size(compressed)}, ${smaller(original, compressed)}% smaller`;
+  const { title, sum } = heading(data);
   const style = `${STYLE}${as ? COPIES_STYLE : ""}${cards.map((card, i) => `#image-${i} { --w: ${card.width}; --h: ${card.height}; --z: ${zoom(card).first || 1}; }`).join("\n")}\n`;
   // an AVIF page says where a browser can't show the copy
   const run = demo ? "startDemo();" : format === "avif" ? `{\n  start();\n  unshown(${JSON.stringify(UNSHOWN)});\n}` : "start();";
   const views = [startViews, viewer, follow, copy];
-  const fns = demo ? [startDemo, ...views] : [size, smaller, count, looks, commands, unticked, tally, instruction, unbroken, start, ...views, ...(serve ? [serveControls] : []), ...(format === "avif" ? [unshown] : [])];
+  const fns = demo ? [startDemo, ...views] : [size, smaller, count, looks, commands, unticked, heading, changes, tally, instruction, unbroken, start, ...views, ...(serve ? [serveControls] : []), ...(format === "avif" ? [unshown] : [])];
   const script = `"use strict";\n${fns.map((fn) => String(fn).replace(/\r\n/g, "\n")).join("\n\n")}\n\nif (typeof document === "object") ${run}\n`;
   const { lines, shell } = demo ? { lines: ["npx oxlint-plugin-slimdeer --check"] } : commands(data, on);
   const lows = cards.filter(low).length;
@@ -89,7 +86,7 @@ export function page({ cwd, date, target, cards, declined = [], missed = [], kno
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src '${hash(style)}'; script-src '${hash(script)}'${connectSrc}; base-uri 'none'; form-action 'none'">
 <meta name="color-scheme" content="light dark">
 <meta name="referrer" content="no-referrer">
-<title>slimdeer review: ${escape(headline)}</title>
+<title>slimdeer review: ${escape(title)}</title>
 <style>${style}</style>
 </head>
 <body>
@@ -97,7 +94,7 @@ export function page({ cwd, date, target, cards, declined = [], missed = [], kno
 <header class="top">
 <div class="lead">
 <p class="tool">${bundle ? "Slimdeer · Review bundle" : demo ? "Slimdeer demo · Example images" : "slimdeer review"}</p>
-<h1>${escape(unbroken(capital(headline)))}</h1>
+<h1>${escape(capital(title))}</h1>
 <p class="sum">${escape(unbroken(as ? `${sum}; shrunk in place at the same quality, ${files === 1 ? "it" : "they"} would be ${size(cards.reduce((total, card) => total + card.base * card.paths.length, 0))}` : sum))}</p>
 <dl class="meta">
 <div><dt>Folder</dt><dd><code>${folder}</code></dd></div>
@@ -108,7 +105,7 @@ ${cautioned(cautions)}</div>
 <div class="notes">
 <details class="about" id="about" open><summary>What the numbers mean</summary>
 <p>Quality is SSIMULACRA2, out of 100: 90+ looks identical, 80+ the same side by side, 70+ close, with differences you might spot side by side, below 70 visibly different.</p>
-${!demo && images[0]?.proofs ? "<p>Keep <code>--reviewed</code> in the command. It checks each path, original, target and preview before writing. Run review again if any changed.</p>\n" : ""}<p>${bundle ? "This bundle shows copies of the files at review time. Run <code>npx oxlint-plugin-slimdeer --review --open</code> in the source checkout to review current files before writing." : demo ? "These examples come from the Slimdeer repository. Try the same comparison in your project with <code>npx oxlint-plugin-slimdeer --review --open</code>. Your images stay on your computer." : as ? about(as, files) : "Each “after” is the file the command writes, byte for byte. Nothing was uploaded, and no image file was changed."}</p>
+${!demo && images[0]?.proofs ? "<p>Keep <code>--reviewed</code> in the command. It checks each path, original, target and preview before writing. Run review again if any changed.</p>\n" : ""}<p>${bundle ? "This bundle shows copies of the files at review time. Run <code>npx oxlint-plugin-slimdeer --review --open</code> in the source checkout to review current files before writing." : demo ? "These examples come from the Slimdeer repository. Try the same comparison in your project with <code>npx oxlint-plugin-slimdeer --review --open</code>. Your images stay on your computer." : as ? about(as, files) : `Each “after” is the file the command writes, byte for byte. ${serve ? `<span id="changes">${changes(data)}</span>` : changes(data)}`}</p>
 ${hint ? `<p>As WebP or AVIF? <code>${escape(hint.text)}</code>${hint.shell ? ", run in PowerShell," : ""} compares each image as WebP at the same quality as the file above. A new format means a new file name, so the code that uses the image has to change.</p>\n` : ""}</details>
 ${demo ? "" : unlisted({ declined, missed, known, errors, notWorthIt, leftOut, existing, as, cwd, targetOf, settings }, platform)}
 </div>
@@ -129,7 +126,7 @@ ${demo ? `<div class="demo-next"><h2>Check my project</h2><a href="https://githu
 <p class="say"><span id="say">${escape(instruction(data, ticked, lines.length, shell))}</span><span class="where"> in <code>${folder}</code></span><span class="colon">:</span></p>`}
 <div class="cmd"><pre id="command" tabindex="0" role="region" aria-label="Command">${escape(lines.join("\n"))}</pre><button type="button" id="copy">Copy</button>${applyButton}</div>
 ${as ? `<p class="writes">${escape(writes(as, files, lines.length))}</p>\n` : ""}<p id="status" class="hidden" aria-live="polite"></p>
-${demo ? "" : `<details id="skipped" class="skipped hidden"><summary id="skipped-summary"></summary><div class="skipped-body"><div id="retry-wrap"><p>Try higher quality (90/100):</p><pre id="retry"></pre></div><p>Or keep as is in <code>exclude</code>:</p><pre id="exclude"></pre><p>CLI flags:</p><pre id="exclude-flags"></pre></div></details>`}
+${demo ? "" : `<details id="skipped" class="skipped" hidden><summary id="skipped-summary"></summary><div class="skipped-body"><div id="retry-wrap"><p>Try higher quality (90/100):</p><pre id="retry"></pre></div><p>Or keep as is in <code>exclude</code>:</p><pre id="exclude"></pre><p>CLI flags:</p><pre id="exclude-flags"></pre></div></details>`}
 </div>
 </section>
 ${demo ? "" : `<script type="application/json" id="data">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>`}

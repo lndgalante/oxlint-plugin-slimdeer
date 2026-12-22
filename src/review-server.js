@@ -16,6 +16,7 @@ import { physical, within } from "./paths.js";
 import { assertReviewed, homeOf, previewName, readPreview, reviewProofs } from "./previews.js";
 import { projectRoot } from "./project.js";
 import { page } from "./review-page.js";
+import { keptLine } from "./shrinks.js";
 import { count, plain, size } from "./text.js";
 
 const MIME = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".avif": "image/avif" };
@@ -38,11 +39,12 @@ const NO_FRAMES = "frame-ancestors 'none'";
 /**
  * Starts a loopback-only (`127.0.0.1`) HTTP server for `pageModel` and `cards` using previews in
  * `folder`, for the review that runs in the project at `root` (the cwd's, if not given). It stops by
- * itself after `idle` ms without a request; `engine` is what previews an image (tests give their own).
+ * itself after `idle` ms without a request; `engine` is what previews an image (tests give their own),
+ * and `say` prints how to put back an original git can't restore.
  * Returns `{ url, port, token, wait, close, handler, idleMinutes, idled() }`, idled() saying whether
  * it was the wait that stopped it.
  */
-export async function startReviewServer({ folder, root, cards, format, pageModel, workers, idle = IDLE, engine }) {
+export async function startReviewServer({ folder, root, cards, format, pageModel, workers, idle = IDLE, engine, say }) {
   let port = 0;
   let resolveWait;
   let idled = false;
@@ -55,6 +57,7 @@ export async function startReviewServer({ folder, root, cards, format, pageModel
     pageModel,
     workers,
     engine,
+    say,
     expectedHost: () => `127.0.0.1:${port}`,
     onClose: () => close(),
   });
@@ -111,7 +114,7 @@ export async function startReviewServer({ folder, root, cards, format, pageModel
  * images' URLs start with a secret of their own: another site's <img> can't load one to find the
  * server, and an image's address copied out of the page gives no way to write anything.
  */
-export function createReviewHandler({ folder, root, cards, format, pageModel, workers, expectedHost, onClose, engine = runWorkerJob }) {
+export function createReviewHandler({ folder, root, cards, format, pageModel, workers, expectedHost, onClose, engine = runWorkerJob, say = console.log }) {
   const token = randomBytes(32).toString("hex");
   const secret = randomBytes(16).toString("hex");
   const local = dirname(folder);
@@ -373,10 +376,8 @@ export function createReviewHandler({ folder, root, cards, format, pageModel, wo
       // A single card can stand for many duplicate paths. Never start a partial card known to be stale.
       if (!result.failures.length) for (const member of members) jobs.push(member);
     }
-    if (!format) {
-      const committed = restorable(jobs.map(({ file }) => resolve(file)));
-      for (const job of jobs) job.message.committed = committed.get(resolve(job.file))?.committed;
-    }
+    const answers = format ? new Map() : restorable(jobs.map(({ file }) => resolve(file)));
+    for (const job of jobs) job.message.committed = answers.get(resolve(job.file))?.committed;
 
     let original = 0;
     let written = 0;
@@ -410,7 +411,10 @@ export function createReviewHandler({ folder, root, cards, format, pageModel, wo
         written += reply.written;
         shrunk++;
         result.wrote++;
-        if (reply.kept) kept++;
+        if (reply.kept) {
+          kept++;
+          say(keptLine(job.file, reply.kept, answers, physical(resolve(pageModel.cwd))));
+        }
         // the before the page shows from now on: the copy shrink() kept, or a copy of the bytes it read
         if (job.first) state[job.index].before = reply.kept ?? reply.before;
       }
@@ -436,7 +440,7 @@ export function createReviewHandler({ folder, root, cards, format, pageModel, wo
       const summary = shrunk ? `Wrote ${count(shrunk, `${FORMATS[format].name} file`)}, saving ${size(original - written)} vs originals (originals kept; update code references).` : failed ? "" : "Selected copies were already written.";
       return { results: answer, summary: `${summary}${notDone}`.trim() };
     }
-    const backup = kept ? ` (${count(kept, "uncommitted original")} backed up in node_modules/.cache/slimdeer/originals)` : "";
+    const backup = kept ? ` (${count(kept, "uncommitted original")} backed up in node_modules/.cache/slimdeer/originals; the terminal shows the command that puts ${kept === 1 ? "it" : "each"} back)` : "";
     const summary = shrunk ? `Shrank ${count(shrunk, "image")}, saving ${size(original - written)} (${size(original)} → ${size(written)})${backup}.` : failed ? "" : "No changes needed.";
     return { results: answer, summary: `${summary}${notDone}`.trim() };
   }

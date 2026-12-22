@@ -37,17 +37,8 @@ export async function shrinkImages(jobs, { output, workers, fromLint, status = 0
   // how to put a kept file back, after the image's own line and on its stream: a script that keeps
   // the results keeps this too
   const sayKept = (file, copy) => {
-    // each as the disk spells it, and an image reached through a link as the file it leads to, which
-    // git was asked about, and which cp and Copy-Item then write rather than the link
-    copy = physical(copy);
-    kept.push(copy);
-    // named as its copy is: shrink() names the copy as the disk spells the image, which physical()
-    // alone didn't give on Windows runners (Logo.png typed for logo.png kept its typed case there)
-    const image = pathFrom(here, join(dirname(physical(resolve(file))), basename(copy)));
-    const reason = answers.get(resolve(file))?.reason ?? "changed since the last commit";
-    const { text, shell } = restoreCommand(pathFrom(here, copy), image);
-    const what = output === undefined ? "its original" : "what was there";
-    say(printable(`slimdeer: git can't restore ${image} (${reason}), so ${what} is kept; to put it back, run${shell}: ${text}`));
+    kept.push(physical(copy));
+    say(keptLine(file, copy, answers, here, output === undefined ? "its original" : "what was there"));
   };
 
   // Show progress for batches, with each line printed as its reply lands.
@@ -99,6 +90,22 @@ export async function shrinkImages(jobs, { output, workers, fromLint, status = 0
   }
   offerRule({ linted });
   return status;
+}
+
+/**
+ * The line that says `file`'s bytes are kept in `copy`, and the command that puts them back, with paths
+ * from `here`: `answers` is what git said of the file (restorable()), and `what` names the bytes.
+ */
+export function keptLine(file, copy, answers, here, what = "its original") {
+  // each as the disk spells it, and an image reached through a link as the file it leads to, which
+  // git was asked about, and which cp and Copy-Item then write rather than the link
+  copy = physical(copy);
+  // named as its copy is: shrink() names the copy as the disk spells the image, which physical()
+  // alone didn't give on Windows runners (Logo.png typed for logo.png kept its typed case there)
+  const image = pathFrom(here, join(dirname(physical(resolve(file))), basename(copy)));
+  const reason = answers.get(resolve(file))?.reason ?? "changed since the last commit";
+  const { text, shell } = restoreCommand(pathFrom(here, copy), image);
+  return printable(`slimdeer: git can't restore ${image} (${reason}), so ${what} is kept; to put it back, run${shell}: ${text}`);
 }
 
 /**

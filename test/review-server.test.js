@@ -50,6 +50,7 @@ async function serve(t, reviewedProject, paths, more = {}) {
   const cards = paths.map((path) => cardOf(reviewedProject, path));
   const srv = await startReviewServer({ folder, root: dir, cards, format: undefined, pageModel: { cwd: dir, date: "2026-12-11 12:00", target: undefined, cards }, ...more });
   t.after(() => srv.close());
+  srv.entry = new URL(srv.url).pathname;
   return srv;
 }
 
@@ -99,7 +100,7 @@ test("every answer forbids framing, sniffing and other sites' loads, and the ima
     assert.equal(answer.headers["cross-origin-resource-policy"], "same-origin");
     assert.equal(answer.headers["x-content-type-options"], "nosniff");
   };
-  const page = await ask(srv, "/");
+  const page = await ask(srv, srv.entry);
   assert.equal(page.status, 200);
   safe(page);
   const html = page.body.toString("utf8");
@@ -150,7 +151,8 @@ test("Shrink ticked now writes each card it can, says for each what happened, re
   });
   if (!links) return t.skip("no symbolic links here");
   const { dir } = reviewedProject;
-  const srv = await serve(t, reviewedProject, ["public/a.png", "public/linked.png", "public/c.png", "public/b.png"]);
+  const lines = [];
+  const srv = await serve(t, reviewedProject, ["public/a.png", "public/linked.png", "public/c.png", "public/b.png"], { say: (line) => lines.push(line) });
   const original = readFileSync(join(dir, "public/a.png"));
   const secret = sha(readFileSync(join(outside, "secret.png")));
   // a file gone since the review: its card fails, the others are written all the same
@@ -163,14 +165,20 @@ test("Shrink ticked now writes each card it can, says for each what happened, re
   assert.match(results[0].text, /^Shrunk: /);
   assert.equal(results[1].text, "public/linked.png: a link to a file outside the project, which this page leaves as it is; run the command if you mean to shrink it");
   assert.equal(results[2].text, "public/c.png: no such file or folder");
-  assert.match(summary, /^Shrank 2 images, saving .*\. 2 images weren't shrunk: see their cards\.$/);
+  assert.match(summary, /^Shrank 2 images, saving .* \(2 uncommitted originals backed up in node_modules\/\.cache\/slimdeer\/originals; the terminal shows the command that puts each back\)\. 2 images weren't shrunk: see their cards\.$/);
+  const kept = `node_modules/.cache/slimdeer/originals/${sha(original).slice(0, 16)}/a.png`;
+  assert.deepEqual(readFileSync(join(dir, kept)), original);
+  assert.equal(lines.length, 2);
+  assert.ok(lines.includes(`slimdeer: git can't restore public/a.png (not in a git repository), so its original is kept; to put it back, run: cp ${kept} public/a.png`) || process.platform === "win32", lines.join("\n"));
   assert.equal(sha(readFileSync(join(outside, "secret.png"))), secret);
   assert.equal(marked(readFileSync(join(dir, "public/a.png"))), true);
   assert.equal(marked(readFileSync(join(dir, "public/b.png"))), true);
 
   // a reload shows the cards written as done, unticked, and the original as their before
-  const html = (await ask(srv, "/")).body.toString("utf8");
+  const html = (await ask(srv, srv.entry)).body.toString("utf8");
   assert.deepEqual(data(html).images.map((image) => Boolean(image.done)), [true, false, false, true]);
+  assert.match(html, /<h1>2 images could be /);
+  assert.match(html, /<span id="changes">Nothing was uploaded, and this page shrank 2 image files in place\.<\/span>/);
   const cards = cardsOf(html);
   assert.deepEqual(cards.map(({ done }) => done), [true, false, false, true]);
   assert.match(cards[0].block, /<input autocomplete="off" type="checkbox" disabled/);
@@ -239,7 +247,7 @@ test("an image git can give back, shrunk from the page, keeps its original as th
   assert.doesNotMatch(summary, /backed up/);
   const kept = join(folder, `before-${sha(original)}.png`);
   assert.deepEqual(readFileSync(kept), original);
-  const before = /<img class="before" src="([^"]+)"/.exec((await ask(srv, "/")).body.toString("utf8"))[1];
+  const before = /<img class="before" src="([^"]+)"/.exec((await ask(srv, srv.entry)).body.toString("utf8"))[1];
   assert.deepEqual((await ask(srv, before)).body, original);
   srv.close();
   // nothing left to review, and the before goes with the rest of the folder
@@ -281,7 +289,7 @@ test("previews run one at a time across requests, once for the same card and tar
   assert.equal(new Set(answers.slice(1).map((answer) => answer.body.toString())).size, 1);
   assert.match(json(answers[1]).after, /^\/[0-9a-f]{32}\/after\/[0-9a-f]{64}\.png$/);
   // a reload shows the target last previewed
-  const html = (await ask(srv, "/")).body.toString("utf8");
+  const html = (await ask(srv, srv.entry)).body.toString("utf8");
   assert.deepEqual(data(html).images.map(({ target }) => target), [61, "auto", 63]);
 });
 
@@ -290,7 +298,7 @@ test("the server stops by itself after its idle time, and says it did", { skip }
   assert.equal(srv.idled(), false);
   await srv.wait;
   assert.equal(srv.idled(), true);
-  await assert.rejects(ask(srv, "/"));
+  await assert.rejects(ask(srv, srv.entry));
 });
 
 
@@ -305,17 +313,17 @@ test("the CLI serves the selected WebP bytes and applies them only to the review
   let log = "";
   child.stderr.on("data", (chunk) => { log += chunk; });
   const exited = once(child, "exit");
-  const port = await new Promise((resolve, reject) => {
+  const url = await new Promise((resolve, reject) => {
     let output = "";
     child.stdout.on("data", (chunk) => {
       output += chunk;
-      const match = /127\.0\.0\.1:(\d+)\//.exec(output);
-      if (match) resolve(Number(match[1]));
+      const match = /http:\/\/127\.0\.0\.1:\d+\//.exec(output);
+      if (match) resolve(new URL(match[0]));
     });
     exited.then(() => reject(new Error(output + log)), reject);
   });
-  const srv = { port };
-  const html = (await ask(srv, "/")).body.toString();
+  const srv = { port: Number(url.port), entry: url.pathname };
+  const html = (await ask(srv, srv.entry)).body.toString();
   srv.token = data(html).serve.token;
   assert.equal(data(html).images[0].target, 85);
   const changed = await post(srv, "/api/target", { index: 0, target: "auto" });
@@ -324,7 +332,7 @@ test("the CLI serves the selected WebP bytes and applies them only to the review
   const preview = await ask(srv, after);
   assert.equal(preview.headers["content-type"], "image/webp");
   assert.equal(preview.body.length, compressed);
-  const reload = (await ask(srv, "/")).body.toString();
+  const reload = (await ask(srv, srv.entry)).body.toString();
   assert.equal(data(reload).images[0].target, "auto");
   assert.match(json(changed).proofs[0], /^[a-f0-9]{64}-[a-f0-9]{32}$/);
   assert.notDeepEqual(json(changed).proofs, data(html).images[0].proofs);

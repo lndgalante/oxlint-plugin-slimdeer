@@ -144,6 +144,7 @@ input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var
 #command { flex: 1 1 260px; min-width: 0; margin: 0; padding: 8px 10px; max-height: 4.9em; overflow: auto; white-space: pre; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; font-size: 13px; line-height: 1.45; }
 #copy, #apply { flex: none; min-width: 5.5em; font-weight: 600; }
 #status { margin: 6px 0 0; font-size: 13px; color: var(--warn); }
+#status.ok { color: var(--text); }
 .skipped { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
 .skipped-body { margin-top: 6px; }
 .skipped-body p { margin: 6px 0 4px; }
