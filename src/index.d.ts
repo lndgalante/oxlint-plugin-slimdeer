@@ -34,8 +34,9 @@ export interface CompressibleImageOptions {
 export interface SlimdeerSettings {
   /**
    * Folders where "/x.png" paths are looked up: in the linted file's folder and each folder above it,
-   * nearest first, up to the project root, then in the root. Default ["public", "static"], or
-   * ["static"] in a project that depends on gatsby.
+   * nearest first, up to the project root, then in the root. One may lead out of the package, to the
+   * app that serves its images: "../../apps/web/public". Default ["public", "static"], or ["static"]
+   * in a project that depends on gatsby.
    */
   publicDirs?: string[];
   /** Path prefixes and the folders they stand for, from the project root or absolute. Default: the project's tsconfig/jsconfig paths, else { "@/": "src/", "~/": "src/" }. */

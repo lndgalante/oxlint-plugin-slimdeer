@@ -99,7 +99,7 @@ const raw = "/hero.png";
 
   const aWarn = oxlint(dir, "src/A.jsx").found;
   assert.equal(aWarn.length, 1);
-  assert.match(aWarn[0].message, /Here @nuxt\/image re-encodes it for visitors/);
+  assert.match(aWarn[0].message, /Here @nuxt\/image re-encodes it for visitors, so shrinking it saves repository and build size\. With no format or size set, <NuxtImg> can still send a PNG, and then visitors download less too\. Run/);
 
   const bWarn = oxlint(dir, "src/B.jsx").found;
   assert.equal(bWarn.length, 1);
@@ -203,6 +203,45 @@ export { transformed, exactLogo };
   assert.equal(itWarns.length, 2);
   assert.match(itWarns.find((w) => w.message.startsWith("hero.png")).message, /Here vite-imagetools re-encodes it for visitors/);
   assert.doesNotMatch(itWarns.find((w) => w.message.startsWith("logo.png")).message, /re-encodes it for visitors/);
+});
+
+test("@sveltejs/enhanced-img alone runs vite-imagetools' directives, and says so of them", () => {
+  const files = { "src/hero.js": 'export { default } from "./assets/hero.png?w=1200;2400&format=avif;webp;png&as=picture";\n' };
+  const [warning] = oxlint(cachedProject({ files, deps: { "@sveltejs/enhanced-img": "^1.0.0" } })).found;
+  assert.match(warning.message, /Here @sveltejs\/enhanced-img re-encodes it for visitors/);
+  assert.doesNotMatch(oxlint(cachedProject({ files })).found[0].message, /re-encodes/);
+});
+
+test("Svelte markup under svelte-eslint-parser gets its warnings, with the note for <enhanced:img>", () => {
+  const dir = cachedProject({ files: {}, deps: { "@sveltejs/enhanced-img": "^1.0.0" } });
+  // the notes of the warnings for one attribute, as that parser gives it: its texts, null for a {tag}
+  const notes = (tag, key, ...texts) => {
+    const attribute = { type: "SvelteAttribute", key: { type: "SvelteName", name: key }, parent: { type: "SvelteStartTag", parent: { type: "SvelteElement", name: { type: "SvelteName", name: tag } } } };
+    const at = { line: 1, column: 5 };
+    attribute.value = texts.map((value) => ({ type: value === null ? "SvelteMustacheTag" : "SvelteLiteral", value, loc: { start: at, end: at }, range: [5, 5], parent: attribute }));
+    const reported = [];
+    const visitors = rule.create({
+      id: "slimdeer/compressible-image",
+      options: [{ measure: "never" }],
+      settings: {},
+      cwd: dir,
+      filename: join(dir, "src/Page.svelte"),
+      sourceCode: { text: ".png", ast: { type: "Program" }, getAllComments: () => [], getText: () => texts.join(""), getLocFromIndex: () => at },
+      report: (item) => reported.push(item.data.note),
+    });
+    for (const node of attribute.value) if (node.type === "SvelteLiteral") visitors.SvelteLiteral(node);
+    visitors["Program:exit"]();
+    return reported;
+  };
+  assert.deepEqual(notes("img", "src", "/hero.png"), [""]);
+  assert.deepEqual(notes("div", "style", "background: url(/hero.png); color: ", null), [""]);
+  assert.deepEqual(notes("img", "src", null, "/hero.png"), [""]);
+  assert.deepEqual(notes("img", "src", "/hero.png?v=", null), [""]);
+  // built at runtime: public/hero.png is another image
+  assert.deepEqual(notes("img", "src", "/img/", null, "/hero.png"), []);
+  assert.deepEqual(notes("img", "src", null, "/", null, "/hero.png"), []);
+  const [note] = notes("enhanced:img", "src", "./assets/hero.png?w=800");
+  assert.match(note, /Here @sveltejs\/enhanced-img re-encodes it for visitors/);
 });
 
 test("only what Vite imports goes through vite-imagetools: a public/ path with a query is served as it is", () => {

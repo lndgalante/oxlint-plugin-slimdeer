@@ -1,8 +1,9 @@
 // Which image files a string in the linted code names: a path from the file, "/x" from a public dir,
-// an alias, each candidate of a srcSet, each url() of a style; with Metro, each variant it serves.
+// an alias, a linked package, each candidate of a srcSet, each url() of a style; with Metro, each variant it serves.
 import { readdirSync, statSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
-import { mtimeOf } from "./project.js";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { physical, within } from "./paths.js";
+import { manifest, mtimeOf } from "./project.js";
 
 const IMAGE = /\.(png|apng|jpe?g)$/i;
 const REMOTE = /^[a-z][a-z0-9+.-]*:|^\/\//i;
@@ -26,6 +27,26 @@ export function finder(from, root, { publicDirs, aliases, exact, metro }) {
   return (path) => {
     const files = locate(path, where);
     return files.length || !path.includes("%") ? files : locate(decoded(path), where);
+  };
+}
+
+/**
+ * As finder(), for an import of another package in the workspace of the linted file `from`:
+ * "@acme/assets/logo.png", where node_modules/@acme/assets is a link to packages/assets. None for a
+ * package installed in node_modules, or linked from outside the workspace: its images aren't this
+ * project's to shrink.
+ */
+export function linkedFinder(from) {
+  return (path) => {
+    if (/^[./#~]/.test(path)) return [];
+    const folders = above(dirname(from));
+    const holder = folders.find((folder) => isFile(join(folder, "node_modules", path)));
+    if (!holder) return [];
+    const real = physical(join(holder, "node_modules", path));
+    if (real.split(sep).includes("node_modules")) return [];
+    // spelled from the folder as the linter has it, which may be through a link itself
+    const file = resolve(holder, relative(physical(holder), real));
+    return folders.some((folder) => within(folder, file) && isWorkspace(folder)) ? [file] : [];
   };
 }
 
@@ -79,7 +100,9 @@ function filesOf(part, find, offset) {
 
 /** A path without its query or hash; a leading # is a subpath import ("#assets/x.png"), not a hash. */
 function strip(path) {
-  return path.replace(/(?!^)[?#].*$/, "");
+  const at = path.slice(1).search(/[?#]/) + 1;
+  // text that goes on after a line break is no query
+  return at === 0 || /[\n\r\u2028\u2029]/.test(path.slice(at)) ? path : path.slice(0, at);
 }
 
 /** Whether a path may name a local image: a PNG or JPEG name, with no scheme. */
@@ -112,13 +135,15 @@ function locate(path, { from, root, servedDirs, aliases, exact, variants }) {
 
 /** The folders from `dir` up to `root`, nearest first, without `root`; none if `dir` isn't inside it. */
 export function between(dir, root) {
-  const folders = [];
-  for (let at = dir; at !== root; at = dirname(at)) {
-    // the filesystem's root: a file linted from outside the project
-    if (dirname(at) === at) return [];
-    folders.push(at);
-  }
-  return folders;
+  const folders = above(dir);
+  // -1 for a file linted from outside the project
+  return folders.slice(0, Math.max(0, folders.indexOf(root)));
+}
+
+/** The folders from `dir` up to the filesystem's root, nearest first. */
+function above(dir) {
+  const parent = dirname(dir);
+  return parent === dir ? [dir] : [dir, ...above(parent)];
 }
 
 /**
@@ -168,6 +193,11 @@ function decoded(path) {
   } catch {
     return path;
   }
+}
+
+/** Whether `folder` is where npm, Yarn, Bun or pnpm keep a workspace's settings. */
+function isWorkspace(folder) {
+  return Boolean(manifest(folder)?.workspaces) || isFile(join(folder, "pnpm-workspace.yaml"));
 }
 
 function isFile(path) {

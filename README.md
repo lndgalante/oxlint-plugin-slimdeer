@@ -246,7 +246,7 @@ The installer, [skills](https://github.com/vercel-labs/skills), needs Node 22.20
 
 ## What gets flagged
 
-The rule reads imports, `require`, `new URL(…, import.meta.url)`, JSX `src` and `srcSet`, CSS `url()` in inline styles and CSS-in-JS, and strings that start with `./`, `../`, `/` or an alias like `@/`. Under oxlint it sees the script parts of Vue, Svelte and Astro files; under ESLint with vue-eslint-parser, Vue templates too. Images named only from CSS files, HTML, Markdown or markup get no warning, but the summary lists them, and `--check` and `--review` include them.
+The rule reads imports, `require`, `new URL(…, import.meta.url)`, JSX `src` and `srcSet`, CSS `url()` in inline styles and CSS-in-JS, and strings that start with `./`, `../`, `/` or an alias like `@/`. Under oxlint it sees the script parts of Vue, Svelte and Astro files; under ESLint with their parsers (vue-eslint-parser, say), the markup too. Images named only from CSS files, HTML, Markdown or markup get no warning, but the summary lists them, and `--check` and `--review` include them.
 
 An image is flagged when it could be at least 4 KiB and 10% smaller. By default the rule picks a quality per image, about what TinyPNG would give it, and never below 70, where it calls a result "visibly different". A score in the 70s means "close, with differences you might spot side by side": look at those on the review page first. [What it flags, and what it skips](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/rules/compressible-image.md#what-it-flags)
 

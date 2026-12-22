@@ -78,6 +78,7 @@ export function optimizers(context, depends, folders, from = "") {
   // which optimizer's JSX or Vue template component takes `node` as its whole `src` prop, else null
   const element = (node, fromImport) => {
     if (node.type === "VLiteral" || node.parent?.type === "VExpressionContainer") return vueElement(node, fromImport);
+    if (node.type === "SvelteLiteral") return hasEnhancedImg && enhancedSrc(node) ? "@sveltejs/enhanced-img" : null;
     const attribute = node.parent?.type === "JSXExpressionContainer" ? node.parent.parent : node.parent;
     if (attribute?.type !== "JSXAttribute" || attribute.name.name !== "src") return null;
     const { name, attributes } = attribute.parent;
@@ -126,7 +127,8 @@ export function optimizers(context, depends, folders, from = "") {
     const raw = typeof node.value === "string" ? node.value : node.value?.cooked ?? node.value?.raw ?? "";
     if (!raw.includes("?") || !imported(node)) return null;
     if (hasEnhancedImg && ENHANCED_QUERY.test(raw)) return "@sveltejs/enhanced-img";
-    if (hasImagetools && IMAGETOOLS_QUERY.test(raw)) return "vite-imagetools";
+    // enhanced-img runs vite-imagetools itself
+    if ((hasImagetools || hasEnhancedImg) && IMAGETOOLS_QUERY.test(raw)) return hasImagetools ? "vite-imagetools" : "@sveltejs/enhanced-img";
     return null;
   };
   // which optimizer renders every use of `node`, a string or the import it is the source of, or null
@@ -200,6 +202,11 @@ function imported(node) {
   if (parent?.type !== "NewExpression" || parent.callee.type !== "Identifier" || parent.callee.name !== "URL" || parent.arguments[0] !== node) return false;
   const base = parent.arguments[1];
   return base?.type === "MemberExpression" && base.object.type === "MetaProperty" && base.object.meta.name === "import" && base.property.name === "url";
+}
+
+/** Whether a string in Svelte markup (svelte-eslint-parser) is the whole `src` of an <enhanced:img>. */
+function enhancedSrc({ parent }) {
+  return parent.key?.name === "src" && parent.value.length === 1 && parent.parent?.parent?.name?.name === "enhanced:img";
 }
 
 /** Whether a JSX attribute's value is the literal false: unoptimized={false}. */

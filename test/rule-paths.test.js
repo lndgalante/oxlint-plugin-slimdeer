@@ -1,8 +1,9 @@
 // The rule under oxlint, end to end: how it finds the images code names, as paths, srcSets, public dirs and aliases.
 import assert from "node:assert/strict";
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { imagesIn } from "../src/references.js";
 import { eslint, names, oxlint, project } from "./helpers.js";
 
 test("paths with spaces are found and quoted for the platform's shell", () => {
@@ -63,13 +64,18 @@ test("a template whose expressions are in the path's query or hash names the ima
       // built at runtime: the expression is in the path itself
       "export const D = () => <img src={`${base}diagram.png?v=${v}`} />;",
       "export const E = `/img/${v}.png?v=1`;",
+      // a whole path after one expression, the site's address, but not after two, or after more of a path
+      "export const F = `${origin}/og.png`;",
+      "export const G = `${origin}/${v}/two.png`;",
+      "export const H = `/img${v}/three.png`;",
+      "export const I = `${host}//cdn.example/four.png`;",
       "",
     ].join("\n"),
   };
   const dir = project({ files, images: ["public/hero.png", "public/photo.jpg", "src/assets/crystal-ball.png"], options: { scan: "referenced" } });
   cpSync(join(dir, "public/hero.png"), join(dir, "public/diagram.png"));
-  cpSync(join(dir, "public/hero.png"), join(dir, "public/img.png"));
-  const expected = ["crystal-ball.png", "hero.png", "photo.jpg"];
+  for (const name of ["img", "og", "two", "three", "four"]) cpSync(join(dir, "public/hero.png"), join(dir, `public/${name}.png`));
+  const expected = ["crystal-ball.png", "hero.png", "og.png", "photo.jpg"];
   assert.deepEqual(names(oxlint(dir)), expected);
   assert.deepEqual(names(eslint(dir, "src")), expected);
 });
@@ -81,6 +87,71 @@ test("a folder whose package.json only sets its module type takes /x paths from 
   };
   const dir = project({ files, images: ["public/hero.png"] });
   assert.deepEqual(names(oxlint(dir)), ["hero.png"]);
+});
+
+test("an import from a package linked in the workspace names its image, and one from an installed package doesn't", () => {
+  const files = {
+    "package.json": '{ "workspaces": ["apps/*", "packages/*"] }',
+    "apps/web/package.json": "{}",
+    "apps/web/src/App.jsx": [
+      'import linked from "@acme/assets/linked.png?url";',
+      'const required = require("@acme/assets/required.png");',
+      'import installed from "icons/installed.png";',
+      'import outside from "elsewhere/outside.png";',
+      // no import: a path to who knows where
+      'export const label = "@acme/assets/label.png";',
+      "",
+    ].join("\n"),
+    "packages/assets/package.json": "{}",
+  };
+  const dir = project({ files, images: ["public/hero.png"], options: { scan: "referenced" } });
+  const other = project({ images: ["public/hero.png"] });
+  const hero = join(dir, "public/hero.png");
+  for (const path of ["packages/assets/linked.png", "packages/assets/required.png", "packages/assets/label.png", "node_modules/.pnpm/icons/node_modules/icons/installed.png"]) {
+    cpSync(hero, join(dir, path));
+  }
+  cpSync(hero, join(other, "outside.png"));
+  mkdirSync(join(dir, "node_modules/@acme"));
+  symlinkSync(join(dir, "packages/assets"), join(dir, "node_modules/@acme/assets"), "junction");
+  symlinkSync(join(dir, "node_modules/.pnpm/icons/node_modules/icons"), join(dir, "node_modules/icons"), "junction");
+  symlinkSync(other, join(dir, "node_modules/elsewhere"), "junction");
+  const result = oxlint(dir);
+  assert.deepEqual(names(result), ["linked.png", "required.png"]);
+  // in the workspace's own folder, not through node_modules
+  assert.match(result.found.find((d) => d.message.startsWith("linked.png")).message, / packages\/assets\/linked\.png$/);
+  assert.deepEqual(names(eslint(dir, "apps")), ["linked.png", "required.png"]);
+  // without a workspace around both, a link may lead to any project on this machine
+  writeFileSync(join(dir, "package.json"), "{}");
+  assert.deepEqual(names(oxlint(dir)), []);
+  writeFileSync(join(dir, "pnpm-workspace.yaml"), "packages: [apps/*, packages/*]\n");
+  assert.deepEqual(names(oxlint(dir)), ["linked.png", "required.png"]);
+});
+
+test("a public dir may lead out of the package, to the app that serves its images", () => {
+  const files = {
+    "apps/web/package.json": "{}",
+    "packages/ui/package.json": "{}",
+    "packages/ui/src/People.jsx": 'export const People = () => <img src="/hero.png" />;\n',
+  };
+  const dir = project({ files, images: ["public/hero.png"], options: { scan: "referenced" } });
+  cpSync(join(dir, "public"), join(dir, "apps/web/public"), { recursive: true });
+  assert.deepEqual(names(oxlint(dir)), []);
+  const config = JSON.parse(readFileSync(join(dir, ".oxlintrc.json"), "utf8"));
+  config.settings = { slimdeer: { publicDirs: ["public", "../../apps/web/public"] } };
+  writeFileSync(join(dir, ".oxlintrc.json"), JSON.stringify(config));
+  const result = oxlint(dir);
+  assert.deepEqual(names(result), ["hero.png"]);
+  assert.match(result.found[0].message, / apps\/web\/public\/hero\.png$/);
+});
+
+test("a long line of # and ? is read once, and text that goes on after a query's line break names no image", () => {
+  const find = (path) => (path === "./logo.png" ? ["logo.png"] : []);
+  assert.equal(imagesIn("./logo.png?v=1#top", find).length, 1);
+  assert.equal(imagesIn("./logo.png? yes.\nThen no", find).length, 0);
+  assert.equal(imagesIn("#logo.png", () => ["logo.png"]).length, 1);
+  const start = performance.now();
+  imagesIn(`${".a{color:#fff}".repeat(100_000)}\n.b{}`, find);
+  assert.ok(performance.now() - start < 2000);
 });
 
 test("runs from a parent directory find the same images", () => {

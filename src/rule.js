@@ -14,7 +14,7 @@ import { EDITOR, MAY_WRAP, NO_INLINE_CONFIG, WRAP } from "./linter.js";
 import { DEFAULTS, RULE, SCHEMA } from "./options.js";
 import { distinct, physical } from "./paths.js";
 import { dependencies, packageImports, projectRoot } from "./project.js";
-import { between, finder, imagesIn, urlsIn } from "./references.js";
+import { between, finder, imagesIn, linkedFinder, urlsIn } from "./references.js";
 import { excluded, projectImages } from "./scan.js";
 import { flag, keep, measured, name, owe, owing, requireTarget, seen, settle, share, summarize, watch } from "./summary.js";
 import { configAliases } from "./tsconfig.js";
@@ -28,8 +28,14 @@ const ALIASES = { "@/": "src/", "~/": "src/" };
 const MAY_NAME_IMAGE = /\.(?:png|apng|jpe?g)|\\(?:x[0-9a-f]{2}|u[0-9a-f]{4}|u\{[0-9a-f]+\}|\r?\n)/i;
 // a template's start that is an image's path, then the start of its query or hash
 const QUERIED = /^\s*[^\s?#]+\.(?:png|apng|jpe?g)[?#]\S*$/i;
+// all of a template after the site's address: `${origin}/og.png`
+const SERVED = /^\/[^\s?#]+\.(?:png|apng|jpe?g)(?:[?#]\S*)?$/i;
 // a warning's {{note}}, between its quality and its command, so it starts with the space between them
-const reencodedNote = (framework) => ` Here ${framework} re-encodes it for visitors, so shrinking it saves repository and build size.`;
+const reencodedNote = (framework, file) => {
+  // <NuxtImg> asks for no format of its own, and IPX, its default server, then sends a lossless PNG
+  const png = framework === "@nuxt/image" && /png$/i.test(file) ? " With no format or size set, <NuxtImg> can still send a PNG, and then visitors download less too." : "";
+  return ` Here ${framework} re-encodes it for visitors, so shrinking it saves repository and build size.${png}`;
+};
 
 // Per process (the language server's lasts the whole editor session):
 const scanned = new Set(); // project scans already measured or queued, keyed by scope and settings
@@ -162,9 +168,10 @@ const rule = {
       // An exact package import can omit the extension. A fragment in an href
       // or a color string with the very same text must remain an ordinary string.
       const parent = node.parent;
-      const subpath = project.exact.has(text) && (parent?.source === node ||
-        (parent?.type === "CallExpression" && parent.callee?.name === "require" && parent.arguments[0] === node));
-      const refs = subpath ? find(text).map((file) => ({ file })) : extract(text, find);
+      const specifier = parent?.source === node ||
+        (parent?.type === "CallExpression" && parent.callee?.name === "require" && parent.arguments[0] === node);
+      let refs = specifier && project.exact.has(text) ? find(text).map((file) => ({ file })) : extract(text, find);
+      if (specifier && !refs.length) refs = extract(text, linkedFinder(from));
       for (const { file, part, offset } of refs) {
         if (off(file)) continue;
         const image = fileKey(file, target);
@@ -174,6 +181,17 @@ const rule = {
         // a file smaller than minSavedBytes can't save that much: not worth measuring
         if (image && image.size >= minSavedBytes) found.push({ node, file, k: image.key, size: image.size, frames: image.frames, loc });
       }
+    }
+
+    /**
+     * Checks `text`, a part of a string with expressions in it. A path that runs into an expression
+     * ("/img/" then a name) is built at runtime, but a CSS url() that closes before one names a whole
+     * file: styled.div`background: url("/bg.png"); color: ${c};`. So does a text that `whole` matches,
+     * as it does added with "+": QUERIED for what starts the string, `/ball.png?v=${v}`, or SERVED for
+     * what follows its one expression, `${origin}/og.png`.
+     */
+    function checkPart(node, text, whole) {
+      check(node, text, whole && whole.test(text) ? imagesIn : urlsIn);
     }
 
     // Where `part` sits in a string's source, so a warning for one image of a srcSet underlines that
@@ -277,10 +295,16 @@ const rule = {
         // a tagged template with an escape JS doesn't read, like CSS's "\201C", has no cooked text
         const text = (quasi) => quasi.value.cooked ?? quasi.value.raw;
         if (node.expressions.length === 0) check(node, text(node.quasis[0]));
-        // A path that runs into an expression ("/img/" then a name) is built at runtime, but a CSS
-        // url() that closes before one names a whole file: styled.div`background: url("/bg.png"); color: ${c};`
-        // So does a path whose query or hash the expressions are in, `/ball.png?v=${v}`, as "/ball.png?v=" + v does.
-        else node.quasis.forEach((quasi, i) => check(quasi, text(quasi), i === 0 && QUERIED.test(text(quasi)) ? imagesIn : urlsIn));
+        else {
+          const follows = node.quasis.length === 2 && text(node.quasis[0]) === "";
+          node.quasis.forEach((quasi, i) => checkPart(quasi, text(quasi), i === 0 ? QUERIED : follows && SERVED));
+        }
+      },
+      // in Svelte markup, with svelte-eslint-parser: all of an attribute, or a part of src="{base}/hero.png"
+      SvelteLiteral(node) {
+        const parts = node.parent.value;
+        if (parts.length === 1) check(node, node.value);
+        else checkPart(node, node.value, parts[0] === node ? QUERIED : parts.length === 2 && SERVED);
       },
       ImportDeclaration: frameworks.ImportDeclaration,
       // In project mode, the first file also measures unnamed images in the same parallel batch.
@@ -343,7 +367,7 @@ const rule = {
           tell(ref.file, result);
           run.seen(ref.file, result, target, thresholds);
           const framework = reencoded.size ? reencoded.get(physical(ref.file)) : undefined;
-          report(ref, result, framework ? reencodedNote(framework) : "");
+          report(ref, result, framework ? reencodedNote(framework, ref.file) : "");
         }
         run.share();
       },

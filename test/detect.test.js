@@ -41,8 +41,9 @@ test("CSS url() in an inline style and in styled templates is flagged, each path
       "  border-image: url( '/border.png' ) 30;",
       "`;",
       'const Quote = css`content: "\\201C"; background: URL(/quote.png);`;',
-      // built at runtime: a path that runs into an expression, wherever it starts
+      // built at runtime: a path that runs into an expression
       "const Dynamic = styled.div`background: url(/img/${name}.png);`;",
+      // whole after the site's address, as base + "/logo.png" is
       "const Built = `${base}/logo.png`;",
       "",
     ].join("\n"),
@@ -55,6 +56,7 @@ test("CSS url() in an inline style and in styled templates is flagged, each path
     "bg.png": [4, 20, 7],
     "border.png": [6, 23, 11],
     "quote.png": [8, 53, 10],
+    "logo.png": [10, 22, 11],
   };
   assert.deepEqual(oxlintSpans(oxlint(dir)), expected);
   assert.deepEqual(eslintSpans(eslint(dir, "src")), expected);

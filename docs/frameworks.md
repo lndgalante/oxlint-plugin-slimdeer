@@ -2,7 +2,7 @@
 
 Different frameworks handle images differently: some re-encode imported assets at build or request time, while serving `public/` or `static/` files untouched byte-for-byte. This guide shows how to configure `oxlint-plugin-slimdeer` (or `eslint-plugin-slimdeer`) so it catches every unoptimized image visitors actually download without double-compressing assets your framework already converts.
 
-**`.astro`, `.vue` and `.svelte` files under oxlint:** oxlint gives a JS plugin only the file's script block (an Astro file's frontmatter), so an image that only the markup names, like `<img src="/hero.png">`, gets no warning in the editor or the lint output. The lint's summary still lists it, with the file that names it, and with `"unreferenced": "flag"`, `--flagged` and `--review --flagged` include it. Use `"unreferenced": "flag"` in these projects, as the configs below do. Under ESLint with `vue-eslint-parser`, Vue templates get their warnings.
+**`.astro`, `.vue` and `.svelte` files under oxlint:** oxlint gives a JS plugin only the file's script block (an Astro file's frontmatter), so an image that only the markup names, like `<img src="/hero.png">`, gets no warning in the editor or the lint output. The lint's summary still lists it, with the file that names it, and with `"unreferenced": "flag"`, `--flagged` and `--review --flagged` include it. Use `"unreferenced": "flag"` in these projects, as the configs below do. Under ESLint, markup gets its warnings with `vue-eslint-parser`, `svelte-eslint-parser` or `astro-eslint-parser`, which the ESLint plugins for Vue, Svelte and Astro set up.
 
 ---
 
@@ -45,7 +45,7 @@ npx oxlint-plugin-slimdeer --init --write
 
 SvelteKit serves `static/` and standard imported PNG/JPEG files as committed unless you pass them through `@sveltejs/enhanced-img` (`<enhanced:img src={hero} />` or `import hero from "./hero.png?enhanced"`).
 
-- **Automatic detection:** In projects that depend on `@sveltejs/enhanced-img`, the rule recognizes both `?enhanced` query imports and `.svelte` `<enhanced:img>` template usage. An image only the markup names (`<img src="/hero.png">`) gets no warning under oxlint (see above), so `"unreferenced": "flag"` adds it to `--flagged`.
+- **Automatic detection:** In projects that depend on `@sveltejs/enhanced-img`, the rule recognizes `?enhanced` query imports, imports with transform directives like `?w=800&format=webp`, and `.svelte` `<enhanced:img>` template usage. An image only the markup names (`<img src="/hero.png">`) gets no warning under oxlint (see above), so `"unreferenced": "flag"` adds it to `--flagged`.
 - **Recommended `.oxlintrc.json`:**
 
 ```json
