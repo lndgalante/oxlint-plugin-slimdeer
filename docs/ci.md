@@ -33,6 +33,7 @@ The example uses the **report-only** setting and a quality target of 90 for scre
 - **Enforcement** is opt-in in this example. Set `fail-on-findings: "true"` or remove that line to use the Action's existing blocking default.
 - **Comments** are off by default. To maintain one summary comment on same-repository PRs, add `pull-requests: write` under `permissions` and `comment: "true"` under the Action's `with`. Keep the read-only version for fork PRs.
 - **Git LFS** projects should add `lfs: true` to the checkout step. Include `paths` under the image step to focus on a folder, such as `docs`.
+- **Paths** are separated by spaces, or one per line when a name has a space in it. A path that isn't in the checkout or in what the change removed returns 2 and fails the job, so a mistyped one can't pass. So does a pattern that matches no image, like `docs/*.jpg` where every image is a PNG: name the folder instead.
 - **Versions** follow stable releases of major zero via `@v0`. For reproducible builds, replace it with a reviewed commit SHA. Full checkout history also supports older Action versions and private repos with persisted credentials disabled.
 
 `npx oxlint-plugin-slimdeer --init --ci` prints this workflow. Add `--write` to create it. An existing workflow stays untouched.

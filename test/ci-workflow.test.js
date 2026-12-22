@@ -340,8 +340,8 @@ test("major Action tag promotion never rewinds a release during a re-run", { ski
   }
 });
 
-// action.yml's check run as GitHub runs it on every image in `cwd`, then its comment step on what the
-// check left: how the step ended, its output, its ::error lines, and the comment it would write.
+// action.yml's check run as GitHub runs it, on every image in `cwd` unless `more` says otherwise, then
+// its comment step on what the check left: how the step ended, its output, its ::error lines, and the comment it would write.
 async function runAction(cwd, more = {}) {
   const action = readFileSync(join(plugin, "action.yml"), "utf8");
   const script = action.split("      run: |\n")[1].split("\n\n    - name: Update sticky PR comment")[0].replace(/^ {8}/gm, "");
@@ -372,6 +372,34 @@ async function runAction(cwd, more = {}) {
   });
   return { ...step, code, errors: step.stdout.match(/^::error [^\n]*/gm) ?? [], comment: comments[0] };
 }
+
+test("action.yml fails on a path that isn't there, and passes the ones a pull request deletes", { skip: process.platform === "win32" }, async () => {
+  const cwd = project({ images: [], files: { "docs/a.png": board(1), "my images/b.png": board(2), "old/c.png": board(3) } });
+  const git = (...args) => {
+    const res = spawnSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8" });
+    assert.equal(res.status, 0, res.stderr);
+  };
+  git("init", "-q");
+  git("add", "-A");
+  git("commit", "-qm", "Base");
+  git("rm", "-rq", "my images", "old");
+  git("commit", "-qm", "Remove two folders");
+  const run = (paths, since = "HEAD^..HEAD") => runAction(cwd, { INPUT_PATHS: paths, INPUT_SINCE: since });
+  for (const paths of ["docs", "docs old", "docs\nmy images\n", "my images", "docs/*.png old/*.png"]) {
+    for (const since of ["HEAD^..HEAD", "HEAD^"]) {
+      const passed = await run(paths, since);
+      assert.equal(passed.status, 0, `${JSON.stringify(paths)} ${since}\n${passed.stderr}`);
+      assert.equal(passed.code, "code=0");
+    }
+  }
+  for (const [paths, wrong, why = "no such file or folder"] of [["dosc", "dosc"], ["docs dosc", "dosc"], ["docs\nmy imagse\n", "my imagse"], ["docs/*.{png,jpg}", "docs/*.{png%2Cjpg}", "no PNG or JPEG image matches this pattern"]]) {
+    const failed = await run(paths);
+    assert.equal(failed.status, 2, `${JSON.stringify(paths)}\n${failed.stdout}`);
+    assert.equal(failed.code, "code=2");
+    // the path alone, with nothing about a check that didn't finish
+    assert.deepEqual(failed.errors, [`::error file=${wrong},title=slimdeer::${why}`]);
+  }
+});
 
 test("action.yml never takes a crash for a finding: it fails with code 2 and says the check didn't finish", { skip: process.platform === "win32" }, async () => {
   const cwd = project({ images: [], files: { "public/hero.png": board() } });

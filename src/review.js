@@ -36,7 +36,7 @@ const SETTLE = 2000;
  * written or there's nothing to review, 2 when an image couldn't be measured or previewed (the page
  * still shows the rest); an image a known bug of the engine keeps from being measured is neither.
  */
-export async function review(inputs, { cwd = process.cwd(), target, minSavedBytes, minSavedPercent, exclude, cacheDir: customCacheDir, open = false, serve = false, flagged, lintId, format, jobs, source, since, filterPaths, index: snapshot } = {}) {
+export async function review(inputs, { cwd = process.cwd(), target, minSavedBytes, minSavedPercent, exclude, cacheDir: customCacheDir, open = false, serve = false, flagged, lintId, format, jobs, source, since, filterPaths, index: snapshot, missing } = {}) {
   cwd = resolve(cwd);
   // what an error that may clear on its own says to run again: this review, not --check
   const staged = Boolean(snapshot) && since === undefined;
@@ -57,7 +57,7 @@ export async function review(inputs, { cwd = process.cwd(), target, minSavedByte
   const options = { cwd, target, minSavedBytes, minSavedPercent, exclude, cacheDir: customCacheDir, again, staged, ...(since !== undefined && { since }), ...(filterPaths !== undefined && { filterPaths }), ...(previewDir && { previewDir }), ...(format && { format }), ...(jobs !== undefined && { jobs }), ...(source !== undefined && { source }) };
   // an image changed since the lint isn't the one it flagged (flagged.js): neither measured nor shown
   const changed = (flagged ?? []).filter((image) => image.changed).map(({ file }) => ({ file, path: pathFrom(cwd, file), message: "changed since the last lint here; lint again to check it" }));
-  const lists = flagged ? await measureFlagged(flagged.filter((image) => !image.changed), options) : [{ inputs, settings: options, result: await measureAll(inputs, { ...options, index: snapshot, review: true }) }];
+  const lists = flagged ? await measureFlagged(flagged.filter((image) => !image.changed), options) : [{ inputs, settings: options, result: await measureAll(inputs, { ...options, index: snapshot, missing, review: true }) }];
   if (format) checkCopyNames(lists.map(({ result }) => result));
   for (const list of lists) list.result = listing(list.result);
   const all = (part) => lists.flatMap(({ result }) => result[part] ?? []);

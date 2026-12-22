@@ -752,11 +752,11 @@ test("a glob the shell passed on as it is, quoted or on Windows, names the image
   // one that matches nothing is still a path that isn't there
   const none = slimdeer(dir, "--check", "public/*.gif");
   assert.equal(none.status, 2);
-  assert.match(none.stderr, /^public\/\*\.gif: no such file or folder$/m);
+  assert.match(none.stderr, /^public\/\*\.gif: no PNG or JPEG image matches this pattern$/m);
   // with an --exclude too, unless what it leaves out is what the glob matched
   const excluding = slimdeer(dir, "--check", "public/*.gif", "--exclude", "src");
   assert.equal(excluding.status, 2);
-  assert.match(excluding.stderr, /^public\/\*\.gif: no such file or folder$/m);
+  assert.match(excluding.stderr, /^public\/\*\.gif: no PNG or JPEG image matches this pattern$/m);
   const excluded = slimdeer(dir, "--check", "public/*.png", "--exclude", "public/unused-fire.png");
   assert.equal(excluded.status, 0, excluded.stderr);
   assert.match(excluded.stdout, /apart from what --exclude leaves out/);

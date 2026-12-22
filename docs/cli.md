@@ -46,6 +46,8 @@ Without `--config`, `--check` does not load linter configuration. It walks neste
 
 **In 0.7.0**, these default folder exclusions also apply to Git candidates. Explicitly name a skipped folder or file to opt in. `--staged` uses package boundaries and framework dependencies from the index. Fixed ranges use those in B. A single ref includes untracked files and replacements of links by regular images, using the current working tree. The config file and GitHub source links still come from the checkout.
 
+With `--staged` or `--since`, each path you give must name something on disk, or in Git before or after the change. A file or folder the change deletes or renames still counts. A mistyped path is an error (exit `2`), as in a check without them, and so is a quoted pattern that matches no image in any of those places.
+
 Quote patterns when you want Slimdeer to expand them. `'public/*.png'` matches files directly in `public`. A directory named `art.png` does not bring its JPEG descendants into that match. `'public/**/*.png'` includes nested PNGs. An existing path is taken literally, even when its name contains `*` or `?`. Excluding a matching directory excludes its descendants. If a matching subtree cannot be read, a check reports an error and exits 2. A write stops before touching any image when expansion is incomplete.
 
 slimdeer 0.3.1's two known bugs (flat-color JPEGs, [slimdeer#10](https://github.com/heydeer/slimdeer/pull/10); PNG fades to transparent at explicit targets, [slimdeer#9](https://github.com/heydeer/slimdeer/pull/9)) are printed once on stderr with their `--exclude` escape hatch and do not cause exit `2`.
@@ -54,9 +56,9 @@ When the engine stops on any other image (out of memory, or a bug), that image i
 
 | Exit code | Meaning |
 |---|---|
-| `0` | No image clears both thresholds, or no images matched. |
+| `0` | No image clears both thresholds, or the paths checked hold no image, or no changed one. |
 | `1` | At least one image clears both thresholds. |
-| `2` | Usage mistake, invalid `--config` or git ref, unreadable path, non-PNG/JPEG file (including Git LFS pointer), conflicting `--format` destinations, an engine/measurement error (known engine bugs aside), or any other error that stops the run. |
+| `2` | Usage mistake, invalid `--config` or git ref, missing or unreadable path, pattern that matches no image, non-PNG/JPEG file (including Git LFS pointer), conflicting `--format` destinations, an engine/measurement error (known engine bugs aside), or any other error that stops the run. |
 
 ### JSON
 

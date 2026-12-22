@@ -155,7 +155,8 @@ runs:
               line="${line%$'\r'}"
               [ -n "$line" ] && args+=("$line")
             done <<< "$INPUT_PATHS"
-          elif [ -e "$INPUT_PATHS" ]; then
+          # one path with spaces in it, here or, if the change took it away, before the change
+          elif [ -e "$INPUT_PATHS" ] || git cat-file -e "${since%%..*}:./$INPUT_PATHS" 2>/dev/null; then
             args+=("$INPUT_PATHS")
           else
             set -f

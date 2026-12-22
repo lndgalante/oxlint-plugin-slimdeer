@@ -52,6 +52,8 @@ const NOT_MEASURED = "not measured: ";
  * The review may ask for another target, but must still read the bytes the lint flagged.
  * A staged run reads each image from `index`. Workers use the snapshot path when the working
  * copy differs. Reports, exclusions and cache folders always use the image's project path.
+ * `missing` are the paths given to a Git mode that name nothing, on disk or in Git (git.js): each is
+ * an error, the one it is without a Git mode.
  *
  * With `format` ("webp", "avif"), each image is then measured as that format at its equal target
  * (convert.js), the results kept in its project's local cache folder alone. Resolves { format, rows, notWorthIt,
@@ -168,7 +170,7 @@ function copies({ format, target, minSavedBytes, minSavedPercent, previewDir, ag
  * command's own output big enough to list ([{ file, path }]), `cached`, the images counted as
  * cached, as read, and `error(file, reason)`, which notes another error.
  */
-async function measureImages(inputs, { cwd, target, minSavedBytes, minSavedPercent, exclude, cacheDir: customCacheDir, onError, again, previewDir, expected, jobs, index, review, saving, rendered, source }, sort) {
+async function measureImages(inputs, { cwd, target, minSavedBytes, minSavedPercent, exclude, cacheDir: customCacheDir, onError, again, previewDir, expected, jobs, index, missing = [], review, saving, rendered, source }, sort) {
   const errors = [];
   const failed = new Set();
   const realCwd = physical(cwd);
@@ -181,6 +183,8 @@ async function measureImages(inputs, { cwd, target, minSavedBytes, minSavedPerce
     // before the measuring count starts, or after it's cleared: never on its line
     onError?.(item);
   };
+  // first, as a mistyped path shouldn't wait
+  collect(missing, cwd, exclude, error, false, undefined, true);
   const { files, builds } = collect(inputs, cwd, exclude, error, expected !== undefined, index, !source);
   const counts = { checked: files.size, measured: 0, cached: 0, skipped: 0, packages: new Set([...files.values()].map(({ root }) => root)).size };
   const cached = new Set(); // the images counted as cached
@@ -491,7 +495,7 @@ function collect(inputs, cwd, exclude, error, filesOnly, index, patterns) {
         const options = { base, top: cwd, scope, nested: true, github: true };
         const found = projectImages(folder, 0, exclude, { ...options, onError });
         // nothing found is a mistyped pattern, unless the exclusions left out what it matches
-        if (!found.length && !failed && !(exclude.length && projectImages(folder, 0, [], options).length)) error(path, "no such file or folder");
+        if (!found.length && !failed && !(exclude.length && projectImages(folder, 0, [], options).length)) error(path, "no PNG or JPEG image matches this pattern");
         for (const file of found.sort()) add(file, folder);
         continue;
       }

@@ -332,6 +332,7 @@ async function measuring(o) {
     if (found.error) return fail(found.error, false);
     if (found.warning) warn(found.warning, o.github);
     if (found.index) settings.index = found.index;
+    settings.missing = found.missing;
     paths = found.files;
     const scope = o.inputs.length ? ` in ${o.inputs.join(", ")}` : "";
     source = o.staged ? `staged changes${scope}` : `changes since ${o.since}${scope}`;

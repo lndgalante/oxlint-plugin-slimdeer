@@ -7,6 +7,7 @@ import { join, sep } from "node:path";
 import { test } from "node:test";
 import { cacheDir, convertKey, key, write } from "../src/cache.js";
 import { changedImages } from "../src/git.js";
+import { CASELESS } from "../src/paths.js";
 import { board, checker, plugin, project, slimdeer } from "./helpers.js";
 
 function git(cwd, ...args) {
@@ -646,6 +647,135 @@ test("since a ref, a pure rename brings an image into the checked folder, and on
     // the whole project had both images before
     assert.deepEqual(files("--since", since), [], since);
   }
+});
+
+test("a path that names nothing fails a Git mode as it fails a check without one, and the rest is still measured", () => {
+  const dir = project({ images: [], files: { "src/code.js": "export {};\n" } });
+  initRepo(dir);
+  mkdirSync(join(dir, "public"));
+  writeFileSync(join(dir, "public/a.png"), board(1));
+  git(dir, "add", "public");
+  const wrong = ["pubilc", "pubilc/*.png", "public/*.jpg"];
+  // the same lines on stderr as without a Git mode, which look on disk alone
+  const expected = wrong.map((path) => slimdeer(dir, "--check", path).stderr);
+  assert.match(expected[0], /^pubilc: no such file or folder$/m);
+  for (const mode of [["--since", "HEAD"], ["--staged"], ["--since", "HEAD^..HEAD"]]) {
+    if (mode[1] === "HEAD^..HEAD") git(dir, "commit", "-m", "image");
+    for (const [i, path] of wrong.entries()) {
+      const run = slimdeer(dir, "--check", ...mode, path);
+      assert.equal(run.status, 2, `${mode.join(" ")} ${path}\n${run.stdout}`);
+      assert.equal(run.stderr, expected[i]);
+      assert.match(run.stdout, /^slimdeer: check incomplete\./m);
+    }
+    // an exclusion doesn't excuse a pattern that matches nothing, only one whose matches it left out
+    assert.equal(slimdeer(dir, "--check", ...mode, "public/*.jpg", "--exclude", "public").status, 2);
+    assert.equal(slimdeer(dir, "--check", ...mode, "public/*.png", "--exclude", "public").status, 0);
+  }
+  const mode = ["--since", "HEAD^..HEAD", "public", "pubilc"];
+  const json = slimdeer(dir, "--check", "--json", ...mode);
+  assert.equal(json.status, 2, json.stderr);
+  const report = JSON.parse(json.stdout);
+  assert.deepEqual(report.images.map(({ file }) => file), ["public/a.png"]);
+  assert.deepEqual(report.errors, [{ file: "pubilc", message: "no such file or folder" }]);
+  const github = slimdeer(dir, "--check", "--github", ...mode);
+  assert.equal(github.status, 2);
+  assert.match(github.stdout, /^::warning file=public\/a\.png,/m);
+  assert.match(github.stdout, /^::error file=pubilc,title=slimdeer::no such file or folder$/m);
+  const review = slimdeer(dir, "--review", ...mode);
+  assert.equal(review.status, 2);
+  assert.match(review.stderr, /^pubilc: no such file or folder$/m);
+  assert.match(review.stdout, /1 image could be /);
+});
+
+/** The paths of `inputs` that changedImages() takes as naming nothing. */
+function missing(cwd, mode, ...inputs) {
+  const found = changedImages(cwd, { ...mode, inputs });
+  found.index?.close();
+  assert.equal(found.error, undefined);
+  return found.missing;
+}
+
+test("a Git mode knows the paths a change deleted or renamed, and those only the disk or only Git has", () => {
+  const dir = project({ images: [], files: { "old/a.png": board(1), "old/sub/b [1].png": board(2), "my images/c.png": board(3), "public/before.png": board(4), "public/kept.png": board(5), ".gitignore": "built/\n" } });
+  initRepo(dir);
+  git(dir, "rm", "-rq", "old", "my images");
+  git(dir, "mv", "public/before.png", "public/after.png");
+  // on disk alone: an empty folder, and one git ignores
+  for (const folder of ["empty", "built"]) mkdirSync(join(dir, folder));
+  writeFileSync(join(dir, "built/d.png"), board(6));
+  const alias = join(project({ images: [] }), "checkout");
+  symlinkSync(dir, alias, "junction");
+  const there = [
+    "old", "old/", "./old", "old/a.png", "old/sub/b [1].png", "my images", "public/before.png", "public/after.png", "public/kept.png",
+    "old/*.png", "**/b ?1?.png", "public/be*.png", "empty", "built", "built/d.png", "built/*.png",
+    join(dir, "old"), join(alias, "old/a.png"), join(alias, "old/*.png"), join(dir, ".."),
+  ];
+  // a longer name, another type, git's own pathspec magic, a folder outside the repository
+  const gone = ["ol", "old/a.pn", "old/*.jpg", "old/sub/b [2].png", ":(top)old", ":!old", join(alias, "olt"), join(dir, "../no-such-folder")];
+  const letters = CASELESS ? [] : ["OLD/A.png"];
+  const check = (mode) => {
+    assert.deepEqual(missing(dir, mode, ...there, ...gone, "OLD/A.png"), [...gone, ...letters], JSON.stringify(mode));
+    assert.deepEqual(missing(join(dir, "public"), mode, "../old", "../old/*.png", "before.png", "..", "../olt", "public"), ["../olt", "public"]);
+    assert.deepEqual(missing(dir, mode), []);
+  };
+  check({ staged: true });
+  check({ since: "HEAD" });
+  git(dir, "commit", "-m", "clean up");
+  for (const since of ["HEAD^", "HEAD^..HEAD", "HEAD^...HEAD"]) check({ since });
+  // a commit later, nothing has them
+  git(dir, "commit", "--allow-empty", "-m", "later");
+  for (const since of ["HEAD^", "HEAD^..HEAD"]) assert.deepEqual(missing(dir, { since }, "old", "old/*.png", "public/before.png", "public"), ["old", "old/*.png", "public/before.png"]);
+  // Git still has what a sparse checkout leaves off the disk
+  git(dir, "sparse-checkout", "set", "docs");
+  assert.ok(!existsSync(join(dir, "public")));
+  for (const mode of [{ since: "HEAD^" }, { since: "HEAD^..HEAD" }, { staged: true }]) assert.deepEqual(missing(dir, mode, "public", "public/kept.png", "public/k*.png", "pubilc"), ["pubilc"]);
+});
+
+test("a Git mode knows a deleted image by the path typed, even where a link has taken its folder's place", () => {
+  const dir = project({ images: [], files: { "pub/a.png": board(1), "other/b.png": board(2) } });
+  initRepo(dir);
+  git(dir, "rm", "-rq", "pub");
+  symlinkSync(join(dir, "other"), join(dir, "pub"), "junction");
+  for (const mode of [{ staged: true }, { since: "HEAD" }]) assert.deepEqual(missing(dir, mode, "pub/a.png", "pub/c.png"), ["pub/c.png"], JSON.stringify(mode));
+  git(dir, "commit", "-m", "remove");
+  assert.deepEqual(missing(dir, { since: "HEAD^..HEAD" }, "pub/a.png", "pub/c.png"), ["pub/c.png"]);
+});
+
+test("names with wildcards or a colon are plain names once a change deletes them", { skip: process.platform === "win32" }, () => {
+  const dir = project({ images: [], files: { "a*.png": board(1), "w?rd/b.png": board(2), ":c.png": board(3), "public/kept.png": board(4) } });
+  initRepo(dir);
+  for (const name of ["a*.png", "w?rd/b.png", ":c.png"]) git(dir, "--literal-pathspecs", "rm", "-q", name);
+  const check = (mode) => assert.deepEqual(missing(dir, mode, "a*.png", "w?rd", "w?rd/b.png", ":c.png", ":d.png"), [":d.png"], JSON.stringify(mode));
+  check({ staged: true });
+  check({ since: "HEAD" });
+  git(dir, "commit", "-m", "remove");
+  check({ since: "HEAD^..HEAD" });
+});
+
+test("a Git mode's paths are looked up from where the comparison starts, whatever else REF has", () => {
+  const dir = project({ images: [], files: { "gone/a.png": board(1) } });
+  // before the first commit, everything staged is new
+  git(dir, "init", "-b", "main");
+  git(dir, "add", "-A");
+  unlinkSync(join(dir, "gone/a.png"));
+  assert.deepEqual(missing(dir, { staged: true }, "gone/a.png", "gone/*.png", "gnoe"), ["gnoe"]);
+  git(dir, "commit", "-m", "initial");
+  git(dir, "checkout", "-f", "-b", "other");
+  mkdirSync(join(dir, "theirs"));
+  writeFileSync(join(dir, "theirs/b.png"), board(2));
+  git(dir, "add", "-A");
+  git(dir, "commit", "-m", "theirs");
+  git(dir, "checkout", "main");
+  git(dir, "rm", "-rq", "gone");
+  git(dir, "commit", "-m", "ours");
+  // the merge base has gone/ and not theirs/, which only the tip of the other branch has
+  for (const since of ["other", "other...HEAD"]) assert.deepEqual(missing(dir, { since }, "gone", "theirs"), ["theirs"], since);
+  assert.deepEqual(missing(dir, { since: "other..HEAD" }, "gone", "theirs"), []);
+  // a range that doesn't reach HEAD: neither is on disk, and nothing between its ends changed gone/
+  assert.deepEqual(missing(dir, { since: "main^..other" }, "gone/a.png", "gone/*.png", "theirs", "tehirs"), ["tehirs"]);
+  // with no commit in common, as in a shallow clone, REF itself is the start
+  git(dir, "checkout", "-q", git(dir, "commit-tree", "HEAD^{tree}", "-m", "alone").trim());
+  assert.deepEqual(missing(dir, { since: "other" }, "gone", "theirs", "tehirs"), ["tehirs"]);
 });
 
 test("type changes to regular images count, changes back to links do not", { skip: process.platform === "win32" }, () => {
