@@ -10,3 +10,12 @@
 - **Does it need oxlint?** No. `--check`, `--review` and the shrink command run alone, and ESLint 9 and 10 run the same rule. Scripts can also call the engine directly ([API](api.md)).
 - **Where doesn't it work?** oxlint runs JS plugins only on 64-bit little-endian machines, and on some memory-constrained Linux machines any JS plugin can make oxlint run out of memory ([oxc#20331](https://github.com/oxc-project/oxc/issues/20331)). slimdeer 0.3.1 can't measure flat-color JPEGs ([slimdeer#10](https://github.com/heydeer/slimdeer/pull/10)), nor some PNGs with a smooth fade to transparent, at some explicit targets ([slimdeer#9](https://github.com/heydeer/slimdeer/pull/9)), two bugs reported with a fix. The lint, `--check` and `--review` name each such image once, with the way out (`--exclude`, or the rule's `exclude` option), and don't fail on it. The rule skips other images, like grayscale PNGs with a color profile; a command-line lint names them on stderr. [What it skips](rules/compressible-image.md#what-it-skips)
 - **Is a WebP or AVIF copy safe everywhere?** Keep share images, app icons and images in email as PNG or JPEG; as AVIF, they can fail to show. In a [December 2024 test](https://joost.blog/use-avif-webp-share-images/), link previews on X, LinkedIn, Slack and iMessage didn't show AVIF (WebP showed on all 11 platforms tried), and [Outlook for Windows](https://www.caniemail.com/features/image-avif/) doesn't show AVIF either. [WebP](https://caniuse.com/webp) and [AVIF](https://caniuse.com/avif) each show in about 97% of browsers in use (caniuse, November 2026); AVIF needs Safari 16.4 or later to show on every Mac.
+- **Why does pnpm say "High-risk trust downgrade"?** Your project sets pnpm's [`trustPolicy: no-downgrade`](https://pnpm.io/settings/dependency-resolution#trustpolicy), which refuses a version published with weaker proof than an earlier one. 0.6.0 was approved on npm with two-factor authentication, and 0.6.1 to 0.7.0 weren't: GitHub Actions published them without it. Nobody took over the package. Versions after 0.7.0 are approved that way again. Until you can install one, except the version you use in `pnpm-workspace.yaml`, which keeps the check for every other package:
+
+  ```yaml
+  trustPolicy: no-downgrade
+  trustPolicyExclude:
+    - "oxlint-plugin-slimdeer@0.7.0"
+  ```
+
+  The same line works for `eslint-plugin-slimdeer`, which installs oxlint-plugin-slimdeer.
