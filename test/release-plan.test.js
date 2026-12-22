@@ -51,7 +51,7 @@ test("npm planning keeps prereleases on next and stops on lookup or manifest err
 });
 
 test("only the wrapper goes out without the owner's approval on npm, and only after the main package", () => {
-  const workflow = readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8");
+  const workflow = readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8").replaceAll("\r\n", "\n"); // Git checks it out with CRLF on Windows
   const publish = workflow.split("\n  publish:\n")[1].split("\n  check-published:\n")[0];
   const order = [/npm stage publish .*outputs\.main \}\}"/, /node scripts\/wait-for-approval\.js/, /npm publish .*outputs\.wrapper \}\}"/].map((step) => publish.search(step));
   assert.ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2], order.join(" "));
