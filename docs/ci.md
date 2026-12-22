@@ -262,4 +262,4 @@ repos:
     key: slimdeer-${{ github.run_id }}
 ```
 
-In a monorepo, list each package's cache path (e.g. `packages/*/node_modules/.cache/slimdeer`). For Git LFS repositories, check out with `lfs: true`.
+In a monorepo, list each package's cache path (e.g. `packages/*/node_modules/.cache/slimdeer`). When nothing is cached yet, a `--check` step before the lint is faster, as it fills every package's cache at once instead of one package at a time. For Git LFS repositories, check out with `lfs: true`.
