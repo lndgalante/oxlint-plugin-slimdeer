@@ -126,18 +126,24 @@ function afterwards(written, { name, mode, target }) {
     notes.push(`slimdeer: wrote ${count(written.length, `${name} file`)}, ${sum((result) => result.original)} → ${sum((result) => result.written)} in all (shrunk in place at the same quality, they would be ${sum((result) => result.base)}). The originals are still there.`);
   }
   const found = new Map(); // "file:line" -> the mention: a line that names two originals is listed once
-  const named = []; // { path, root } of the originals some line names
-  const unnamed = []; // the images no line names
-  for (const { image } of written) {
+  const diagrams = []; // the images that hold a diagram, which their copies lack
+  const named = []; // { path, root } of the other originals some line names
+  const unnamed = []; // the others no line names
+  for (const { image, result } of written) {
     const path = resolve(image);
     const root = rootOf(image);
     const lines = mentions(path, root, PUBLIC);
     for (const mention of lines) found.set(`${mention.file}:${mention.line}`, mention);
-    if (lines.length) named.push({ path, root });
+    if (result.diagram) diagrams.push(image);
+    else if (lines.length) named.push({ path, root });
     else unnamed.push(image);
   }
-  const nowhere = unnamed.length ? [`slimdeer: no file here names ${listed(unnamed)}; something outside this project may (a CMS, an email, another site), so keep ${unnamed.length === 1 ? "it" : "them"} until you know.`] : [];
-  if (named.length === 0) return [...notes, ...nowhere];
+  const keep = unnamed.length ? [`slimdeer: no file here names ${listed(unnamed)}; something outside this project may (a CMS, an email, another site), so keep ${unnamed.length === 1 ? "it" : "them"} until you know.`] : [];
+  if (diagrams.length) {
+    const [it, holds, lacks] = diagrams.length === 1 ? ["it", "diagram inside it", "file lacks"] : ["them", "diagrams inside them", "files lack"];
+    keep.push(`slimdeer: keep ${listed(diagrams)} even if nothing uses ${it}: draw.io or Excalidraw can still edit the ${holds}, which the ${name} ${lacks}.`);
+  }
+  if (found.size === 0) return [...notes, ...keep];
 
   const cwd = process.cwd();
   const rank = (file) => ORDER.indexOf(extname(file).toLowerCase());
@@ -172,12 +178,13 @@ function afterwards(written, { name, mode, target }) {
     const places = docs.slice(0, PLACES).map(place).join(", ");
     notes.push(`  ${code.length ? "and " : ""}${count(docs.length, "mention")} in Markdown: ${places}${docs.length > PLACES ? `, and ${docs.length - PLACES} more` : ""}`);
   }
+  if (named.length === 0) return [...notes, ...keep];
   // a site serves these folders as they are: a link from elsewhere breaks when the file goes
   const top = ({ path, root }) => relative(root, path).split(sep)[0];
   const served = PUBLIC.filter((dir) => named.some((image) => (CASELESS ? top(image).toLowerCase() : top(image)) === dir));
   const linked = served.length ? `; other sites, emails and share previews may link to files in ${served.map((dir) => `${dir}/`).join(" and ")}.` : ".";
   notes.push(`slimdeer: delete ${written.length === 1 ? written[0].image : "an original"} only once nothing uses it${linked}`);
-  return [...notes, ...nowhere];
+  return [...notes, ...keep];
 }
 
 /** `images` in a line, each after `separator`: the first NAMES, then how many more. */

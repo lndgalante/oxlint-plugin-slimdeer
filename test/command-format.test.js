@@ -14,7 +14,7 @@ import { writeCopies } from "../src/copies.js";
 import { compress, convert } from "../src/engine.js";
 import { mark } from "../src/marker.js";
 import { size } from "../src/text.js";
-import { checker, fade, flatJpeg, gradient, mosaic, plugin, project, slimdeer } from "./helpers.js";
+import { checker, fade, flatJpeg, gradient, mosaic, plugin, project, slimdeer, withDiagram } from "./helpers.js";
 
 const SLOW = "AVIF is slow: often about a minute per image";
 const HELP = "Run npx oxlint-plugin-slimdeer --help to see every option.";
@@ -286,6 +286,21 @@ test("several copies are summed against their shrinks, and the images no file na
   assert.deepEqual(run.stderr.trim().split("\n").slice(1), [
     `slimdeer: wrote 5 WebP files, ${size(5 * png.length)} → ${size(5 * copy)} in all (shrunk in place at the same quality, they would be ${size(5 * shrunk)}). The originals are still there.`,
     "slimdeer: no file here names a.png, b.png, c.png, and 2 more; something outside this project may (a CMS, an email, another site), so keep them until you know.",
+  ]);
+});
+
+test("an original that holds a diagram is to be kept, named or not, as its copy has none", () => {
+  const files = { "flow.png": withDiagram(checker(true)), "plan.png": withDiagram(checker(true), 1100), "plain.png": checker(true), "index.html": '<img src="flow.png">\n<img src="plain.png">\n' };
+  const dir = project({ images: [], files });
+  const convert = (...images) => slimdeer(dir, "--format", "webp", "--target", "80", ...images).stderr.trim().split("\n");
+  const keep = "slimdeer: keep flow.png even if nothing uses it: draw.io or Excalidraw can still edit the diagram inside it, which the WebP file lacks.";
+  assert.deepEqual(convert("flow.png"), ["slimdeer: flow.png is still there, and this line still names it; point it at flow.webp:", '  index.html:1  <img src="flow.png">', keep]);
+  assert.deepEqual(convert("plan.png"), [keep.replace("flow.png", "plan.png")]);
+  for (const name of copies(dir)) rmSync(join(dir, name));
+  // the others still go once nothing uses them
+  assert.deepEqual(convert("flow.png", "plan.png", "plain.png").slice(-2), [
+    "slimdeer: delete an original only once nothing uses it.",
+    "slimdeer: keep flow.png, plan.png even if nothing uses them: draw.io or Excalidraw can still edit the diagrams inside them, which the WebP files lack.",
   ]);
 });
 

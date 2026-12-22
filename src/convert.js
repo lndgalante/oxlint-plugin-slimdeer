@@ -7,7 +7,7 @@ import { cacheDir, convertKey, FLOOR, key, readFirst, reportable, saves, valid }
 import { compress, convert } from "./engine.js";
 import { dimensions, kind, refuse } from "./images.js";
 import { knownFailure, knownLine } from "./known.js";
-import { finalBytes, grayProfile, losesProfile, marked, turned } from "./marker.js";
+import { finalBytes, grayProfile, holdsDiagram, losesProfile, marked, turned } from "./marker.js";
 import { THRESHOLDS } from "./options.js";
 import { physical, within } from "./paths.js";
 import { dependencies, nextMetadata, projectRoot } from "./project.js";
@@ -96,9 +96,10 @@ export function rootOf(image) {
  * (a score, or undefined for automatic), when the copy is smaller than the image. `mode` "sibling"
  * (--format) writes only a new file, and only a copy smaller than the image's shrink too; "named" (-o)
  * replaces `output`, as -o does. The image is read once, and never written. Returns { status }:
- * - "written", with { text, original, written, base, sameFormat }: `text` what the command prints
- *   after "→ output: ", the sizes of the image and the copy, baseOf() the image, and `sameFormat` the
- *   image's own shrink, { compressed (mark included, as the command would write it), outcome, score };
+ * - "written", with { text, original, written, base, sameFormat, diagram }: `text` what the command
+ *   prints after "→ output: ", the sizes of the image and the copy, baseOf() the image, `sameFormat` the
+ *   image's own shrink, { compressed (mark included, as the command would write it), outcome, score },
+ *   and `diagram` when the image holds an editable one, which the copy lacks (marker.js);
  * - "left", with { reason }, why it wrote nothing, a known bug of the engine included (known.js);
  * - in sibling mode, "already" when `output` holds these very bytes, and "inTheWay" when anything else
  *   is there (another file, a folder, a link).
@@ -195,7 +196,7 @@ export function convertImage(input, output, { format, target, mode, reviewed }) 
   }
   const shrink = sameText(sameFormat, bytes.length, target, type) + (base < written ? `, smaller than this ${name}` : "");
   const text = `${size(bytes.length)} → ${size(written)} (${smaller(bytes.length, written)}% smaller, quality ${Math.round(copy.score)}/100: looks ${looks(copy.score)}); ${shrink}`;
-  return { status: "written", text, original: bytes.length, written, base, sameFormat };
+  return { status: "written", text, original: bytes.length, written, base, sameFormat, ...(holdsDiagram(bytes) && { diagram: true }) };
 }
 
 /**
