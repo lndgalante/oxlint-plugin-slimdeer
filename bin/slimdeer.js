@@ -70,7 +70,7 @@ unless --config is given. --init exits 1 when it wrote nothing and a step is lef
 and when --flagged finds no list or an image couldn't be previewed.
 Like --check, it reads no linter configuration; with --flagged, it shows what the lint flagged.
 --check and --review report copies that would share an output path, and exit 2: name one with -o.
-With --format, exit 0 means written or skipped, 1 a failure or conflict, and 2 a usage error.
+With --format, exit 0 means written or skipped (--reviewed: written), 1 a failure, 2 a usage error.
 For .webp or .avif with -o, exit 0 means OUT was written.
 Slimdeer marks PNGs and JPEGs it writes to avoid repeat warnings. The rule skips WebP and AVIF.`;
 

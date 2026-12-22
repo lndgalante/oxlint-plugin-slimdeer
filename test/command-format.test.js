@@ -30,7 +30,7 @@ test("the help says what --format writes and how the command exits with it", () 
   const help = slimdeer(plugin, "--help").stdout;
   assert.match(help, /^usage: oxlint-plugin-slimdeer IMAGE\.\.\. \[--target auto\|T\] \[--format webp\|avif\]\n/);
   assert.match(help, /\n {2}--format F {4}webp or avif: write each image as a new file next to it \(hero\.png ->\n/);
-  assert.match(help, /\nWith --format, exit 0 means written or skipped, 1 a failure or conflict, and 2 a usage error\.\nFor \.webp or \.avif with -o, exit 0 means OUT was written\.\n/);
+  assert.match(help, /\nWith --format, exit 0 means written or skipped \(--reviewed: written\), 1 a failure, 2 a usage error\.\nFor \.webp or \.avif with -o, exit 0 means OUT was written\.\n/);
 });
 
 test("each usage mistake is one line, exit 2, before any work", () => {

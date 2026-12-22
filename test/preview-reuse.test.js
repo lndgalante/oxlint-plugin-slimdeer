@@ -1,7 +1,7 @@
 // Shrinking or writing WebP/AVIF copies after --review reuses verified previews instead of running
 // the engine again, and falls back to the engine if a preview is missing, altered, or a symlink.
 import assert from "node:assert/strict";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { cacheDir, convertKey, key, read, write } from "../src/cache.js";
@@ -266,4 +266,44 @@ test("what --check keeps stays under its limit, the oldest going first", () => {
   }
   // a file slimdeer didn't write is never deleted
   assert.deepEqual(keptIn(dir), [`${key(board(1))}.png`, "notes.txt"].sort());
+});
+
+/** The words of the command the review page in `dir` gives, after the package's name. */
+function copied(dir) {
+  const html = readFileSync(join(cacheDir(dir), "review", "index.html"), "utf8");
+  return /aria-label="Command">npx oxlint-plugin-slimdeer ([^<]+)<\/pre>/.exec(html)[1].split(" ");
+}
+
+test("a copied command run again finishes what a failure left, and still refuses an image changed since", () => {
+  const dir = project({ images: [], files: { "a.png": board(1), "b.png": board(2) } });
+  assert.equal(slimdeer(dir, "--review").status, 0);
+  const command = copied(dir);
+  const b = join(dir, "b.png");
+  chmodSync(b, 0o444);
+  assert.equal(slimdeer(dir, ...command).status, 1);
+  chmodSync(b, 0o644);
+  const shrunk = readFileSync(join(dir, "a.png"));
+  const again = slimdeer(dir, ...command);
+  assert.equal(again.status, 0, again.stderr);
+  assert.match(again.stdout, /a\.png: already shrunk by this command; left as is$/m);
+  assert.match(again.stdout, /b\.png: .* smaller/);
+  assert.deepEqual(readFileSync(join(dir, "a.png")), shrunk);
+
+  // another image's shrink in its place isn't the one reviewed
+  writeFileSync(join(dir, "a.png"), readFileSync(b));
+  const swapped = slimdeer(dir, ...command);
+  assert.equal(swapped.status, 2);
+  assert.match(swapped.stderr, /a\.png: changed since review/);
+});
+
+test("a copied --format command that leaves an image out exits 1", () => {
+  const dir = project({ images: [], files: { "app/icon.png": readFileSync(new URL("../example/src/assets/crystal-ball.png", import.meta.url)) } });
+  assert.equal(slimdeer(dir, "--review", "--format", "webp").status, 0);
+  // Next.js serves this one by its name, which the project didn't use at the review
+  writeFileSync(join(dir, "package.json"), '{"dependencies":{"next":"16"}}');
+  const run = slimdeer(dir, ...copied(dir));
+  assert.equal(run.status, 1, run.stdout);
+  assert.match(run.stderr, /^app\/icon\.png: not written: Next\.js serves/m);
+  assert.equal(existsSync(join(dir, "app/icon.webp")), false);
+  assert.equal(slimdeer(dir, "--format", "webp", "app/icon.png").status, 0);
 });

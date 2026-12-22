@@ -54,7 +54,8 @@ export function firstCopy(seen, output, image, entry = image) {
  * Writes `images` (as typed, each once) as `format` at `target` (a score, or undefined for
  * automatic): each next to itself, or, with `output` (-o), the one image to that file. Prints a line
  * per image, then what still names the originals. Resolves the exit code: with `output`, 0 only when
- * it wrote that file; else 0 when each image was written or left out for a reason it named.
+ * it wrote that file; with `proofs` (--reviewed), 0 only when each image has its copy; else 0 when each
+ * image was written or left out for a reason it named.
  */
 export async function writeCopies(images, { format, target, output, jobs: maxWorkers, proofs }) {
   const { name } = FORMATS[format];
@@ -77,8 +78,9 @@ export async function writeCopies(images, { format, target, output, jobs: maxWor
       if (result.status === "written") written.push({ image, out, result });
       return;
     }
-    // an image left out for a reason is part of the work with --format, but -o asked for that file
-    const failed = result.status !== "left" || mode === "named";
+    // an image left out for a reason is part of the work with --format, but -o asked for that file, and
+    // a command copied from a review for copies its page showed
+    const failed = result.status !== "left" || mode === "named" || proofs !== undefined;
     const why = result.error ?? `not written: ${result.status === "left" ? result.reason : `${out} exists already; move it, or name another file with -o`}`;
     (failed ? console.error : console.log)(printable(`${line}: ${why}`));
     if (failed) status = 1;

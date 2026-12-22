@@ -8,6 +8,7 @@ import { lstatSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs"
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { cacheDir, key, read } from "./cache.js";
 import { kind } from "./images.js";
+import { marked } from "./marker.js";
 import { physical, within } from "./paths.js";
 import { projectRoot } from "./project.js";
 
@@ -178,6 +179,11 @@ export function verifyReview(inputs, { reviewed, target, format }) {
       if (!statSync(location).isFile()) throw new Error();
       const bytes = readFileSync(location);
       const ownKey = key(bytes, target);
+      if (!format && marked(bytes) && shrunkAlready(folder, input, location, digest(bytes), id)) {
+        // its line says so, and nothing is written (shrink.js)
+        result.set(input, { key: ownKey, target, physical: location });
+        continue;
+      }
       const k = format ? id.slice(0, 64) : ownKey;
       const preview = join(folder, previewName(k, format ?? kind(bytes)));
       const stat = lstatSync(preview);
@@ -190,6 +196,18 @@ export function verifyReview(inputs, { reviewed, target, format }) {
     }
   }
   return result;
+}
+
+/**
+ * Whether an earlier run of the copied command wrote the file at `location`: its bytes, by their
+ * `previewHash`, are the preview that `id` stands for. The original is gone, so its key comes from the
+ * preview's name.
+ */
+function shrunkAlready(folder, input, location, previewHash, id) {
+  return readdirSync(folder).some((name) => {
+    const k = name.slice(0, 64);
+    return proof(input, location, k, undefined, k, previewHash) === id;
+  });
 }
 
 /** The key is always taken at the initial review target, even after a quality change. */
