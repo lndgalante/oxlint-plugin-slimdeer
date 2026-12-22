@@ -17,6 +17,7 @@ permissions:
 jobs:
   images:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,6 +36,8 @@ The example uses the **report-only** setting and a quality target of 90 for scre
 - **Git LFS** projects should add `lfs: true` to the checkout step. Include `paths` under the image step to focus on a folder, such as `docs`.
 - **Paths** are separated by spaces, or one per line when a name has a space in it. A path that isn't in the checkout or in what the change removed returns 2 and fails the job, so a mistyped one can't pass. So does a pattern that matches no image, like `docs/*.jpg` where every image is a PNG: name the folder instead.
 - **Versions** follow stable releases of major zero via `@v0`. For reproducible builds, replace it with a reviewed commit SHA. Full checkout history also supports older Action versions and private repos with persisted credentials disabled.
+
+The job stops after 30 minutes. Raise `timeout-minutes` if a PR brings hundreds of large images.
 
 `npx oxlint-plugin-slimdeer --init --ci` prints this workflow. Add `--write` to create it. An existing workflow stays untouched.
 

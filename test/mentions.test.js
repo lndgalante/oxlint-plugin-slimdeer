@@ -314,3 +314,20 @@ test("MDX component links point at each literal line and skip unconfigured and d
   const used = documentationUses(files, dir, { basePath: "/docs", components: ["Image", "Showcase"] });
   assert.deepEqual(files.map((file) => used.get(file)?.line), [3, 4, 8, 9, 26, undefined, undefined, undefined]);
 });
+
+test("one long line can't stall the search for source links, and the usual forms of a link are all found", () => {
+  const files = ["a.png", "b_(1)_c.png", "d e.png", "f.png"];
+  const dir = project({ images: [], files: Object.fromEntries(files.map((file) => [file, "fixture"])) });
+  const paths = files.map((file) => join(dir, file));
+  // each made the time grow with the square of the line's length
+  for (const [file, line] of [["page.md", `![a](${" ".repeat(200_000)}x.png`], ["page.md", `${"![a](<".repeat(50_000)}x.png`], ["page.css", `${"url(".repeat(50_000)}x.png`]]) {
+    writeFileSync(join(dir, file), line);
+    const started = performance.now();
+    assert.equal(documentationUses(paths, dir).size, 0);
+    assert.ok(performance.now() - started < 1000, `${line.slice(0, 12)}: ${Math.round(performance.now() - started)} ms`);
+    writeFileSync(join(dir, file), "");
+  }
+  writeFileSync(join(dir, "page.md"), '![]( a.png )![b](b_(1)_c.png "title")\n![d](<d e.png>)\n');
+  writeFileSync(join(dir, "page.css"), "a { background: url( f.png ) }\n");
+  assert.deepEqual([...documentationUses(paths, dir)].map(([file, { line }]) => [pathFrom(dir, file), line]).sort(), [["a.png", 1], ["b_(1)_c.png", 1], ["d e.png", 2], ["f.png", 1]]);
+});

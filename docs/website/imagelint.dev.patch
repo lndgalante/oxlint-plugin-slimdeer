@@ -130,7 +130,7 @@
                </div>
  <pre><code>import slimdeer from "eslint-plugin-slimdeer";
 
-@@ -176,44 +168,50 @@
+@@ -176,44 +168,51 @@
            <div class="tabpanel" id="panel-skill" role="tabpanel" aria-labelledby="tab-skill" hidden>
              <div class="panel-notes">
                <div>
@@ -188,6 +188,7 @@
 +jobs:
 +  images:
 +    runs-on: ubuntu-latest
++    timeout-minutes: 30
 +    steps:
 +      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 +        with:
@@ -200,7 +201,7 @@
              </div>
            </div>
          </div>
-@@ -223,8 +221,8 @@
+@@ -223,8 +222,8 @@
      <section class="section-band">
        <div class="container">
          <div class="head-split">
@@ -211,7 +212,7 @@
          </div>
 
          <div class="panels-bento">
-@@ -234,8 +232,8 @@
+@@ -234,8 +233,8 @@
                <span class="reading-unit">SSIMULACRA2 perceptual threshold out of 100</span>
              </div>
              <div>
@@ -222,7 +223,7 @@
              </div>
            </article>
 
-@@ -252,8 +250,8 @@
+@@ -252,8 +251,8 @@
 
            <article class="panel-cell panel-cell--5">
              <div>
@@ -233,7 +234,7 @@
              </div>
              <ul class="framework-list" aria-label="Supported image pipelines">
                <li class="chip">next/image</li>
-@@ -266,11 +264,12 @@
+@@ -266,11 +265,12 @@
 
            <article class="panel-cell panel-cell--7">
              <div>
@@ -249,7 +250,7 @@
              </div>
            </article>
          </div>
-@@ -280,8 +279,8 @@
+@@ -280,8 +280,8 @@
      <section class="section-ledger" id="records">
        <div class="container">
          <div class="head-split">
@@ -260,7 +261,7 @@
          </div>
 
          <div class="ledger-wrap">
-@@ -349,7 +348,7 @@
+@@ -349,7 +349,7 @@
              </tbody>
            </table>
          </div>
@@ -269,7 +270,7 @@
        </div>
      </section>
    </main>
-@@ -359,7 +358,7 @@
+@@ -359,7 +359,7 @@
        <div class="footer-wordmark">imagelint.dev</div>
        <div class="footer-bar">
          <ul class="footer-links">
@@ -278,7 +279,7 @@
            <li><a href="https://github.com/lndgalante/oxlint-plugin-slimdeer">GitHub</a></li>
            <li><a href="https://www.npmjs.com/package/oxlint-plugin-slimdeer">oxlint-plugin-slimdeer</a></li>
            <li><a href="https://www.npmjs.com/package/eslint-plugin-slimdeer">eslint-plugin-slimdeer</a></li>
-@@ -375,17 +374,21 @@
+@@ -375,17 +375,21 @@
        // 1. Copy buttons with live status announcement
        const status = document.getElementById("copy-status");
        for (const btn of document.querySelectorAll("[data-copy]")) {
@@ -305,7 +306,7 @@
          });
        }
 
-@@ -435,7 +438,10 @@
+@@ -435,7 +439,10 @@
            peek.setAttribute("aria-pressed", on ? "true" : "false");
          };
          peek.addEventListener("pointerdown", () => { latched = false; setPeek(true); });
@@ -317,7 +318,7 @@
          peek.addEventListener("click", (e) => {
            if (e.detail === 0) {
              latched = !latched;
-@@ -456,6 +462,7 @@
+@@ -456,6 +463,7 @@
          }
          if (focus) next.focus({ preventScroll: true });
        };

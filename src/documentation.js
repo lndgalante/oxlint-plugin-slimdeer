@@ -119,7 +119,7 @@ function* references(text, type, configured) {
     }
     const line = i + 1;
     if (type === ".css") {
-      for (const match of visible.matchAll(/\burl\(\s*(?:"([^"]+)"|'([^']+)'|([^\s)"']+))\s*\)/gi)) {
+      for (const match of visible.matchAll(/\burl\(\s*(?:"([^"]+)"|'([^']+)'|([^\s()"']+))\s*\)/gi)) {
         yield { url: match[1] ?? match[2] ?? match[3], line };
       }
       continue;
@@ -151,7 +151,7 @@ function* references(text, type, configured) {
       rest = rest.slice(stop + (rest[stop] === ">" ? 1 : 0));
     }
     if (!/\.(?:png|apng|jpe?g)/i.test(source)) continue;
-    for (const match of source.matchAll(/!\[[^[\]]*\]\(\s*(?:<([^>]+)>|([^\s()]*(?:\([^\s()]*\)[^\s()]*)*))(?:\s+["'][^"']*["'])?\s*\)/g)) {
+    for (const match of source.matchAll(/!\[[^[\]]*\]\(\s*(?:<([^<>]+)>|((?:[^\s()]|\([^\s()]*\))+))(?:\s+["'][^"']*["'])?\s*\)/g)) {
       yield { url: match[1] ?? match[2], line };
     }
     if (type === ".mdx") {
