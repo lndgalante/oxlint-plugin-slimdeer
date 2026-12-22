@@ -172,6 +172,23 @@ test("the summary says when the files naming an image are of a kind the run lint
   assert.match(one, /^slimdeer: no warnings, but 1 image could be 9\.0 kB smaller \(named only where this run can't warn, or nowhere\):$/m);
 });
 
+test("an image whose path may be built at runtime isn't called unused", async (t) => {
+  const files = { "public/icons/github.png": "a".repeat(10000), "public/icons/old/gitlab.png": "b".repeat(10000), "src/Icon.tsx": "export const Icon = ({ id }) => <img src={`/icons/${id}.png`} alt={id} />;\n" };
+  const dir = project({ images: [], files });
+  const report = join(dir, "report.md");
+  inActions(t, report);
+  const built = await summaryIn(t, dir, ["public/icons/github.png"]);
+  assert.match(built, /^  public\/icons\/github\.png .* path may be built in src\/Icon\.tsx$/m);
+  assert.match(readFileSync(report, "utf8"), /^\| `public\/icons\/github\.png` \| .* \| path may be built in `src\/Icon\.tsx` \|$/m);
+  // no reason to delete it, and linting .tsx files wouldn't give it a warning either
+  assert.doesNotMatch(built, /nothing names|may be unused|linted no/);
+  // the path leads to its folder alone: an image nothing leads to is still said to be
+  const both = await summaryIn(t, dir, ["public/icons/old/gitlab.png"]);
+  assert.match(both, /^  public\/icons\/github\.png .* path may be built in src\/Icon\.tsx$/m);
+  assert.match(both, /^  public\/icons\/old\/gitlab\.png .* nothing names it$/m);
+  assert.match(both, /^slimdeer: an image nothing names may be unused \(or its path is built at runtime\): deleting it saves it all$/m);
+});
+
 test("the flagged list names the folder the lint ran in, and each image from there", async (t) => {
   const dir = project({ images: ["src/assets/crystal-ball.png"], files: { "packages/web/package.json": "{}", "shared/logo.png": "a".repeat(10000) } });
   await summaryIn(t, dir, [], [], { flagged: [["src/assets/crystal-ball.png", saving(24000, 87, 90)]] });

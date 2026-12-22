@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { documentationUses, mentions } from "../src/mentions.js";
+import { documentationUses, mentions, namedIn } from "../src/mentions.js";
 import { pathFrom } from "../src/text.js";
 import { project } from "./helpers.js";
 
@@ -142,6 +142,97 @@ test("a line is shown with its tabs as spaces, and where letter case doesn't cou
   assert.deepEqual(found(dir, "SRC/ASSETS/Logo.png"), caseless ? [["src/App.jsx", 2, 'import logo from "./Assets/logo.png";', false]] : []);
   const other = project({ images: [], files: { "src/App.jsx": '\thero:\t"/hero.png",\t// banner\n' } });
   assert.deepEqual(found(other, "public/hero.png"), [["src/App.jsx", 1, 'hero: "/hero.png", // banner', false]]);
+});
+
+/** Which file namedIn() gives for the image at `path`, where the project holds `files`: [file, whether it only may build the path], or null. */
+function builder(path, files) {
+  const dir = project({ images: [], files });
+  const found = namedIn(join(dir, path), [dir], ["public"]);
+  return found && [pathFrom(dir, found.page), found.built];
+}
+
+test("a file that builds an image's path at runtime may lead to it, however the path is put together", () => {
+  const built = {
+    "src/Icon.tsx": [
+      "<img src={`/icons/${id}.png`} />",
+      "<img srcSet={`/icons/${id}.png 1x, /icons/${id}@2x.png 2x`} />",
+      "const src = `/icons/${ids.map((id) => { return `${id}`; })}.png?v=2`;",
+      "const style = `url(/icons/${\n  dark ? \"moon\" : \"github\"\n}.png)`;",
+      'const src = "/icons/" + id + ".png";',
+      "const src='/icons/'+(dark?'moon':t.id)+'.png'",
+      'const src = "/icons/" +\n  user?.name +\n  "-" + size + ".png";',
+      "const src = `/icons/git${rest}.png`;",
+      // from its own file, a public folder's name, a bare folder
+      "const src = require(`../public/icons/${id}.png`);",
+      "const src = `public/icons/${id}.png`;",
+      "const src = `icons/${id}.png`;",
+      // after a base: a folder's name says where it leads
+      "const src = `${base}/icons/${id}.png`;",
+      "const src = `${import.meta.env.BASE_URL}icons/${id}.png`;",
+      'const src = base + "/icons/" + id + ".png";',
+      "const src = `https://${host}/icons/${id}.png`;",
+      "const src = require(`@/icons/${id}.png`);",
+    ],
+    "src/Icon.svelte": ['<img src="/icons/{id}.png" alt="">', "<img src=/icons/{icon.id}.png alt=''>"],
+    "src/Icon.vue": ["<img :src=\"'/icons/' + id + '.png'\">", '<img :src="`/icons/${id}.png`">'],
+    "src/icons.html": ['<img src="/icons/{{ icon.id }}.png">'],
+    "src/icons.scss": [".#{$name} { background: url('/icons/#{$name}.png'); }", 'a { background: url("/icons/" + $name + ".png"); }'],
+    "src/icons.less": ['.icon { background: url("/icons/@{name}.png"); }'],
+  };
+  for (const [page, texts] of Object.entries(built)) {
+    const image = "public/icons/github-64.png";
+    for (const text of texts) assert.deepEqual(builder(image, { [page]: text }), [page, true], text);
+  }
+});
+
+test("a built path that says too little of where it leads, or leads elsewhere, leaves an image unnamed", () => {
+  const texts = [
+    // any file at all: no extension, or no folder
+    "`/icons/${id}`", "`src/${file}`", "`${folder}/${file}`", "`${folder}/${id}.png`", "`/${folder}/${id}.png`", "`${id}.png`", 'id + ".png"', "`@/${id}.png`", "`${id}@2x.png`", "`logo-${id}.png`",
+    // another folder, name or kind of file
+    "`/img/${id}.png`", "`/icons/dark/${id}.png`", "`./icons/${id}.jpg`", "`../icons/${id}.png`", "`/icons/${id}.jpg`", "`/icons/${id}-dark.png`", "`/icons/bit${id}.png`", "`/icons/${id}.png.webp`",
+    // another host
+    "`https://cdn.example.com/icons/${id}.png`", "`//cdn.example.com/icons/${id}.png`", "`https://${bucket}.example.com/icons/${id}.png`", '"https://cdn.example.com" + "/icons/" + id + ".png"',
+    // globs, regular expressions, and strings no "+" joins
+    '"icons/{github,gitlab}.png"', '"**/icons/*.{png,jpg}"', '"icons/**/" + id + ".png"', "new RegExp(`/icons/${id}\\\\.png`)", '["/icons/", id + ".png"]', "`bg-${color}-500 text-${size}`",
+  ];
+  for (const text of texts) assert.equal(builder("public/icons/github.png", { "src/Icon.tsx": `export const icon = ${text};\n` }), null, text);
+  // nor does what follows a glob's "**/" start a path of its own
+  assert.equal(builder("public/github.png", { "src/Icon.tsx": '"icons/**/" + id + ".png"' }), null);
+  // Markdown only shows how one is built
+  assert.equal(builder("public/icons/github.png", { "README.md": "<img src={`/icons/${id}.png`} />\n" }), null);
+});
+
+test("a built path starts where a path written whole would, and a file that names the image comes first", () => {
+  const near = { "src/ui/logo.js": "const logo = `logo-${theme}.png`;\nconst icon = require(`./${id}.png`);\n" };
+  assert.deepEqual(builder("src/ui/logo-dark.png", near), ["src/ui/logo.js", true]);
+  assert.deepEqual(builder("src/ui/github.png", near), ["src/ui/logo.js", true]);
+  assert.equal(builder("public/logo-dark.png", near), null);
+  // an alias may lead to any folder, so a file's name alone says too little after one
+  assert.equal(builder("public/logo-dark.png", { "src/App.jsx": "<img src={require(`@/logo-${theme}.png`)} />" }), null);
+  // a public folder's own images
+  assert.deepEqual(builder("public/github.png", { "src/App.jsx": "<img src={`/${id}.png`} />" }), ["src/App.jsx", true]);
+  assert.deepEqual(builder("public/logo-dark.png", { "src/App.jsx": "<img src={`${base}/logo-${theme}.png`} />" }), ["src/App.jsx", true]);
+  assert.equal(builder("src/assets/github.png", { "src/App.jsx": "<img src={`/${id}.png`} /><img src={`${base}/git${id}.png`} />" }), null);
+  const files = { "src/Icon.jsx": "<img src={`/icons/${id}.png`} />", "src/icons.ts": 'export const icons = ["github.png"];\n' };
+  assert.deepEqual(builder("public/icons/github.png", files), ["src/icons.ts", false]);
+
+  // from another linted project, "/" is still the image's own site
+  const dir = project({ images: [], files: { "packages/web/package.json": "{}", "packages/ui/package.json": "{}", "packages/ui/Icon.jsx": "<img src={`/icons/${id}.png`} />" } });
+  const [web, ui] = ["packages/web", "packages/ui"].map((path) => join(dir, path));
+  assert.deepEqual(namedIn(join(web, "public/icons/github.png"), [web, ui], ["public"]), { page: join(ui, "Icon.jsx"), built: true });
+  assert.equal(namedIn(join(web, "src/icons/github.png"), [web, ui], ["public"]), null);
+});
+
+test("a megabyte of holes, quotes or brackets left open is read once", () => {
+  const image = "public/icons/github.png";
+  for (const text of ["${", "}", "{", '"+', '"', "(", ")", "a + ", "{}", " ", ".png[", "${.png", '}.png"+', "../"]) {
+    const page = `${text.repeat(990_000 / text.length)}".png"`;
+    const start = performance.now();
+    assert.equal(builder(image, { "src/app.min.js": page }), null, text);
+    // a few milliseconds; reading back to the start from each one would take minutes
+    assert.ok(performance.now() - start < 5000, text);
+  }
 });
 
 test("PR references resolve explicit Markdown, MDX and CSS URLs in one pass without guessing basenames", () => {

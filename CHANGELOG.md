@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Shrinking a draw.io or Excalidraw PNG keeps the editable diagram stored inside it, so the file still opens in its editor. Earlier versions deleted it: restore those from Git, or from `node_modules/.cache/slimdeer/originals` where a copy was kept. Reported sizes and savings now count the diagram, so PNGs that hold one are measured again once. If you use `measure: "never"`, run `--check` once with the same cache directory and target, or they go unchecked. Results for all other images still count.
+- The lint summary no longer calls an image unused when code builds its path, like `/icons/${id}.png`. The row says `path may be built in src/Icon.tsx`, and the hint to delete it is left out. The path needs its extension written out and enough text to say where it leads.
 - A PNG cut short or failing a checksum in its header, palette or image data is skipped as damaged before measuring. Lint no longer reports an unnamed damaged image as an incomplete run at the rule's severity, and `--check` lists it with an `--exclude` command.
 - A glob that matches nothing fails `--check` even when `--exclude` is set, unless the exclusions removed everything it matched.
 - `--check`, `--review`, shrink and the Git modes include images in `.github`, such as README screenshots and the social preview. Lint still skips that folder.

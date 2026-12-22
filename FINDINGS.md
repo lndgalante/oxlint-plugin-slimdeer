@@ -76,6 +76,8 @@ src/measure.js      what --check and --review measure across packages, formats a
 src/convert.js      WebP and AVIF conversion at equalTarget(), safety cautions, and preview reuse
 src/copies.js       writing WebP and AVIF sibling or named copies, clash checks, and code mentions
 src/mentions.js     where stylesheets, templates, code or Markdown name an image (bounded + mtime-fresh)
+src/built.js        the image paths a file builds at runtime (`/icons/${id}.png`), and whether one may
+                    lead to an image
 src/frameworks.js   re-encoding detection for next/image, astro:assets, @nuxt/image, vite-imagetools
                     and @sveltejs/enhanced-img
 src/directives.js   oxlint- and eslint-disable* comment parsing and position checks

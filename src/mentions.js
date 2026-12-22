@@ -4,6 +4,7 @@
 // gives agents.
 import { readFileSync } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
+import { builtPaths, leadsTo } from "./built.js";
 import { CASELESS, within } from "./paths.js";
 import { mtimeOf, projectRoot } from "./project.js";
 import { projectFiles } from "./scan.js";
@@ -41,19 +42,33 @@ export function mentions(image, root, publicDirs = ["public", "static"], cwd = p
 /**
  * The most telling file that names `image`, the path of one in the project folders `roots` (its own
  * first), as mentions() looks for its lines, packages inside each left to themselves: by its path
- * first, then by its name alone; in each project in turn; or null.
+ * first, then by its name alone; in each project in turn. When none does, the first that may build its
+ * path at runtime (built.js), which Markdown can't. As { page, built }, or null.
  */
 export function namedIn(image, roots, publicDirs = []) {
+  const site = ["", ...publicDirs].map((dir) => fold(join(roots[0], dir)));
+  let builder;
   for (const root of new Set(roots)) {
     const { names, paths } = spellings(image, root, publicDirs);
-    const pages = pagesIn(root, false).filter(({ folded }) => names.some((name) => folded.includes(name)));
+    const all = pagesIn(root, false);
+    const pages = all.filter(({ folded }) => names.some((name) => folded.includes(name)));
     const page =
       pages.find(({ path, folded }) => paths(path).some((spelling) => holdsPath(folded, spelling))) ??
       pages.find(({ folded }) => names.some((name) => holds(folded, name)));
-    if (page) return page.path;
+    if (page) return { page: page.path, built: false };
+    builder ??= all.find((page) => !DOCS.includes(extname(page.path).toLowerCase()) && builds(page, image, site));
   }
-  return null;
+  return builder ? { page: builder.path, built: true } : null;
 }
+
+/** Whether `page` builds a path that may lead to `image`, in a site whose paths start at the folders `site`. */
+function builds(page, image, site) {
+  page.built ??= builtPaths(page.folded);
+  return page.built.some((path) => leadsTo(path, fold(image), fold(dirname(page.path)), site));
+}
+
+/** `text` as file names compare where letter case doesn't count in them, or as it is where it does. */
+const fold = (text) => (CASELESS ? text.toLowerCase() : text);
 
 /**
  * How a file may name `image`, from the project at `root`: `names`, its name alone, and `paths(page)`,
@@ -63,7 +78,6 @@ export function namedIn(image, roots, publicDirs = []) {
  * typed for src/assets still leads from src/.
  */
 function spellings(image, root, publicDirs) {
-  const fold = (text) => (CASELESS ? text.toLowerCase() : text);
   const forms = (list) => [...new Set(list.flatMap((form) => [form, encodeURI(form)]).map(fold))];
   const [path, home] = [fold(image), fold(root)];
   return {
@@ -116,7 +130,7 @@ function scopeOf(root, cwd) {
 const MAX_SCOPES = 4;
 const MAX_CACHED_FILES = 500;
 const pages = new Map(); // `${folder}\0${nested}` -> { at, list }
-const fileCache = new Map(); // path -> { mtimeMs, text, folded }
+const fileCache = new Map(); // path -> { mtimeMs, text, folded, built (builtPaths(), once builds() needs them) }
 
 /**
  * The files under `folder` that may name images, with `nested` the packages inside it too: in ORDER,
@@ -138,7 +152,7 @@ function pagesIn(folder, nested) {
     if (prev && prev.mtimeMs === mtimeMs) return [prev];
     try {
       const text = readFileSync(path, "utf8");
-      const entry = { path, mtimeMs, text, folded: CASELESS ? text.toLowerCase() : text };
+      const entry = { path, mtimeMs, text, folded: fold(text) };
       if (!fileCache.has(path) && fileCache.size >= MAX_CACHED_FILES) fileCache.delete(fileCache.keys().next().value);
       fileCache.set(path, entry);
       return [entry];

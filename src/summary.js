@@ -27,6 +27,7 @@ const UNNAMED_ROWS = 5;
 const REPORT_ROWS = 200;
 const REPORT_UNNAMED_ROWS = 50;
 const NOWHERE = "nothing names it";
+const BUILT = "path may be built in";
 const SHARE_HOURS = 1; // a thread's share older than this was left by a run that died
 // When this process started, in ms by the clock that never jumps, which each of its threads reads
 // alike to within microseconds: a thread's share says which run it's from.
@@ -542,8 +543,9 @@ function unnamedLines(cwd, { images, unnamed, places }) {
   }
   // an ESLint config that lints only .js files, say: "exclude" isn't the answer there
   const unlinted = new Map(); // JS or TS extensions this run linted no file of -> a file that names an image
-  for (const { page } of places.slice(0, UNNAMED_ROWS)) {
-    const kind = page && extname(page).toLowerCase();
+  for (const { what, page } of places.slice(0, UNNAMED_ROWS)) {
+    // a path built at runtime gets no warning even where it's linted
+    const kind = page && what !== BUILT && extname(page).toLowerCase();
     if (SOURCES.includes(kind) && !run.kinds.has(kind) && !unlinted.has(kind)) unlinted.set(kind, page);
   }
   for (const [kind, page] of unlinted) {
@@ -758,12 +760,15 @@ function total(images) {
   return { saved: size(original - compressed), detail: `${size(original)} → ${size(compressed)}, ${smaller(original, compressed)}% smaller` };
 }
 
-/** Where an image no warning points at is named instead: { what, page }, `page` the file that names it, if any. */
+/** Where an image no warning points at is named instead: { what, page }, `page` the file that names it, or may build its path, if any. */
 function place([file, , root, { publicDirs }]) {
   if (nextMetadata(file, root)) return { what: "a Next.js metadata file" };
   // in its own project first, then in the other linted ones
-  const page = namedIn(file, [root, ...[...run.roots.values()].map((scope) => scope.root)], publicDirs);
-  if (!page) return { what: NOWHERE };
+  const found = namedIn(file, [root, ...[...run.roots.values()].map((scope) => scope.root)], publicDirs);
+  if (!found) return { what: NOWHERE };
+  const { page, built } = found;
+  // never "named in": `/icons/${id}.png` fits a whole folder, and an image there may still be unused
+  if (built) return { what: BUILT, page };
   const kind = extname(page).toLowerCase();
   return { what: `${DOCS.includes(kind) ? "mentioned" : SOURCES.includes(kind) ? "named" : "used"} in`, page };
 }
