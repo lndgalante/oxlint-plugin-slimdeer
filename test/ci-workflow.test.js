@@ -285,6 +285,42 @@ test("major Action tag promotion never rewinds a release during a re-run", { ski
   }
 });
 
+const noJq = process.platform === "win32" || spawnSync("jq", ["--version"]).error;
+test("retry-ci.yml starts a run again only when every job that didn't pass never got a runner", { skip: noJq && "needs bash and jq" }, () => {
+  const workflow = readFileSync(join(plugin, ".github/workflows/retry-ci.yml"), "utf8").replaceAll("\r\n", "\n");
+  assert.match(workflow, /conclusion == 'failure' && github\.event\.workflow_run\.run_attempt < 3\n/);
+  assert.deepEqual(workflow.match(/^ +[a-z-]+: (?:read|write)$/gm), ["      actions: write"]);
+  assert.doesNotMatch(workflow, /uses:|secrets\./);
+  const script = workflow.split("        run: |\n")[1].replace(/^ {10}/gm, "");
+
+  // gh, answering with JOBS through the script's own --jq filter, and only printing a POST
+  const cwd = project({ images: [], files: { "bin/gh": `#!/bin/bash
+for arg; do
+  if [ "$arg" = POST ]; then echo "$*"; exit; fi
+  last=$arg
+done
+echo "$JOBS" | jq -r "$last"
+` } });
+  chmodSync(join(cwd, "bin/gh"), 0o755);
+  const job = (conclusion, runner_id = 1000) => ({ conclusion, runner_id });
+  const passed = job("success");
+  const never = job("cancelled", 0);
+  const cases = [
+    [[passed, never], true],
+    [[never, never, job("skipped", 0)], true],
+    [[passed, never, job("failure")], false],
+    [[passed, never, job("timed_out")], false],
+    [[passed, job("cancelled")], false],
+    [[passed], false],
+  ];
+  for (const [jobs, again] of cases) {
+    const env = { ...process.env, PATH: `${join(cwd, "bin")}${delimiter}${process.env.PATH}`, JOBS: JSON.stringify({ jobs }), GITHUB_REPOSITORY: "org/site", RUN: "42", ATTEMPT: "1" };
+    const step = spawnSync("bash", ["-e", "-c", script], { encoding: "utf8", env });
+    assert.equal(step.status, 0, step.stderr);
+    assert.equal(step.stdout.includes("-X POST repos/org/site/actions/runs/42/rerun-failed-jobs"), again, JSON.stringify(jobs));
+  }
+});
+
 // action.yml's check run as GitHub runs it, on every image in `cwd` unless `more` says otherwise, then
 // its comment step on what the check left and the pull request's `comments`: how the step ended, its
 // output, its ::error lines, what it did to the comments, and the bot's comment after it.

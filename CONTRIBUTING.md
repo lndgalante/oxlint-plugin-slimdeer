@@ -24,7 +24,7 @@ npm ci
 
 Those times are from a 16-core M3 Max. The tests compress real images with up to eight workers. CI takes 3 to 17 minutes per job.
 
-CI runs the tests on Linux, macOS and Windows with Node 20, 22, 24 and 26, and on Linux with Node 20.19.0, the oldest supported. It tests oxlint 1.60 (the oldest supported), 1.89 (which Vite+ 1.4 brings), the version package.json pins and the newest, and ESLint 9.0, the pinned 10 and the newest below 11. It also runs weekly, for new oxlint and ESLint releases.
+CI runs the tests on Linux, macOS and Windows with Node 20, 22, 24 and 26, and on Linux with Node 20.19.0, the oldest supported. It tests oxlint 1.60 (the oldest supported), 1.89 (which Vite+ 1.4 brings), the version package.json pins and the newest, and ESLint 9.0, the pinned 10 and the newest below 11. It also runs weekly, for new oxlint and ESLint releases. When GitHub had no runner for a job and nothing else failed, the Retry CI workflow starts that job again, up to 3 attempts in all.
 
 To run your clone's command, use node: `node bin/slimdeer.js --check example` from the root, or `node ../bin/slimdeer.js` inside `example/`. There, `npx oxlint-plugin-slimdeer` runs the published version instead, because `example/` has its own package.json. To look at the review page while you work on it, run `node bin/slimdeer.js --review example --open` from the root: it writes the page to the root's `node_modules/.cache/slimdeer/review/index.html` and opens it. Without `--open`, it prints the page's address.
 
