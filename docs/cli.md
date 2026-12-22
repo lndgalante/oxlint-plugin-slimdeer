@@ -141,7 +141,9 @@ It also keeps the editable diagram that draw.io and Excalidraw store in a PNG (a
 
 A PNG with 16 bits a channel comes out with 8, as many as most screens show. If code reads the pixels as data, as with a height or displacement map, leave the image out with `--exclude` and the rule's `exclude` option.
 
-It drops all other metadata: the rest of EXIF (GPS, camera, dates), XMP, IPTC, comments and other text chunks, timestamps, and a PNG's background color. It writes a `pngdeer <size>` mark so the lint rule never flags the image again.
+It drops all other metadata: the rest of EXIF (GPS, camera, dates), XMP, IPTC, comments and other text chunks, timestamps, and a PNG's background color. An HDR photo loses its gain map, so it shows as a standard (SDR) photo.
+
+It writes a `pngdeer <size>` mark so the lint rule doesn't flag the image again. The mark holds only while the file stays as written: another optimizer that strips metadata or changes the file's size undoes it, and the next check can ask for a second lossy pass. Run other optimizers before slimdeer, not after, and restore the original before shrinking it again.
 
 For scripts and build steps that write images themselves, the same shrink is an [API](api.md) that takes and returns bytes.
 

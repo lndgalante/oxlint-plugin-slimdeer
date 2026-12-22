@@ -55,7 +55,7 @@ Resolves the file slimdeer would write for `input` (a `Uint8Array` or `Buffer` h
 | Option | Type | Default | What it does |
 |---|---|---|---|
 | `target` | number or `"auto"` | `"auto"` | SSIMULACRA2 quality target (0–100), or `"auto"` (about TinyPNG's quality, never below 70), as the command's `--target`. |
-| `mark` | boolean | `true` | Add the `pngdeer <size>` mark the command writes, so the lint rule never measures the file again. A few dozen bytes. |
+| `mark` | boolean | `true` | Add the `pngdeer <size>` mark the command writes, so the lint rule doesn't measure the file again while it stays as written. A few dozen bytes. |
 
 | Field | Type | Meaning |
 |---|---|---|
