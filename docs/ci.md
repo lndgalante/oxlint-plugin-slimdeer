@@ -28,7 +28,7 @@ jobs:
           fail-on-findings: "false"
 ```
 
-The example uses the **report-only** setting and a quality target of 90 for screenshots. A clean run returns output `exit-code` 0. A finding returns 1 and leaves this job green. An incomplete check returns 2 and fails the job. To reproduce the results locally, use `npx oxlint-plugin-slimdeer --review --target 90 --open` with the paths from the report. Look closely at small labels and text at 100% and 200%.
+The example uses the **report-only** setting and a quality target of 90 for screenshots. A clean run returns output `exit-code` 0. A finding returns 1 and leaves this job green. An incomplete check, or one that crashes, returns 2 and fails the job. To reproduce the results locally, use `npx oxlint-plugin-slimdeer --review --target 90 --open` with the paths from the report. Look closely at small labels and text at 100% and 200%.
 
 - **Enforcement** is opt-in in this example. Set `fail-on-findings: "true"` or remove that line to use the Action's existing blocking default.
 - **Comments** are off by default. To maintain one summary comment on same-repository PRs, add `pull-requests: write` under `permissions` and `comment: "true"` under the Action's `with`. Keep the read-only version for fork PRs.
@@ -39,7 +39,7 @@ The example uses the **report-only** setting and a quality target of 90 for scre
 
 ### Which changes count
 
-The Action compares a PR merge commit with its first parent (`HEAD^1..HEAD`). On `push` it starts from `github.event.before` and on `merge_group` from `base_sha`. On a new branch's first push or an event without a base, it checks every image and says so. The `since` input selects another ref, or `all`. GitHub-hosted runners include Node. On other runners, install Node first.
+The Action compares a PR merge commit with its first parent (`HEAD^1..HEAD`). On `push` it starts from `github.event.before` and on `merge_group` from `base_sha`. On a new branch's first push or an event without a base, it checks every image and says so. The `since` input selects another ref, or `all`. The Action runs on the job's own Node, 20.19+ or 22.12+, which GitHub-hosted runners include. On other runners, or in a job that sets up an older Node, add `actions/setup-node` before it. If a check on an older Node doesn't finish, its annotation names the version found.
 
 For a fixed Git range such as `HEAD^1..HEAD`, the check measures the image blobs from the right-hand commit. Worktree edits and removals leave those measurements unchanged. In 0.7.0, the check also reads package boundaries and framework dependencies from that commit. Inferred Git paths skip the same build folders, hidden directories and test snapshots as the regular walk. Name a skipped folder or file explicitly to include it. The review command in a GitHub range report names up to ten images with the biggest savings, so contributors can run it on their own branch. Run it on a checkout containing those files.
 

@@ -339,3 +339,128 @@ test("major Action tag promotion never rewinds a release during a re-run", { ski
     assert.doesNotMatch(result.stderr, /PATCH|POST/);
   }
 });
+
+// action.yml's check run as GitHub runs it on every image in `cwd`, then its comment step on what the
+// check left: how the step ended, its output, its ::error lines, and the comment it would write.
+async function runAction(cwd, more = {}) {
+  const action = readFileSync(join(plugin, "action.yml"), "utf8");
+  const script = action.split("      run: |\n")[1].split("\n\n    - name: Update sticky PR comment")[0].replace(/^ {8}/gm, "");
+  const temp = join(cwd, ".runner");
+  mkdirSync(temp, { recursive: true });
+  const output = join(temp, "output");
+  writeFileSync(output, "");
+  if (!("GITHUB_STEP_SUMMARY" in more)) writeFileSync(join(temp, "summary.md"), "");
+  const env = {
+    ...process.env,
+    GITHUB_ACTION_PATH: plugin,
+    GITHUB_WORKSPACE: cwd,
+    GITHUB_OUTPUT: output,
+    GITHUB_STEP_SUMMARY: join(temp, "summary.md"),
+    RUNNER_TEMP: temp,
+    INPUT_SINCE: "all",
+    INPUT_FAIL_ON_FINDINGS: "false",
+    ...more,
+  };
+  const step = spawnSync("/bin/bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", script], { cwd, encoding: "utf8", env });
+  const code = readFileSync(output, "utf8").trim();
+  const comments = [];
+  await runInNewContext(`(async () => {\n${action.split("        script: |\n")[1]}\n})()`, {
+    require: createRequire(import.meta.url),
+    process: { env: { ...env, CHECK_CODE: code.replace("code=", "") } },
+    context: { repo: { owner: "org", repo: "site" }, issue: { number: 1 }, runId: 42 },
+    github: { rest: { issues: { listComments() {}, createComment: ({ body }) => comments.push(body) } }, paginate: async () => [] },
+  });
+  return { ...step, code, errors: step.stdout.match(/^::error [^\n]*/gm) ?? [], comment: comments[0] };
+}
+
+test("action.yml never takes a crash for a finding: it fails with code 2 and says the check didn't finish", { skip: process.platform === "win32" }, async () => {
+  const cwd = project({ images: [], files: { "public/hero.png": board() } });
+  const tools = project({
+    images: [],
+    files: {
+      // what an old Node says of src/images.js's crc32, and exits 1
+      "unloadable/package.json": '{"type":"module"}',
+      "unloadable/bin/slimdeer.js": 'import { crc99 } from "node:zlib";\ncrc99();\n',
+      // an error after the first annotation, which the command itself catches
+      "throws.cjs": `const { write } = process.stdout;
+process.stdout.write = function (chunk, ...rest) {
+  const written = write.call(this, chunk, ...rest);
+  if (String(chunk).startsWith("::warning ")) throw new Error("stopped halfway");
+  return written;
+};`,
+      // out of memory, say, once the annotations and the job summary are written
+      "killed.cjs": `const fs = require("node:fs");
+const append = fs.appendFileSync;
+fs.appendFileSync = (file, ...rest) => {
+  append(file, ...rest);
+  if (file === process.env.GITHUB_STEP_SUMMARY) process.kill(process.pid, "SIGKILL");
+};
+require("node:module").syncBuiltinESMExports();`,
+    },
+  });
+  const crashes = [
+    [{ GITHUB_ACTION_PATH: join(tools, "unloadable") }, 1, 0],
+    [{ NODE_OPTIONS: `--require "${join(tools, "throws.cjs")}"` }, 2, 1],
+    [{ NODE_OPTIONS: `--require "${join(tools, "killed.cjs")}"` }, 137, 1],
+  ];
+  for (const [env, exited, warnings] of crashes) {
+    for (const fail of ["false", "true"]) {
+      const run = await runAction(cwd, { ...env, INPUT_FAIL_ON_FINDINGS: fail });
+      assert.equal(run.status, 2, run.stderr || run.stdout);
+      assert.equal(run.code, "code=2");
+      assert.equal(run.stdout.match(/^::warning file=public\/hero\.png,/gm)?.length ?? 0, warnings);
+      assert.equal(run.errors.length, 1, run.stdout);
+      assert.ok(run.errors[0].startsWith(`::error title=slimdeer::The image check didn't finish (node exited with ${exited})`), run.errors[0]);
+      assert.match(run.comment, /The image check could not finish\./);
+      assert.doesNotMatch(run.comment, /hero\.png|Heavy images/);
+    }
+  }
+  // a check that finished with an image it couldn't read says which, and nothing of a crash
+  writeFileSync(join(cwd, "public/bad.png"), "not an image");
+  const incomplete = await runAction(cwd);
+  assert.equal(incomplete.status, 2, incomplete.stderr || incomplete.stdout);
+  assert.equal(incomplete.code, "code=2");
+  assert.deepEqual(incomplete.errors, ["::error file=public/bad.png,title=slimdeer::not a PNG or JPEG"]);
+  assert.match(incomplete.comment, /could not finish[^]*hero\.png/);
+});
+
+test("action.yml takes a finding for one even where the job summary can't hold it", { skip: process.platform === "win32" }, async () => {
+  const cwd = project({ images: [], files: { "public/hero.png": board(), "readonly.md": "", "full.md": "x".repeat(1024 * 1024 - 10) } });
+  chmodSync(join(cwd, "readonly.md"), 0o444);
+  for (const summary of [undefined, join(cwd, "readonly.md"), join(cwd, "full.md")]) {
+    const run = await runAction(cwd, { GITHUB_STEP_SUMMARY: summary });
+    assert.equal(run.status, 0, run.stderr || run.stdout);
+    assert.equal(run.code, "code=1");
+    assert.deepEqual(run.errors, []);
+    assert.match(run.stdout, /^::warning file=public\/hero\.png,/m);
+    assert.doesNotMatch(run.comment, /could not finish/);
+  }
+});
+
+test("action.yml names a Node too old for slimdeer when the check crashes, by package.json's engines", { skip: process.platform === "win32" }, async () => {
+  const { engines } = JSON.parse(readFileSync(join(plugin, "package.json"), "utf8"));
+  assert.ok(readFileSync(join(plugin, "action.yml"), "utf8").includes(`# package.json's engines: ${engines.node}\n`));
+  const cwd = project({ images: [], files: { "bin/node": '#!/bin/sh\nif [ "$1" = -v ]; then echo "$FAKE_NODE"; exit; fi\nexit 1\n' } });
+  chmodSync(join(cwd, "bin/node"), 0o755);
+  const old = { "v18.20.8": true, "v20.18.3": true, "v20.19.0": false, "v21.7.3": true, "v22.11.0": true, "v22.12.0": false, "v26.0.0": false, "": false };
+  for (const [version, named] of Object.entries(old)) {
+    const run = await runAction(cwd, { FAKE_NODE: version, PATH: `${join(cwd, "bin")}${delimiter}${process.env.PATH}` });
+    assert.equal(run.status, 2, run.stderr || run.stdout);
+    assert.equal(run.errors.length, 1, run.stdout);
+    const hint = ` It ran on Node ${version.slice(1)}, older than slimdeer supports (20.19+ or 22.12+): unless the log gives another cause, use actions/setup-node with node-version: 24 before this step.`;
+    assert.equal(run.errors[0].endsWith(hint), named, `${version}: ${run.errors[0]}`);
+    assert.equal(run.errors[0].includes("setup-node"), named, `${version}: ${run.errors[0]}`);
+  }
+});
+
+test("for action.yml alone, a check that got to its end adds 100 to its exit code", () => {
+  const cwd = project({ images: [], files: { "clean/note.txt": "", "public/hero.png": board(), "bad/bad.png": "not an image" } });
+  const status = (env, ...args) => spawnSync(process.execPath, [join(plugin, "bin", "slimdeer.js"), "--check", ...args], { cwd, encoding: "utf8", env: { ...process.env, ...env } }).status;
+  const runs = [["clean", 0], ["public", 1], ["bad", 2]];
+  for (const [folder, code] of runs) {
+    assert.equal(status({}, "--github", folder), code);
+    assert.equal(status({ SLIMDEER_ACTION: "true" }, folder), code);
+    assert.equal(status({ SLIMDEER_ACTION: "true" }, "--github", folder), 100 + code);
+  }
+  assert.equal(status({ SLIMDEER_ACTION: "true" }, "--github", "--target", "200"), 2);
+});

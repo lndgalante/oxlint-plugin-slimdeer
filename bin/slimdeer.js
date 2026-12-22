@@ -118,6 +118,9 @@ const NAMED = { ".png": "png", ".apng": "png", ".jpg": "jpeg", ".jpeg": "jpeg", 
 // What --flagged finds where no lint left a list: none ran here (or one ran in a folder above), eslint
 // ran with --cache, or a lint here flagged nothing and had no cache folder to leave an empty list in.
 const NO_LIST = `no list of flagged images here: lint in this folder first (${underVitePlus() ? "vp lint" : "npx oxlint"}, or eslint without --cache); if a lint here flagged no image, there is nothing to do`;
+// What a --check --github that got to its end adds to its exit code for action.yml, which sets
+// SLIMDEER_ACTION: Node itself exits 1, "savings found", when an import above doesn't load.
+const FINISHED = 100;
 
 // the options that say where --check and --review find their images, as given
 const sources = (o) => [o.staged && "--staged", o.since !== undefined && "--since", o.stdin && "--stdin"].filter(Boolean);
@@ -357,7 +360,7 @@ async function measuring(o) {
   try {
     // the review page (review.js) loads only when asked for
     const run = o.review ? (await import("../src/review.js")).review : (await import("../src/check.js")).check;
-    return await run(paths, {
+    const status = await run(paths, {
       ...settings,
       target,
       format: o.format,
@@ -367,6 +370,7 @@ async function measuring(o) {
       ...(o.inputs.length && { filterPaths: o.inputs }),
       ...(o.review ? { open: o.open, serve: o.serve, flagged, lintId: o.lintId } : { json: o.json, github: o.github }),
     });
+    return o.github && process.env.SLIMDEER_ACTION ? FINISHED + status : status;
   } catch (error) {
     return fail(plain(error), false);
   } finally {

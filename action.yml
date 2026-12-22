@@ -172,8 +172,26 @@ runs:
           before_size=$(wc -c < "$GITHUB_STEP_SUMMARY" | tr -d ' ')
         fi
 
-        code=0
-        node "$GITHUB_ACTION_PATH/bin/slimdeer.js" "${args[@]}" || code=$?
+        # Node itself exits 1 when a module doesn't load (on an old Node, say), so 1 can't be taken for
+        # "savings found": with SLIMDEER_ACTION, a check that gets to its end adds 100 to its exit code.
+        # Any other code, 0 included, is a check that didn't finish.
+        ended=0
+        SLIMDEER_ACTION=true node "$GITHUB_ACTION_PATH/bin/slimdeer.js" "${args[@]}" || ended=$?
+        if [ "$ended" -lt 100 ] || [ "$ended" -gt 102 ]; then
+          said="The image check didn't finish (node exited with $ended): this step's log has the error."
+          if [[ "$(node -v 2>/dev/null || true)" =~ ^v([0-9]+)\.([0-9]+)\.[0-9]+ ]]; then
+            release=$((BASH_REMATCH[1] * 1000 + BASH_REMATCH[2]))
+            # package.json's engines: ^20.19.0 || >=22.12.0
+            if [ "$release" -lt 20019 ] || { [ "$release" -ge 21000 ] && [ "$release" -lt 22012 ]; }; then
+              said="$said It ran on Node ${BASH_REMATCH[0]#v}, older than slimdeer supports (20.19+ or 22.12+): unless the log gives another cause, use actions/setup-node with node-version: 24 before this step."
+            fi
+          fi
+          # on a line of its own, even if node stopped halfway through one
+          printf '\n::error title=slimdeer::%s\n' "$said"
+          echo "code=2" >> "$GITHUB_OUTPUT"
+          exit 2
+        fi
+        code=$((ended - 100))
         echo "code=$code" >> "$GITHUB_OUTPUT"
 
         if [ "$code" -ne 0 ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -s "$GITHUB_STEP_SUMMARY" ]; then
