@@ -62,7 +62,7 @@ Check in order:
 ## Options
 
 ```json
-"slimdeer/compressible-image": ["warn", { "minSavedBytes": 4096, "minSavedPercent": 10, "target": "auto", "measure": "auto", "scan": "project", "exclude": [] }]
+"slimdeer/compressible-image": ["warn", { "minSavedBytes": 4096, "minSavedPercent": 10, "target": "auto", "measure": "auto", "scan": "project", "unreferenced": "summary", "exclude": [] }]
 ```
 
 | Option | Default | What it does |

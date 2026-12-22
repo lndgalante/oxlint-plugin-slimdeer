@@ -43,6 +43,11 @@ src/rule.js         slimdeer/compressible-image: finds image paths in strings, r
                     homes() looks an image of another package up in that package's cache folders too;
                     floorLine() says how many images the quality floor turned down, with the --check
                     that names them
+src/options.js      the rule's options: their defaults, the schema, and what each value must be
+src/references.js   which image files a string in the linted code names
+src/linter.js       which linter runs the rule, and how: an editor or a command, its output format
+src/project.js      the nearest package.json's folder, what it depends on, and the project's own files
+src/paths.js        a file's own spelling on disk, and whether one path is in a folder
 src/cache.js        one JSON file per content hash in node_modules/.cache/slimdeer; the quality floor's
                     judgment (floored(): an image the automatic target turned down, and with thresholds,
                     one only the floor kept from being reported)
@@ -76,6 +81,8 @@ src/measure.js      what --check and --review measure across packages, formats a
 src/convert.js      WebP and AVIF conversion at equalTarget(), safety cautions, and preview reuse
 src/copies.js       writing WebP and AVIF sibling or named copies, clash checks, and code mentions
 src/mentions.js     where stylesheets, templates, code or Markdown name an image (bounded + mtime-fresh)
+src/documentation.js where Markdown, MDX or CSS names an image, for the source links in --check --github
+                    summaries
 src/built.js        the image paths a file builds at runtime (`/icons/${id}.png`), and whether one may
                     lead to an image
 src/frameworks.js   re-encoding detection for next/image, astro:assets, @nuxt/image, vite-imagetools
@@ -98,6 +105,7 @@ src/scan.js         lists the project's images, to measure them all on the first
 src/images.js       PNG/JPEG headers: kind, dimensions, frames, and what slimdeer can't take
 src/marker.js       marks the command's output with `pngdeer <size>`, so it's never measured again; keeps
                     a PNG's EXIF orientation
+src/known.js        the engine's bugs already reported upstream, and how a line names them
 src/compat.js       the old names a project may still use (settings.pngdeer, the old rule id in disable
                     comments, node_modules/.cache/pngdeer), and the line the lint prints for each
 src/config.js       reads rule options and cacheDir from .oxlintrc.json/.jsonc (with relative extends)
@@ -110,6 +118,9 @@ src/summary.js      the table at the end of a run, the job summary, and the list
                     local one, the cache folder it was measured into; changed() finds those changed since
 src/shrink.js       one image made smaller on disk, for the command, in its thread or on the pool
 src/tsconfig.js     path aliases from the project's tsconfig/jsconfig paths
+src/api.js          oxlint-plugin-slimdeer/api: the command's shrink for bytes in memory (docs/api.md)
+src/workflow.js     keeps a file's name from being read as a GitHub Actions workflow command
+src/version.js      the package's version, and the version of --json's contract
 bin/slimdeer.js     npx oxlint-plugin-slimdeer IMAGE... | IMAGE -o OUT | --flagged | --check [PATH...] |
                     --review [PATH...] | --review --flagged, same engine
 engine/             slimdeer 0.3.1's wasm and its wasm-bindgen glue, rebuilt from pinned source

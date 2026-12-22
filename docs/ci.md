@@ -210,3 +210,12 @@ repos:
 ```
 
 In a monorepo, list each package's cache path (e.g. `packages/*/node_modules/.cache/slimdeer`). When nothing is cached yet, a `--check` step before the lint is faster, as it fills every package's cache at once instead of one package at a time. For Git LFS repositories, check out with `lfs: true`.
+
+## 6. More inputs of the Action
+
+Each goes under the Action's `with`:
+
+- `working-directory` runs the check from that folder, for a project in a subfolder. `paths` and `config` are then read from there.
+- `cache-dir` keeps measurements in the folder you name, a relative one inside each package. To reuse them between pushes, leave it unset and [cache the default folder](#keep-measurements-between-pushes).
+- `jobs` caps how many images are measured at once. The default is one per core, up to 8.
+- `format: webp` or `format: avif` compares each image with a copy in that format ([WebP and AVIF](webp-avif.md)).

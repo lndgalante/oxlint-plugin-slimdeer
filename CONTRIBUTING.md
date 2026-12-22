@@ -10,21 +10,21 @@ npm ci
 
 | Command | What it does | Time |
 |---|---|---|
-| `npm run test:fast` | fast unit, CLI config/git, schema and naming tests (no heavy WASM batches) | about 3 s |
+| `npm run test:fast` | quick tests of the parts that rarely run the engine: text, scans, paths, `--json`, the docs | about 3 s |
 | `npm test` | every test | about 100 s |
 | `node --test test/tsconfig.test.js` | one test file | under a second; files that lint a project take longer, like `test/rule.test.js` at about 60 s |
 | `node --test test/review.test.js` | `--review` | about 35 s |
 | `node --test test/review-page.test.js` | the review page's script and markup, without a browser | under a second |
 | `node --test test/lsp.test.js` | oxlint's language server, started as the Oxc extensions start it | about a second |
 | `npm run lint` | oxlint on the repo's own code, failing on any warning | under a second |
-| `npm run check:package` | packs the package and runs it in a fresh app with oxlint and ESLint | a few seconds |
+| `npm run check:package` | packs the package and runs it in a fresh app with oxlint and ESLint | about 20 s |
 | `node scripts/check-engine.js` | checks the engine files against `engine/provenance.json` | instant |
 | `npm run bench` | the benchmark in `bench/README.md` | about a minute, after a 20 MB image download on the first run; peaks at about 3 GB of memory |
 | `python3 bench/pr.py` | elapsed time and peak memory for three changed-image PR scenarios on two Linux CPUs | about 5 minutes for nine cold checks, after fetching the fixtures |
 
 Those times are from a 16-core M3 Max. The tests compress real images with up to eight workers. CI takes 3 to 17 minutes per job.
 
-CI runs the tests on Linux, macOS and Windows with Node 20, 22, 24 and 26, and on Linux with Node 20.19.0, the oldest supported. It tests oxlint 1.60 (the oldest supported), 1.89 (which Vite+ 1.4 brings), 1.90 and the newest, and ESLint 9.0, the pinned 10 and the newest below 11. It also runs weekly, for new oxlint and ESLint releases.
+CI runs the tests on Linux, macOS and Windows with Node 20, 22, 24 and 26, and on Linux with Node 20.19.0, the oldest supported. It tests oxlint 1.60 (the oldest supported), 1.89 (which Vite+ 1.4 brings), the version package.json pins and the newest, and ESLint 9.0, the pinned 10 and the newest below 11. It also runs weekly, for new oxlint and ESLint releases.
 
 To run your clone's command, use node: `node bin/slimdeer.js --check example` from the root, or `node ../bin/slimdeer.js` inside `example/`. There, `npx oxlint-plugin-slimdeer` runs the published version instead, because `example/` has its own package.json. To look at the review page while you work on it, run `node bin/slimdeer.js --review example --open` from the root: it writes the page to the root's `node_modules/.cache/slimdeer/review/index.html` and opens it. Without `--open`, it prints the page's address.
 
