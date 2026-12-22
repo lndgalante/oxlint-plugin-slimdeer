@@ -343,6 +343,32 @@ test("--staged resolves parent/sibling paths accurately even when cwd is a symli
   }
 });
 
+test("a full path through a link above the repository names the same images in every Git mode", { skip: process.platform === "win32" }, () => {
+  const dir = project({ images: [], files: { "public/a.png": board(1), "public/b.png": board(2), "src/c.png": board(3) } });
+  git(dir, "init", "-b", "main");
+  git(dir, "commit", "--allow-empty", "-m", "empty");
+  git(dir, "add", "-A");
+  const link = join(project({ images: [] }), "linked");
+  symlinkSync(dir, link);
+  const files = (mode, ...paths) => {
+    const run = slimdeer(dir, "--check", "--json", ...mode, ...paths);
+    assert.equal(run.status, 1, run.stdout + run.stderr);
+    return JSON.parse(run.stdout).images.map(({ file }) => file).sort();
+  };
+  const all = (mode) => {
+    assert.deepEqual(files(mode, join(link, "public")), ["public/a.png", "public/b.png"], mode.join(" "));
+    assert.deepEqual(files(mode, join(link, "public/a.png")), ["public/a.png"], mode.join(" "));
+    assert.deepEqual(files(mode, join(link, "public/*.png")), ["public/a.png", "public/b.png"], mode.join(" "));
+  };
+  all(["--staged"]);
+  git(dir, "commit", "-m", "images");
+  all(["--since", "HEAD^"]);
+  // the commit's names count, whatever took their place on disk
+  unlinkSync(join(dir, "public/a.png"));
+  symlinkSync("../src/c.png", join(dir, "public/a.png"));
+  all(["--since", "HEAD^..HEAD"]);
+});
+
 test("Git snapshots keep package roots relative to an aliased working directory", async () => {
   const dir = project({ images: [], files: { "pkg/package.json": JSON.stringify({ dependencies: { next: "*" } }) } });
   initRepo(dir);
@@ -430,6 +456,53 @@ test("--since REF with no commit in common with HEAD says so, then compares with
   // with --github, an annotation on the run says it too
   const github = slimdeer(dir, "--check", "--since", "main", "--github");
   assert.match(github.stdout, /^::warning title=slimdeer::found no commit that main and HEAD share/m);
+});
+
+test("--since A...B with no commit in common says so", () => {
+  const dir = project({ images: [], files: { "a.png": board(1) } });
+  initRepo(dir);
+  git(dir, "checkout", "-q", "--orphan", "other");
+  git(dir, "commit", "-m", "unrelated");
+  for (const [range, ends] of [["main...other", "main and other"], ["main...", "main and HEAD"]]) {
+    const run = slimdeer(dir, "--check", "--since", range);
+    assert.equal(run.status, 2, run.stdout);
+    assert.ok(run.stderr.includes(`found no commit that ${ends} share (a shallow clone? fetch more history`), run.stderr);
+  }
+});
+
+test("--since a ref and a range need no contents of the images a change replaced", () => {
+  const origin = project({ images: [], files: { "old/a.png": board(1), "old/b.png": board(2) } });
+  initRepo(origin);
+  git(origin, "config", "uploadpack.allowFilter", "true");
+  git(origin, "rm", "-rq", "old");
+  mkdirSync(join(origin, "new"));
+  for (const [name, seed] of [["a.png", 3], ["b.png", 4]]) writeFileSync(join(origin, "new", name), board(seed));
+  git(origin, "add", "-A");
+  git(origin, "commit", "-m", "replace");
+  // a partial clone that can't fetch the old images, as with no credentials
+  const clone = join(project({ images: [] }), "clone");
+  git(origin, "clone", "-q", "--no-local", "--filter=blob:none", origin, clone);
+  git(clone, "remote", "set-url", "origin", "file:///nowhere");
+  for (const since of ["HEAD^", "HEAD^..HEAD"]) {
+    const run = slimdeer(clone, "--check", "--json", "--since", since);
+    assert.equal(run.status, 1, run.stdout + run.stderr);
+    assert.deepEqual(JSON.parse(run.stdout).images.map(({ file }) => file).sort(), ["new/a.png", "new/b.png"], since);
+  }
+});
+
+test("a Git mode gives git's own reason when git refuses to answer", () => {
+  const dir = project({ images: [], files: { "a.png": board(1) } });
+  initRepo(dir);
+  // git's own switch to act as if another user owned the repository, which a machine's config may allow
+  const owner = { GIT_TEST_ASSUME_DIFFERENT_OWNER: "1", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: join(dir, "none") };
+  const check = (env, ...args) => spawnSync(process.execPath, [join(plugin, "bin", "slimdeer.js"), "--check", ...args], { cwd: dir, encoding: "utf8", env: { ...process.env, ...env } });
+  for (const mode of [["--staged"], ["--since", "HEAD"], ["--since", "HEAD..HEAD"]]) {
+    const run = check(owner, ...mode);
+    assert.equal(run.status, 2, run.stdout);
+    assert.match(run.stderr, /: another user owns this repository, so git won't read it; if you trust it, run: git config --global --add safe\.directory \S/);
+  }
+  writeFileSync(join(dir, ".git/index"), "broken");
+  assert.match(check({}, "--staged").stderr, /: git says: \S/);
 });
 
 test("--since and --staged errors are JSON with --json, and --stdin reads git's C-quoted names", () => {

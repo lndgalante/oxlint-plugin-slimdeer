@@ -31,6 +31,7 @@ const TIMEOUT = Number(process.env.SLIMDEER_GIT_MS) || 15_000;
 // GIT_INDEX_FILE): whoever puts an image back later runs git without them.
 const ELSEWHERE = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE"];
 const UNCHECKED = "git couldn't check it";
+const SHALLOW = "a shallow clone? fetch more history, or in GitHub Actions check out with fetch-depth: 0";
 // what git's convert.c applies to a binary file: text (or the older crlf, or an eol where neither is
 // said) turns line ends, and a PNG's first bytes hold one; ident expands $Id$ as it writes the file;
 // working-tree-encoding re-encodes it; a filter driver other than Git LFS's can do anything
@@ -220,21 +221,20 @@ function ask(folder, images) {
  */
 export function changedImages(cwd, { staged = false, since, inputs = [], exclude = [] } = {}) {
   cwd = resolve(cwd);
-  // Keep hook env vars (like GIT_INDEX_FILE during `git commit -a`) so --staged sees the active index.
-  const run = (dir, args, statuses = [0]) => git(dir, args, undefined, statuses, true);
-  const top = run(cwd, ["rev-parse", "--show-toplevel"]);
+  const top = query(cwd, ["rev-parse", "--show-toplevel"]);
   if (top.error) return { error: top.error };
   const root = physical(resolve(top.stdout.replace(/\r?\n$/, "")));
   if (staged) {
     // Without rename detection each new name gets one record, including rename destinations.
-    const diff = run(root, ["diff", "--cached", "--ita-invisible-in-index", "--raw", "--no-abbrev", "--no-renames", "--diff-filter=ADMT", "-z", "--"]);
+    const diff = query(root, ["diff", "--cached", "--ita-invisible-in-index", "--raw", "--no-abbrev", "--no-renames", "--diff-filter=ADMT", "-z", "--"]);
     if (diff.error) return diff;
     return snapshot(diff.stdout, root, cwd, inputs, exclude);
   }
   if (!since || since.startsWith("-")) return { error: `invalid git revision ${since ?? ""}`.trim() };
-  // -M whatever diff.renames says, so that a pure rename comes as one R100 record, left out; D for the
-  // paths a change took away, which can still be named
-  const changes = ["diff", "--name-status", "-z", "-M", "--diff-filter=ACDMRT"];
+  // -M whatever diff.renames says, so that a pure rename comes as one R100 record, left out, and 100%
+  // so that git compares no contents, which is slow with many images and needs blobs a partial clone
+  // lacks; D for the paths a change took away, which can still be named
+  const changes = ["diff", "-z", "-M100%", "--diff-filter=ACDMRT"];
   let diff;
   let warning;
   let untracked = "";
@@ -243,27 +243,28 @@ export function changedImages(cwd, { staged = false, since, inputs = [], exclude
     // Pin both ends, even when B isn't the current branch or has local edits. Use B's tree
     // for sibling copies too. Three dots still mean git's merge-base comparison.
     const [left, dots, right, ...extra] = since.split(/(\.{2,3})/);
-    const commit = (ref) => run(root, ["rev-parse", "--verify", "--end-of-options", `${ref || "HEAD"}^{commit}`]).stdout?.trim();
+    const commit = (ref) => query(root, ["rev-parse", "--verify", "--end-of-options", `${ref || "HEAD"}^{commit}`]).stdout?.trim();
     const from = commit(left);
     const to = commit(right);
     if (!from || !to || extra.length) return { error: `unknown git revision ${since}` };
-    diff = run(root, ["diff", "--raw", "--no-abbrev", "-z", "-M", "--diff-filter=ACDMRT", `${from}${dots}${to}`, "--"]);
-    if (diff.error) return { error: `unknown git revision ${since}` };
+    diff = query(root, [...changes, "--raw", "--no-abbrev", `${from}${dots}${to}`, "--"]);
+    if (diff.error?.endsWith(": no merge base")) return { error: `found no commit that ${left || "HEAD"} and ${right || "HEAD"} share (${SHALLOW})` };
+    if (diff.error) return diff;
     return snapshot(diff.stdout, root, cwd, inputs, exclude, to);
   } else {
-    const verified = run(root, ["rev-parse", "--verify", "--end-of-options", `${since}^{commit}`]);
+    const verified = query(root, ["rev-parse", "--verify", "--end-of-options", `${since}^{commit}`]);
     if (verified.error) return { error: `unknown git revision ${since}` };
-    const base = run(root, ["merge-base", "--", since, "HEAD"], [0, 1]);
+    const base = query(root, ["merge-base", "--", since, "HEAD"], [0, 1]);
     let from = base.error ? "" : base.stdout.trim();
     if (!from) {
       // a shallow clone has no history to find one in, and unrelated histories have none: the diff
       // from REF's own commit then also counts what changed on REF after HEAD branched off
       from = verified.stdout.trim();
-      warning = `found no commit that ${since} and HEAD share (a shallow clone? fetch more history, or in GitHub Actions check out with fetch-depth: 0), so images are compared with ${since} itself, and images changed there since HEAD branched off count too`;
+      warning = `found no commit that ${since} and HEAD share (${SHALLOW}), so images are compared with ${since} itself, and images changed there since HEAD branched off count too`;
     }
-    diff = run(root, [...changes, from, "--"]);
+    diff = query(root, [...changes, "--name-status", from, "--"]);
     // a file git doesn't track yet is a change too, unless .gitignore leaves it out
-    const others = run(root, ["ls-files", "--others", "--exclude-standard", "-z"]);
+    const others = query(root, ["ls-files", "--others", "--exclude-standard", "-z"]);
     if (others.error) return { error: others.error };
     untracked = others.stdout;
     // git lists no file in a folder it can't read, and only warns
@@ -300,7 +301,7 @@ export function changedImages(cwd, { staged = false, since, inputs = [], exclude
   // The index, not REF's tree: what REF had is there or in `removed`. It also has the files a sparse
   // checkout leaves off the disk.
   const missing = inScope.missing(root, removed, () => {
-    const tracked = run(root, ["ls-files", "-z"]);
+    const tracked = query(root, ["ls-files", "-z"]);
     if (tracked.error) throw new Error(`couldn't read the Git index: ${tracked.error}`);
     return tracked.stdout.split("\0");
   });
@@ -334,20 +335,24 @@ function isImage(name) {
   return EXTENSIONS.includes(extname(name).toLowerCase());
 }
 
-/** A working-tree link must not move an indexed or committed name out of its Git scope. */
-function scopeMatcher(cwd, inputs, pinned, projects = { projectRoot, dependencies }) {
+/**
+ * With `pinned`, for the names in an index or a commit of the repository in `root`: a working-tree link
+ * must not move one out of its Git scope.
+ */
+function scopeMatcher(cwd, inputs, pinned) {
   const here = physical(cwd);
+  const projects = pinned?.projects ?? { projectRoot, dependencies };
   const fold = (p) => (CASELESS ? p.toLowerCase() : p);
   const absolute = (input) => {
     const path = resolve(here, input);
     if (!pinned) return fold(physical(path));
-    return fold(within(cwd, path) ? resolve(here, pathFrom(cwd, path)) : path);
+    return fold(within(cwd, path) ? resolve(here, pathFrom(cwd, path)) : aboveResolved(pinned.root, path));
   };
   const filters = (inputs.length ? inputs : ["."]).map((input) => {
     const path = absolute(input);
     // An unchanged literal name in the index/tree takes precedence too.
     const glob = pinned ? inputGlob(input) : diskGlob(input, resolve(here, input));
-    return !glob || pinned?.(resolve(here, input)) ? { input, base: path } : { input, base: absolute(glob.folder), glob };
+    return !glob || pinned?.literal(resolve(here, input)) ? { input, base: path } : { input, base: absolute(glob.folder), glob };
   });
   // A named folder opts into that subtree, but its children still follow the same hidden, build and
   // snapshot rules as a walk from that folder. `folder`: the candidate is a folder too.
@@ -397,6 +402,13 @@ function scopeMatcher(cwd, inputs, pinned, projects = { projectRoot, dependencie
     return left.map(({ input }) => input);
   };
   return matches;
+}
+
+/** `path` with the links above the repository in `root` resolved, and those in it left as they are. */
+function aboveResolved(root, path) {
+  let found = path;
+  for (let dir = path; dir !== dirname(dir); dir = dirname(dir)) if (physical(dir) === root) found = join(root, relative(dir, path));
+  return found;
 }
 
 /** Whether anything on disk is what `input` names: for a glob, an image the check's own walk (measure.js) finds. */
@@ -453,7 +465,7 @@ function snapshot(raw, root, cwd, inputs, exclude, revision) {
     const args = revision ? ["ls-tree", "-z", revision] : ["ls-files", "-z"];
     return Boolean(readGit([...args, "--", `:(literal)${pathFrom(root, path)}`]));
   };
-  const inScope = scopeMatcher(cwd, inputs, literal, projects);
+  const inScope = scopeMatcher(cwd, inputs, { root, literal, projects });
   const leftOut = (path) => [projects.projectRoot(dirname(path), here), here].some((anchor) => excluded(anchor, path, exclude));
   const blobs = new Map();
   const byFull = new Map();
@@ -469,7 +481,7 @@ function snapshot(raw, root, cwd, inputs, exclude, revision) {
   let next = 0;
   let emptyTree;
   function readGit(args, stdout) {
-    const result = git(root, args, undefined, [0], true, stdout);
+    const result = query(root, args, [0], stdout);
     if (result.error) throw new Error(`couldn't read ${revision ? "the Git revision" : "the Git index"}: ${result.error}`);
     return result.stdout;
   }
@@ -620,8 +632,21 @@ function git(cwd, args, input, statuses = [0], keepEnv = false, stdout = "pipe")
     if (run.error.code === "ENOENT") missing = true;
     return { error: "git couldn't be run" };
   }
-  if (!statuses.includes(run.status)) return { error: /not a git repository/i.test(run.stderr) ? "not in a git repository" : UNCHECKED };
+  if (!statuses.includes(run.status)) return { error: /not a git repository/i.test(run.stderr) ? "not in a git repository" : UNCHECKED, stderr: run.stderr };
   return { stdout: run.stdout, stderr: run.stderr };
+}
+
+/**
+ * git() for a command that can't go on without the answer, so the error has git's own words. Hook env
+ * vars stay (like GIT_INDEX_FILE during `git commit -a`), so --staged sees the active index.
+ */
+function query(cwd, args, statuses, stdout) {
+  const answer = git(cwd, args, undefined, statuses, true, stdout);
+  if (answer.error !== UNCHECKED) return answer;
+  const trust = /^\s+(git config --global --add safe\.directory .+)$/m.exec(answer.stderr)?.[1];
+  if (trust) return { error: `another user owns this repository, so git won't read it; if you trust it, run: ${trust}` };
+  const said = /^(?:fatal|error): (.+)$/m.exec(answer.stderr)?.[1];
+  return said ? { error: `git says: ${said}` } : answer;
 }
 
 /** Whether check-attr's `values` (set, unset, unspecified, or a value) make git rewrite a binary file's bytes. */
