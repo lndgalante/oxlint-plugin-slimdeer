@@ -1,6 +1,6 @@
 # CLI Reference
 
-`npx oxlint-plugin-slimdeer` (or `vp exec oxlint-plugin-slimdeer` under Vite+) measures, compares, shrinks, or converts PNG and JPEG images on your machine using the same slimdeer WebAssembly engine and cache as the lint rule. Nothing is uploaded, and no image changes until you run a shrink command.
+`npx oxlint-plugin-slimdeer` (or `vp exec oxlint-plugin-slimdeer` under Vite+, and `pnpm dlx`, `yarn dlx` or `bunx` where the project pins that package manager) measures, compares, shrinks, or converts PNG and JPEG images on your machine using the same slimdeer WebAssembly engine and cache as the lint rule. Nothing is uploaded, and no image changes until you run a shrink command.
 
 [Check (`--check`)](#check-images-without-changing-them) · [JSON (`--json`)](#json) · [Review (`--review`)](#review-images-before-and-after) · [Shrink (`IMAGE...` / `--flagged`)](#how-to-fix-it) · [JSON with `-o`](#json-with--o) · [Undo a shrink](#undo-a-shrink) · [Setup (`--init`)](#setup-helper---init) · [WebP and AVIF](webp-avif.md) · [API for scripts](api.md)
 

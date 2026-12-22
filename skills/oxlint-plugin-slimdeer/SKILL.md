@@ -40,6 +40,7 @@ npx oxlint-plugin-slimdeer --check --json public/hero.png src/assets  # only the
 - A project without `node_modules` gets one for the cache, whose `.gitignore` keeps it out of `git status`. If git shows `?? node_modules/` anyway, suggest ignoring it; never commit it.
 - Exit 0: nothing clears both thresholds (4096 bytes and 10%). 1: something does; a finding, not a failure. 2: either some image or folder couldn't be checked (the JSON still has the rest, and `errors[]` says which), or the run stopped before checking: a usage mistake, a bad `--config` or git ref, a crash. Then stderr says why in one line, and stdout holds only `{"schema": 1, "error": "…"}` (older versions print nothing there).
 - `unknown option --json`, `--review` or `--format`: that came from the old package, `oxlint-plugin-pngdeer` 0.5.0 or earlier (this package's former name); every version of oxlint-plugin-slimdeer has all three. Suggest `npm install --save-dev oxlint-plugin-slimdeer@latest`. Not installed: npx downloads it and may ask first (`npx --yes oxlint-plugin-slimdeer …` answers).
+- `EBADDEVENGINES` from npm: the project pins another package manager, as one made by a recent `pnpm init` does. Run every command here with that one in place of `npx`: `pnpm exec`, `yarn` or `bunx` where the package is installed, else `pnpm dlx`, `yarn dlx` or `bunx`; `vp exec` in a Vite+ app. After 0.7.0, the commands the tool prints start that way too.
 
 The JSON:
 
@@ -94,7 +95,7 @@ npm install --save-dev --save-exact oxlint
 npm install --save-dev oxlint-plugin-slimdeer
 ```
 
-`.oxlintrc.json`: the package goes in `jsPlugins`, not `plugins`; merge into an existing `rules`, since a second `rules` key replaces the first. With Vite+ (`vp lint`), the same keys go in the `lint` block of `vite.config.ts`. In a Vite+ app where `npx` refuses to run (`EBADDEVENGINES`), install with `vp install -D oxlint-plugin-slimdeer` and run every command here with `vp exec` in place of `npx`.
+`.oxlintrc.json`: the package goes in `jsPlugins`, not `plugins`; merge into an existing `rules`, since a second `rules` key replaces the first. With Vite+ (`vp lint`), the same keys go in the `lint` block of `vite.config.ts`. In a Vite+ app, install with `vp install -D oxlint-plugin-slimdeer`.
 
 ```json
 { "jsPlugins": ["oxlint-plugin-slimdeer"], "rules": { "slimdeer/compressible-image": "warn" } }

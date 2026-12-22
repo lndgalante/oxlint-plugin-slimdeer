@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { THRESHOLDS } from "./options.js";
+import { pinnedManager } from "./project.js";
 
 /** A file size as people read it: decimal kB, MB and GB. */
 export function size(bytes) {
@@ -142,39 +143,54 @@ export function underVitePlus(env = process.env) {
 }
 
 /**
- * How a printed command starts, run from `cwd` (the current folder by default). A new Vite+ app pins
- * its package manager, and npm then refuses to run npx in it (EBADDEVENGINES), so under Vite+ the
- * commands go through `vp exec`.
+ * How a printed command starts, run from `cwd` (the current folder by default): with npx, unless the
+ * project pins another package manager, where npm refuses to run it (project.js pinnedManager()). A new
+ * Vite+ app pins one too, so under Vite+ the commands go through `vp exec`.
  */
 export function runner(env = process.env, cwd) {
-  return `${underVitePlus(env) ? "vp exec" : "npx"} ${commandName(cwd)}`;
+  const { name, run } = startIn(cwd);
+  return `${underVitePlus(env) ? "vp exec" : run} ${name}`;
 }
+
+/** The command that lints the current folder with the project's own oxlint. */
+export function oxlintCommand(env = process.env) {
+  return underVitePlus(env) ? "vp lint" : `${startIn().exec} oxlint`;
+}
+
+// How each package manager runs an installed package's command, and one it has to fetch
+const NPX = ["npx", "npx"];
+const RUNNERS = new Map([["pnpm", ["pnpm exec", "pnpm dlx"]], ["yarn", ["yarn", "yarn dlx"]], ["bun", ["bunx", "bunx"]]]);
 
 // The names this package's command goes by, each a package of ours, so npx can't fetch someone
 // else's. pnpm links only a project's own dependencies' commands: with just the ESLint wrapper
 // installed, there is eslint-plugin-slimdeer's, and npx oxlint-plugin-slimdeer would fetch the
 // registry's latest. The wrapper's other name, slimdeer, is no npm package, so it is never printed.
 const NAMES = ["oxlint-plugin-slimdeer", "eslint-plugin-slimdeer"];
-const named = new Map(); // folder -> the name its commands go by
+const starts = new Map(); // folder -> how its commands start
 
-/** The name of this package's command that npx finds installed from `cwd`, looking as it does: in node_modules/.bin from there up, nearest first. */
-function commandName(cwd) {
+/**
+ * How commands start in `cwd`: { name, run, exec }, the name of this package's command that npx finds
+ * installed there, looking as it does (in node_modules/.bin from there up, nearest first), what runs it,
+ * and what runs any other installed command.
+ */
+function startIn(cwd) {
   try {
     cwd ??= process.cwd();
   } catch {
     // run in a folder deleted from under the shell: nothing is installed there
-    return NAMES[0];
+    return { name: NAMES[0], run: "npx", exec: "npx" };
   }
-  if (!named.has(cwd)) {
+  if (!starts.has(cwd)) {
     let found;
     for (let dir = cwd; !found; dir = dirname(dir)) {
       found = NAMES.find((name) => existsSync(join(dir, "node_modules", ".bin", name)));
       if (dirname(dir) === dir) break;
     }
-    // none installed: npx fetches the plugin itself
-    named.set(cwd, found ?? NAMES[0]);
+    const [exec, fetch] = RUNNERS.get(pinnedManager(cwd)) ?? NPX;
+    // none installed: the plugin itself is fetched
+    starts.set(cwd, { name: found ?? NAMES[0], run: found ? exec : fetch, exec });
   }
-  return named.get(cwd);
+  return starts.get(cwd);
 }
 
 /**

@@ -88,6 +88,24 @@ export function parseManifest(text) {
 }
 
 /**
+ * The package manager a project pins in `devEngines` where npm then refuses to run npx in `dir`
+ * (EBADDEVENGINES), as in one `pnpm init` made; else null. npm goes by the nearest package.json, or the
+ * one above it that has the workspaces.
+ */
+export function pinnedManager(dir) {
+  let pkg = null;
+  for (let folder = dir; ; folder = dirname(folder)) {
+    const here = manifest(folder);
+    if (here && (!pkg || here.workspaces !== undefined)) pkg = here;
+    if (pkg?.workspaces !== undefined || dirname(folder) === folder) break;
+  }
+  const pinned = [pkg?.devEngines?.packageManager ?? []].flat();
+  // npm takes any of several, and does what the last says when it is none of them
+  if (pinned.some((manager) => manager?.name === "npm") || ["warn", "ignore"].includes(pinned.at(-1)?.onFail)) return null;
+  return pinned[0]?.name ?? null;
+}
+
+/**
  * The names the project at `root` depends on, in dependencies or devDependencies: what its build and
  * its code use. Empty for a folder without a package.json (the linter's own folder stands in for one).
  */

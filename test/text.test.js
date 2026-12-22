@@ -4,8 +4,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { marked } from "../src/marker.js";
-import { belowReview, checkCommand, printable, quote, restoreCommand, reviewCommand, seeFirst, shrinkCommand, size, smaller } from "../src/text.js";
-import { project } from "./helpers.js";
+import { belowReview, checkCommand, printable, quote, restoreCommand, reviewCommand, runner, seeFirst, shrinkCommand, size, smaller } from "../src/text.js";
+import { board, project, slimdeer } from "./helpers.js";
 
 test("a size moves to the next unit when its rounding reaches 1000", () => {
   const cases = [
@@ -187,3 +187,37 @@ for (const shell of ["powershell.exe", "pwsh.exe"]) {
     assert.equal(readFileSync(join(dir, kept), "utf8"), "original");
   });
 }
+
+test("where a project pins another package manager, which npm refuses npx for, commands start with that one", () => {
+  const pins = (packageManager, more) => JSON.stringify({ devEngines: { packageManager }, ...more });
+  const starts = (files, folder = ".", installed = false) => {
+    const dir = project({ images: [], files: { ...files, ...(installed && { "node_modules/.bin/oxlint-plugin-slimdeer": "" }) } });
+    mkdirSync(join(dir, folder), { recursive: true });
+    return runner({}, join(dir, folder)).replace(/ oxlint-plugin-slimdeer$/, "");
+  };
+  // as pnpm 12's init writes it, before the plugin is installed and after
+  const pnpm = { name: "pnpm", version: "12.30.1", onFail: "download" };
+  assert.equal(starts({ "package.json": pins(pnpm) }), "pnpm dlx");
+  assert.equal(starts({ "package.json": pins(pnpm) }, "src", true), "pnpm exec");
+  assert.equal(starts({ "package.json": pins({ name: "yarn" }) }), "yarn dlx");
+  assert.equal(starts({ "package.json": pins({ name: "yarn" }) }, ".", true), "yarn");
+  assert.equal(starts({ "package.json": pins({ name: "bun" }) }), "bunx");
+  assert.equal(starts({ "package.json": pins([{ name: "pnpm" }, { name: "yarn" }]) }), "pnpm dlx");
+  // where npm runs it: a pin that only warns, npm among them, or the packageManager field alone
+  for (const packageManager of [{ ...pnpm, onFail: "warn" }, [{ name: "npm" }, pnpm], { name: "npm", version: "11" }, [], null, "pnpm", { name: "constructor" }]) {
+    assert.equal(starts({ "package.json": pins(packageManager) }), "npx", JSON.stringify(packageManager));
+  }
+  assert.equal(starts({ "package.json": '{"packageManager":"pnpm@12.30.1"}' }, ".", true), "npx");
+  // a package goes by the root that lists its workspaces, or by its own package.json
+  const packages = (more) => ({ "package.json": pins({ name: "bun" }, more), "packages/web/package.json": "{}" });
+  assert.equal(starts(packages({ workspaces: ["packages/*"] }), "packages/web"), "bunx");
+  assert.equal(starts(packages(), "packages/web"), "npx");
+
+  const dir = project({ images: [], files: { "package.json": pins(pnpm), "a.png": board(1) } });
+  const check = slimdeer(dir, "--check");
+  assert.equal(check.status, 1, check.stderr);
+  assert.match(check.stdout, /, run: pnpm dlx oxlint-plugin-slimdeer --review$/m);
+  assert.match(check.stdout, /, run: pnpm dlx oxlint-plugin-slimdeer a\.png$/m);
+  assert.doesNotMatch(check.stdout, /npx/);
+  assert.match(slimdeer(dir, "--flagged").stderr, /lint in this folder first \(pnpm exec oxlint, /);
+});

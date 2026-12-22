@@ -15,7 +15,7 @@ import { physical } from "../src/paths.js";
 import { verifyReview } from "../src/previews.js";
 import { initCi, initGuide, quickStart, writeInit, writeSkill } from "../src/setup.js";
 import { shrinkImages } from "../src/shrinks.js";
-import { pathFrom, plain, printable, quote, runner, underVitePlus } from "../src/text.js";
+import { oxlintCommand, pathFrom, plain, printable, quote, runner } from "../src/text.js";
 import { SCHEMA, VERSION } from "../src/version.js";
 import { command, guard, json } from "../src/workflow.js";
 
@@ -117,7 +117,7 @@ const BARE = new Set(["check", "review", "flagged", "help", "version", "open", "
 const NAMED = { ".png": "png", ".apng": "png", ".jpg": "jpeg", ".jpeg": "jpeg", ".webp": "webp", ".avif": "avif" };
 // What --flagged finds where no lint left a list: none ran here (or one ran in a folder above), eslint
 // ran with --cache, or a lint here flagged nothing and had no cache folder to leave an empty list in.
-const NO_LIST = `no list of flagged images here: lint in this folder first (${underVitePlus() ? "vp lint" : "npx oxlint"}, or eslint without --cache); if a lint here flagged no image, there is nothing to do`;
+const NO_LIST = `no list of flagged images here: lint in this folder first (${oxlintCommand()}, or eslint without --cache); if a lint here flagged no image, there is nothing to do`;
 // What a --check --github that got to its end adds to its exit code for action.yml, which sets
 // SLIMDEER_ACTION: Node itself exits 1, "savings found", when an import above doesn't load.
 const FINISHED = 100;

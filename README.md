@@ -23,6 +23,8 @@ Run this from your project folder. You can add a folder like `public` to start s
 npx oxlint-plugin-slimdeer --check
 ```
 
+If `npx` stops with `EBADDEVENGINES`, as in a project made by a recent `pnpm init`, start this page's commands with `pnpm dlx` or `bunx` in place of `npx`. Once the package is installed, `pnpm exec` works too.
+
 By default, Slimdeer flags images that could be at least 4 KiB and 10% smaller at about the same visual quality. Exit **0** means no image met both thresholds. **1** means the check found savings. **2** means it couldn't complete.
 
 Open the local review page to compare the proposed files with the originals.
@@ -64,7 +66,8 @@ The score is [SSIMULACRA2](https://github.com/cloudinary/ssimulacra2), a percept
 Check this project's images with oxlint-plugin-slimdeer (lossy, runs on this machine,
 uploads nothing). Change no image.
 1. Run `npx --yes oxlint-plugin-slimdeer --check --json`. It can take a few seconds per
-   image. Exit code 1 means it lists images, not that it failed.
+   image. Exit code 1 means it lists images, not that it failed. If npx stops with
+   EBADDEVENGINES, use `pnpm dlx` or `bunx` in place of `npx --yes`.
 2. Tell me the total and the biggest savings (up to 10): path, size now and after,
    quality score. Point out any that score below 80.
 3. Run `npx --yes oxlint-plugin-slimdeer --review`, give me the address it prints, if any,

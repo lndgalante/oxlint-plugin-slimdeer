@@ -8,7 +8,7 @@ import { OLD_PACKAGE } from "./compat.js";
 import { oxlintSetup } from "./config.js";
 import { readFlagged } from "./flagged.js";
 import { RULE } from "./options.js";
-import { manifest, object, projectRoot } from "./project.js";
+import { manifest, object, pinnedManager, projectRoot } from "./project.js";
 import { projectFiles } from "./scan.js";
 import { pathFrom, runner, underVitePlus } from "./text.js";
 import { parseJsonc } from "./tsconfig.js";
@@ -485,12 +485,10 @@ function detectPackageManager(root) {
   let kind = "npm";
   for (const dir of dirs) {
     const pmField = manifest(dir)?.packageManager;
-    if (typeof pmField === "string") {
-      const name = pmField.split("@")[0];
-      if (name in MANAGERS) {
-        kind = name;
-        break;
-      }
+    const name = typeof pmField === "string" ? pmField.split("@")[0] : pinnedManager(dir);
+    if (Object.hasOwn(MANAGERS, name)) {
+      kind = name;
+      break;
     }
     if (existsSync(join(dir, "pnpm-lock.yaml")) || existsSync(join(dir, "pnpm-workspace.yaml"))) {
       kind = "pnpm";
