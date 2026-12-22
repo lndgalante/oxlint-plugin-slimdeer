@@ -6,7 +6,7 @@ import { readdirSync } from "node:fs";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { eachImage } from "./batch.js";
 import { cautions, FORMATS, inPlace, rootOf, sibling } from "./convert.js";
-import { mentions, ORDER } from "./mentions.js";
+import { builtBy, mentions, ORDER } from "./mentions.js";
 import { CASELESS, physical } from "./paths.js";
 import { SLOW } from "./progress.js";
 import { belowReview, count, literal, pathFrom, plain, printable, size } from "./text.js";
@@ -125,27 +125,35 @@ function afterwards(written, { name, mode, target }) {
     const sum = (bytes) => size(written.reduce((total, { result }) => total + bytes(result), 0));
     notes.push(`slimdeer: wrote ${count(written.length, `${name} file`)}, ${sum((result) => result.original)} → ${sum((result) => result.written)} in all (shrunk in place at the same quality, they would be ${sum((result) => result.base)}). The originals are still there.`);
   }
+  const cwd = process.cwd();
   const found = new Map(); // "file:line" -> the mention: a line that names two originals is listed once
   const diagrams = []; // the images that hold a diagram, which their copies lack
   const named = []; // { path, root } of the other originals some line names
-  const unnamed = []; // the others no line names
+  const built = new Map(); // a file that may build paths of originals no line names -> those originals
+  const unnamed = []; // the others nothing here leads to
   for (const { image, result } of written) {
     const path = resolve(image);
     const root = rootOf(image);
     const lines = mentions(path, root, PUBLIC);
     for (const mention of lines) found.set(`${mention.file}:${mention.line}`, mention);
+    const page = lines.length ? null : builtBy(path, root, PUBLIC);
+    if (page) built.set(page, [...(built.get(page) ?? []), image]);
     if (result.diagram) diagrams.push(image);
     else if (lines.length) named.push({ path, root });
-    else unnamed.push(image);
+    else if (!page) unnamed.push(image);
   }
-  const keep = unnamed.length ? [`slimdeer: no file here names ${listed(unnamed)}; something outside this project may (a CMS, an email, another site), so keep ${unnamed.length === 1 ? "it" : "them"} until you know.`] : [];
+  const elsewhere = [...built].map(([page, images]) => {
+    const [paths, files, originals] = images.length === 1 ? ["path", "file", "original"] : ["paths", "files", "originals"];
+    const goes = images.every((image) => diagrams.includes(image)) ? "" : ` before you delete the ${originals}`;
+    return `slimdeer: the ${paths} of ${listed(images)} may be built in ${pathFrom(cwd, page)}; if so, point that code at the new ${files}${goes}.`;
+  });
+  if (unnamed.length) elsewhere.push(`slimdeer: no file here names ${listed(unnamed)}; something outside this project may (a CMS, an email, another site), so keep ${unnamed.length === 1 ? "it" : "them"} until you know.`);
   if (diagrams.length) {
     const [it, holds, lacks] = diagrams.length === 1 ? ["it", "diagram inside it", "file lacks"] : ["them", "diagrams inside them", "files lack"];
-    keep.push(`slimdeer: keep ${listed(diagrams)} even if nothing uses ${it}: draw.io or Excalidraw can still edit the ${holds}, which the ${name} ${lacks}.`);
+    elsewhere.push(`slimdeer: keep ${listed(diagrams)} even if nothing uses ${it}: draw.io or Excalidraw can still edit the ${holds}, which the ${name} ${lacks}.`);
   }
-  if (found.size === 0) return [...notes, ...keep];
+  if (found.size === 0) return [...notes, ...elsewhere];
 
-  const cwd = process.cwd();
   const rank = (file) => ORDER.indexOf(extname(file).toLowerCase());
   const sorted = [...found.values()].sort((a, b) => rank(a.file) - rank(b.file) || (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line));
   const place = ({ file, line }) => `${pathFrom(cwd, file)}:${line}`;
@@ -178,13 +186,13 @@ function afterwards(written, { name, mode, target }) {
     const places = docs.slice(0, PLACES).map(place).join(", ");
     notes.push(`  ${code.length ? "and " : ""}${count(docs.length, "mention")} in Markdown: ${places}${docs.length > PLACES ? `, and ${docs.length - PLACES} more` : ""}`);
   }
-  if (named.length === 0) return [...notes, ...keep];
+  if (named.length === 0) return [...notes, ...elsewhere];
   // a site serves these folders as they are: a link from elsewhere breaks when the file goes
   const top = ({ path, root }) => relative(root, path).split(sep)[0];
   const served = PUBLIC.filter((dir) => named.some((image) => (CASELESS ? top(image).toLowerCase() : top(image)) === dir));
   const linked = served.length ? `; other sites, emails and share previews may link to files in ${served.map((dir) => `${dir}/`).join(" and ")}.` : ".";
   notes.push(`slimdeer: delete ${written.length === 1 ? written[0].image : "an original"} only once nothing uses it${linked}`);
-  return [...notes, ...keep];
+  return [...notes, ...elsewhere];
 }
 
 /** `images` in a line, each after `separator`: the first NAMES, then how many more. */

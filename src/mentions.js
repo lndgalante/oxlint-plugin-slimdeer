@@ -29,7 +29,8 @@ const WIDTH = 100; // characters of a line shown, so a minified file's line stay
  * name alone: [{ file, line, text, markdown }], `file` absolute, `line` from 1, `text` trimmed, tabs
  * as spaces, and cut to 100 characters, and `markdown` for Markdown files, which come after all the
  * others, each kind by file path. The lines are looked for in the project of the folder `cwd` when it
- * holds `root` (a monorepo's root holds its packages), else in `root`'s, packages inside it included.
+ * holds `root` (a monorepo's root holds its packages), else in `root`'s, packages inside it included,
+ * and .github folders, whose README and templates show images too.
  * Give `image` and `root` the same spelling (both from resolve(), say), or the paths won't match.
  */
 export function mentions(image, root, publicDirs = ["public", "static"], cwd = process.cwd()) {
@@ -40,13 +41,20 @@ export function mentions(image, root, publicDirs = ["public", "static"], cwd = p
 }
 
 /**
+ * For an image of the project at `root` that mentions() finds no line for: the first file it looks in
+ * that may build the image's path at runtime (built.js), or undefined.
+ */
+export function builtBy(image, root, publicDirs = ["public", "static"], cwd = process.cwd()) {
+  return builderOf(image, root, publicDirs, pagesIn(scopeOf(root, cwd), true))?.path;
+}
+
+/**
  * The most telling file that names `image`, the path of one in the project folders `roots` (its own
  * first), as mentions() looks for its lines, packages inside each left to themselves: by its path
  * first, then by its name alone; in each project in turn. When none does, the first that may build its
  * path at runtime (built.js), which Markdown can't. As { page, built }, or null.
  */
 export function namedIn(image, roots, publicDirs = []) {
-  const site = ["", ...publicDirs].map((dir) => fold(join(roots[0], dir)));
   let builder;
   for (const root of new Set(roots)) {
     const { names, paths } = spellings(image, root, publicDirs);
@@ -56,15 +64,19 @@ export function namedIn(image, roots, publicDirs = []) {
       pages.find(({ path, folded }) => paths(path).some((spelling) => holdsPath(folded, spelling))) ??
       pages.find(({ folded }) => names.some((name) => holds(folded, name)));
     if (page) return { page: page.path, built: false };
-    builder ??= all.find((page) => !DOCS.includes(extname(page.path).toLowerCase()) && builds(page, image, site));
+    builder ??= builderOf(image, roots[0], publicDirs, all);
   }
   return builder ? { page: builder.path, built: true } : null;
 }
 
-/** Whether `page` builds a path that may lead to `image`, in a site whose paths start at the folders `site`. */
-function builds(page, image, site) {
-  page.built ??= builtPaths(page.folded);
-  return page.built.some((path) => leadsTo(path, fold(image), fold(dirname(page.path)), site));
+/** The first of `pages` that builds a path that may lead to `image`, of the project at `root`; not Markdown, which can't. */
+function builderOf(image, root, publicDirs, pages) {
+  const site = ["", ...publicDirs].map((dir) => fold(join(root, dir)));
+  return pages.find((page) => {
+    if (DOCS.includes(extname(page.path).toLowerCase())) return false;
+    page.built ??= builtPaths(page.folded);
+    return page.built.some((path) => leadsTo(path, fold(image), fold(dirname(page.path)), site));
+  });
 }
 
 /** `text` as file names compare where letter case doesn't count in them, or as it is where it does. */
@@ -130,10 +142,11 @@ function scopeOf(root, cwd) {
 const MAX_SCOPES = 4;
 const MAX_CACHED_FILES = 500;
 const pages = new Map(); // `${folder}\0${nested}` -> { at, list }
-const fileCache = new Map(); // path -> { mtimeMs, text, folded, built (builtPaths(), once builds() needs them) }
+const fileCache = new Map(); // path -> { mtimeMs, text, folded, built (builtPaths(), once builderOf() needs them) }
 
 /**
- * The files under `folder` that may name images, with `nested` the packages inside it too: in ORDER,
+ * The files under `folder` that may name images, with `nested` the packages inside it and .github
+ * folders too, as the commands check images in both (the lint does in neither): in ORDER,
  * then by path, as the walk's order is the file system's, which differs; each with its text, and that
  * text `folded` where letter case doesn't count in file names. Bounded and refreshed on file edits.
  */
@@ -144,7 +157,7 @@ function pagesIn(folder, nested) {
   if (cached && now - cached.at < 250) return cached.list;
   if (!pages.has(key) && pages.size >= MAX_SCOPES) pages.delete(pages.keys().next().value);
   const rank = (path) => ORDER.indexOf(extname(path).toLowerCase());
-  const files = projectFiles(folder, ORDER, 0, PAGE_BYTES, [], { nested }).sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0));
+  const files = projectFiles(folder, ORDER, 0, PAGE_BYTES, [], { nested, github: nested }).sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0));
   const list = files.flatMap((path) => {
     const mtimeMs = mtimeOf(path);
     if (mtimeMs < 0) return [];

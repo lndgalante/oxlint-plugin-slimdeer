@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { documentationUses, mentions, namedIn } from "../src/mentions.js";
+import { builtBy, documentationUses, mentions, namedIn } from "../src/mentions.js";
 import { pathFrom } from "../src/text.js";
 import { project } from "./helpers.js";
 
@@ -115,6 +115,36 @@ test("from a monorepo's root, the lines of its other packages are found too", (t
   assert.deepEqual(from(root), ["packages/web/src/App.jsx:1", "packages/docs/guide.md:1"]);
   process.chdir(root);
   assert.deepEqual(from(web), ["packages/web/src/App.jsx:1"]);
+});
+
+test("the files of a .github folder name the images it shows, for the commands and not for the lint", () => {
+  const files = {
+    ".github/README.md": "![shot](images/shot.png)\n",
+    ".github/images/shot.png": "",
+    // other hidden folders are still left out
+    ".vscode/notes.md": "![shot](../.github/images/shot.png)\n",
+  };
+  const dir = project({ images: [], files });
+  const shot = join(dir, ".github/images/shot.png");
+  assert.deepEqual(found(dir, ".github/images/shot.png"), [[".github/README.md", 1, "![shot](images/shot.png)", true]]);
+  assert.deepEqual([...documentationUses([shot], dir)], [[shot, { file: join(dir, ".github/README.md"), line: 1 }]]);
+  assert.equal(namedIn(shot, [dir]), null);
+});
+
+test("for an image no line names, the commands find the file that may build its path, in any package they look in", () => {
+  const files = {
+    "package.json": '{ "workspaces": ["packages/*"] }',
+    "packages/web/package.json": "{}",
+    "packages/ui/package.json": "{}",
+    "packages/ui/src/Icon.jsx": "export const Icon = ({ id }) => <img src={`${base}/icons/${id}.png`} />;\n",
+    "packages/ui/README.md": "Icons are in `/icons/${id}.png`.\n",
+  };
+  const dir = project({ images: [], files });
+  const web = join(dir, "packages/web");
+  const from = (image, cwd) => builtBy(join(web, image), web, undefined, cwd);
+  assert.equal(from("public/icons/github.png", dir), join(dir, "packages/ui/src/Icon.jsx"));
+  assert.equal(from("public/logos/github.png", dir), undefined);
+  assert.equal(from("public/icons/github.png", web), undefined);
 });
 
 test("the lines of each kind come by file path, whatever order the file system lists them in", () => {

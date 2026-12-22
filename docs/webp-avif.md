@@ -24,7 +24,7 @@ When you use `--check --staged --format webp` or `avif`, Git's index supplies th
 - `--flagged --format` is refused: use `--review --flagged --format webp` first so you can pick copies and update code intentionally.
 - Conflicting destinations (e.g., `poster.png` and `poster.jpg` both mapping to `poster.webp`) are reported as errors (exit `2` on check/review; use `-o` to give one a different name).
 - **Verified preview reuse:** if `--review --format` already wrote a verified preview for the image and target in the local cache, writing with `--format` or `-o` reuses those exact bytes immediately without running the encoder again (especially helpful for slow AVIF encodes).
-- After writing copies, the command prints up to 10 lines of code (and Markdown mentions) that still reference each original so you can update imports, `src`, and CSS `url()`s before deleting any original.
+- After writing copies, the command prints up to 10 lines of code (and Markdown mentions) that still reference each original so you can update imports, `src`, and CSS `url()`s before deleting any original. When no line names one but code may build its path, like `/icons/${id}.png`, it says which file.
 
 ## When to skip format conversion
 

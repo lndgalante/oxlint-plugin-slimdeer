@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import { join } from "node:path";
@@ -301,6 +301,38 @@ test("an original that holds a diagram is to be kept, named or not, as its copy 
   assert.deepEqual(convert("flow.png", "plan.png", "plain.png").slice(-2), [
     "slimdeer: delete an original only once nothing uses it.",
     "slimdeer: keep flow.png, plan.png even if nothing uses them: draw.io or Excalidraw can still edit the diagrams inside them, which the WebP files lack.",
+  ]);
+  // code that may build its path is to change, but the original still stays
+  mkdirSync(join(dir, "public/flows"), { recursive: true });
+  writeFileSync(join(dir, "public/flows/buy.png"), files["flow.png"]);
+  writeFileSync(join(dir, "Flow.jsx"), "export const Flow = ({ id }) => <img src={`/flows/${id}.png`} />;\n");
+  assert.deepEqual(convert("public/flows/buy.png"), [
+    "slimdeer: the path of public/flows/buy.png may be built in Flow.jsx; if so, point that code at the new file.",
+    keep.replace("flow.png", "public/flows/buy.png"),
+  ]);
+});
+
+test("an image whose path may be built at runtime is said to be, not that no file names it", () => {
+  const png = gradient(24);
+  const files = {
+    "public/icons/a.png": png,
+    "public/icons/b.png": png,
+    "lone.png": png,
+    "src/Icon.jsx": "export const Icon = ({ id }) => <img src={`/icons/${id}.png`} />;\n",
+  };
+  const dir = project({ images: [], files });
+  const notes = (...images) => {
+    const run = slimdeer(dir, "--format", "webp", ...images, "--target", "50");
+    assert.equal(run.status, 0, run.stderr);
+    return run.stderr.trim().split("\n").filter((line) => !/^slimdeer: (writing|wrote) /.test(line));
+  };
+  assert.deepEqual(notes("public/icons/a.png", "public/icons/b.png", "lone.png"), [
+    "slimdeer: the paths of public/icons/a.png, public/icons/b.png may be built in src/Icon.jsx; if so, point that code at the new files before you delete the originals.",
+    "slimdeer: no file here names lone.png; something outside this project may (a CMS, an email, another site), so keep it until you know.",
+  ]);
+  rmSync(join(dir, "public/icons/a.webp"));
+  assert.deepEqual(notes("public/icons/a.png"), [
+    "slimdeer: the path of public/icons/a.png may be built in src/Icon.jsx; if so, point that code at the new file before you delete the original.",
   ]);
 });
 

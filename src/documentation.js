@@ -23,7 +23,7 @@ export function documentationUses(files, cwd, { aliases, basePath = "/", compone
   const fold = (path) => CASELESS ? path.toLowerCase() : path;
   const wanted = new Map(files.filter((file) => file && within(cwd, file)).map((file) => [fold(file), file]));
   if (!wanted.size) return found;
-  const sources = projectFiles(cwd, [".md", ".mdx", ".css"], 0, PAGE_BYTES, [], { nested: true }).sort();
+  const sources = projectFiles(cwd, [".md", ".mdx", ".css"], 0, PAGE_BYTES, [], { nested: true, github: true }).sort();
   let remaining = 24 * 1024 * 1024;
   for (const file of sources) {
     if (found.size === wanted.size || remaining <= 0) break;
