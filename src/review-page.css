@@ -37,6 +37,8 @@ h1 { margin: 0; font-size: 30px; line-height: 1.2; font-weight: 650; letter-spac
 .meta div { display: contents; }
 .meta dt { color: var(--muted); }
 .meta dd { margin: 0; overflow-wrap: anywhere; }
+.cautions { margin: 0 0 16px; padding-left: 20px; font-size: 14px; max-width: 70ch; }
+.cautions li { margin: 0 0 4px; }
 .notes { font-size: 14px; color: var(--muted); padding-bottom: 10px; }
 .notes p { margin: 0 0 8px; max-width: 70ch; }
 summary { cursor: pointer; width: fit-content; }

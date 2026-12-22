@@ -5,6 +5,7 @@ import { closeSync, linkSync, lstatSync, mkdtempSync, openSync, readFileSync, rm
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { cacheDir, convertKey, FLOOR, key, readFirst, reportable, saves, valid } from "./cache.js";
 import { compress, convert } from "./engine.js";
+import { turnedOff } from "./frameworks.js";
 import { dimensions, kind, refuse } from "./images.js";
 import { knownFailure, knownLine } from "./known.js";
 import { finalBytes, grayProfile, holdsDiagram, losesProfile, marked, turned } from "./marker.js";
@@ -23,9 +24,9 @@ export const WEBP_MAX_SIDE = 16383;
 // The target the command suggests where an image's own shrink gives no quality for its copy to match
 export const SUGGESTED = 80;
 
-// Projects whose build or server can convert images itself: a copy made here would go through a
-// second lossy pass there
-const FRAMEWORKS = ["next", "astro", "gatsby", "@nuxt/image", "vite-imagetools"];
+// Projects whose build or server can convert images itself, by what they depend on, and what an image
+// goes through there: a copy made here would go through a second lossy pass
+const FRAMEWORKS = new Map([["next", "next/image"], ["astro", "astro:assets"], ["gatsby", "gatsby-plugin-image"], ["@nuxt/image", "@nuxt/image"], ["vite-imagetools", "vite-imagetools"]]);
 // File names of share images and icons, which link previews and devices may not show as AVIF
 const SHARED = /(^|[-_.])(og|opengraph|twitter|social|share)([-_.]|$)|apple-touch-icon|favicon|android-chrome|mstile/i;
 // What link() says on a filesystem without hard links (FAT, exFAT, some network shares; Windows says
@@ -226,18 +227,41 @@ export function inPlace(path, target, sameFormat, original, platform = process.p
  */
 export function cautions(roots, format, files, show = (path) => path, cwd = process.cwd(), depends = dependencies) {
   const lines = [];
-  for (const root of new Set(roots)) {
-    const framework = FRAMEWORKS.find((dependency) => depends(root).has(dependency));
-    if (!framework) continue;
-    // as the filesystem spells them, so a link (macOS's /var) doesn't hide that one folder holds the other
-    const here = within(physical(root), physical(cwd));
-    lines.push(`slimdeer: ${here ? "this project" : show(pathFrom(cwd, root))} depends on ${framework}, which can serve images as WebP by itself; convert only images it doesn't serve, or they go through a second lossy pass`);
+  for (const { root, framework } of converting(roots, depends)) {
+    lines.push(`slimdeer: ${projectName(root, show, cwd)} depends on ${framework}, which can serve images as WebP by itself; convert only images it doesn't serve, or they go through a second lossy pass`);
   }
   if (format !== "avif") return lines;
   for (const file of files) {
     if (SHARED.test(basename(file))) lines.push(`slimdeer: ${show(file)} looks like a share image or an icon by its name; in a December 2024 test, link previews on X, LinkedIn, Slack and iMessage didn't show AVIF, so keep a PNG or JPEG for those`);
   }
   return lines;
+}
+
+/**
+ * What to know before shrinking images from the projects at `roots`: for each framework they depend on
+ * that re-encodes images itself, unless its config turns that off, that shrinking those images saves no
+ * page weight. Lines as cautions() gives them.
+ */
+export function reencodingNotes(roots, show = (path) => path, cwd = process.cwd(), depends = dependencies) {
+  const users = new Map(); // framework -> the projects that depend on it
+  for (const { root, framework } of converting(roots, depends)) {
+    if (!turnedOff(FRAMEWORKS.get(framework), [root])) users.set(framework, [...(users.get(framework) ?? []), root]);
+  }
+  return [...users].map(([framework, [root, ...more]]) => `slimdeer: ${more.length ? `${more.length + 1} packages here depend` : `${projectName(root, show, cwd)} depends`} on ${framework}: images that go through ${FRAMEWORKS.get(framework)} are re-encoded for visitors, so shrinking those saves repository size, not page weight`);
+}
+
+/** Each of the projects at `roots` once, if it depends on one of FRAMEWORKS: { root, framework }. */
+function converting(roots, depends) {
+  return [...new Set(roots)].flatMap((root) => {
+    const framework = [...FRAMEWORKS.keys()].find((dependency) => depends(root).has(dependency));
+    return framework ? [{ root, framework }] : [];
+  });
+}
+
+/** The project at `root` as a line run in `cwd` names it: "this project", or its path. */
+function projectName(root, show, cwd) {
+  // as the filesystem spells them, so a link (macOS's /var) doesn't hide that one folder holds the other
+  return within(physical(root), physical(cwd)) ? "this project" : show(pathFrom(cwd, root));
 }
 
 /**

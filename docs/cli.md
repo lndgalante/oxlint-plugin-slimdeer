@@ -18,7 +18,7 @@ git diff -z --name-only --diff-filter=ACMR | npx oxlint-plugin-slimdeer --check 
 npx oxlint-plugin-slimdeer --check --jobs 2 --json > images.json
 ```
 
-`--check` evaluates images without a linter setup, includes images used only by CSS, HTML or Markdown, warms the lint's cache, and changes no image. An image must clear both thresholds (`4096` bytes and `10%` by default) to be listed.
+`--check` evaluates images without a linter setup, includes images used only by CSS, HTML or Markdown, warms the lint's cache, and changes no image. An image must clear both thresholds (`4096` bytes and `10%` by default) to be listed. In a project that depends on a framework that re-encodes images, like Next.js or Astro, a line after the totals says that shrinking the images it serves saves repository size, not page weight.
 
 | Option | Default | What it does |
 |---|---|---|

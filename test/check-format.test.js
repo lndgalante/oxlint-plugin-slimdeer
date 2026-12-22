@@ -590,8 +590,16 @@ test("cautions go to stderr after the checked line, in JSON mode too: a framewor
   const done = check(dir, "--format", "avif");
   assert.deepEqual(said(done.stderr), [framework]);
   assert.match(done.stdout, /^slimdeer: public\/og-image\.png already has an AVIF file next to it, which --format never replaces, so it isn't listed$/m);
-  // without a format, none
+  // without a format, none on stderr: what a shrink saves behind the framework comes after the totals,
+  // unless its config turns re-encoding off
   assert.equal(check(dir).stderr, "");
+  writeFileSync(join(dir, "package.json"), '{"dependencies":{"next":"16.0.0"}}');
+  const plain = check(dir);
+  const totals = /\nslimdeer: \d+ images? could be .*\. Images unchanged\.\n(.*)\n/;
+  assert.equal(totals.exec(plain.stdout)[1], "slimdeer: this project depends on next: images that go through next/image are re-encoded for visitors, so shrinking those saves repository size, not page weight.");
+  assert.doesNotMatch(check(dir, "--json").stdout, /re-encoded/);
+  writeFileSync(join(dir, "next.config.mjs"), "export default { images: { unoptimized: true } };\n");
+  assert.doesNotMatch(check(dir).stdout, /re-encoded/);
 
   // a package of a monorepo checked from its root is named by its path
   const mono = project({ images: [], files: { "package.json": '{ "workspaces": ["packages/*"] }', "packages/web/package.json": JSON.stringify({ dependencies: { astro: "5.0.0" } }) } });

@@ -29,8 +29,8 @@ const UNSAVED = `autocomplete="off"`;
 const UNSHOWN = "This browser can't show AVIF (Safari needs 16.4 or later).";
 // Normalize CRLF to LF on Windows checkouts so HTML5 <style>/<script> parsing matches CSP sha256 hashes.
 const STYLE = readFileSync(new URL("./review-page.css", import.meta.url), "utf8").replace(/\r\n/g, "\n");
-// A page of copies adds what to keep in mind before converting, what its command does, and, where an
-// "after" can't be shown, a blank right of the divider, where the "after" would be, and the reason under it.
+// A page of copies adds what its command does, and, where an "after" can't be shown, a blank right of
+// the divider, where the "after" would be, and the reason under it.
 const COPIES_STYLE = readFileSync(new URL("./review-page-copies.css", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
 /**
@@ -45,8 +45,8 @@ const COPIES_STYLE = readFileSync(new URL("./review-page-copies.css", import.met
  * With `format` ("webp", "avif"), each "after" is the image's copy in that format, and its card has
  * the image's `type`, its own shrink (`sameFormat`) and what that leaves (`base`), as measureAll()
  * gives them; `notWorthIt` (each with its target), `leftOut` and `existing` are the other images not
- * shown, and `cautions(show)` what to keep in mind before converting (check.js cautionsOf()). Without
- * one, `hint` ({ text, shell }) is the command that reviews the images as WebP, if the page offers it.
+ * shown. Without one, `hint` ({ text, shell }) is the command that reviews the images as WebP, if the
+ * page offers it. `cautions(show)` is what to keep in mind first (check.js cautionsOf()).
  */
 export function page({ cwd, date, target, cards, declined = [], missed = [], known = [], errors = [], settings = {}, format, notWorthIt = [], leftOut = [], existing = [], cautions = () => [], hint = null, serve = null, bundle = false, demo = bundle }, platform = process.platform) {
   const targetOf = (item) => (Object.hasOwn(item, "target") ? item.target : target);
@@ -104,7 +104,7 @@ export function page({ cwd, date, target, cards, declined = [], missed = [], kno
 ${as ? `<div><dt>Format</dt><dd>${as.name}, written next to ${files === 1 ? "the original" : "each original"}, which stays</dd></div>\n` : ""}${mixed ? `<div><dt>Targets</dt><dd>${eachTarget(cards, targetOf, as)}</dd></div>` : `<div><dt>Target</dt><dd>${targets[0] === undefined ? automatic(as, files) : `quality ${escape(targets[0])} (<code>--target ${escape(targets[0])}</code>)`}</dd></div>`}
 <div><dt>Date</dt><dd>${escape(date)}</dd></div>
 ${serve ? `<div><dt>Server</dt><dd><span id="server">On this computer only</span> <button type="button" id="stop">Stop</button></dd></div>\n` : ""}</dl>
-${as ? cautioned(cautions) : ""}</div>
+${cautioned(cautions)}</div>
 <div class="notes">
 <details class="about" id="about" open><summary>What the numbers mean</summary>
 <p>Quality is SSIMULACRA2, out of 100: 90+ looks identical, 80+ the same side by side, 70+ close, with differences you might spot side by side, below 70 visibly different.</p>
@@ -216,7 +216,7 @@ function writes({ extension }, files, lines) {
 }
 
 /**
- * The page's list of what to keep in mind before converting: `cautions(show)` (check.js
+ * The page's list of what to keep in mind before converting or shrinking: `cautions(show)` (check.js
  * cautionsOf()) as sentences, each path in them as code.
  */
 function cautioned(cautions) {

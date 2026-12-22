@@ -173,10 +173,16 @@ export function optimizers(context, depends, folders, from = "") {
         every.set(path, !every.has(path) || every.get(path) === name ? name : null);
       }
       const used = new Set(every.values());
-      const off = new Set(OPTIMIZERS.filter(({ name, config }) => config && used.has(name) && configMentions(folders, config.files, config.off)).map(({ name }) => name));
+      const off = new Set(OPTIMIZERS.filter(({ name }) => used.has(name) && turnedOff(name, folders)).map(({ name }) => name));
       return new Map([...every].filter(([, name]) => name !== null && !off.has(name)));
     },
   };
+}
+
+/** Whether the nearest framework config in `folders` (nearest first) keeps `name` ("next/image") from re-encoding images. */
+export function turnedOff(name, folders) {
+  const { config } = OPTIMIZERS.find((optimizer) => optimizer.name === name) ?? {};
+  return Boolean(config) && configMentions(folders, config.files, config.off);
 }
 
 /** Whether the nearest framework config in `folders` (nearest first) matches `pattern`. */

@@ -67,8 +67,8 @@ export async function review(inputs, { cwd = process.cwd(), target, minSavedByte
   // what the page leaves out, as --check says it (for a lint's list, of each target's images), with
   // --review where a note gives the same run again (a lint's list names each image, so it gets none)
   const unlisted = (review) => lists.flatMap(({ inputs, settings, result }) => notes(inputs, result, settings, { review }));
-  // with a format, what to keep in mind before converting, as --check says it of the same images
-  const caution = (show) => cautionsOf(result, { cwd, index: snapshot }, show);
+  // what to keep in mind before converting, or shrinking, as --check says it of the same images
+  const beforehand = (show) => cautionsOf(result, { cwd, index: snapshot }, show);
   // what couldn't be checked, before the previews take their time; then what a known bug of the engine
   // keeps from being measured, which is no error (for a lint's list, at a target given here)
   const knownAs = { flagged: Boolean(flagged), typed: target !== undefined };
@@ -91,7 +91,7 @@ export async function review(inputs, { cwd = process.cwd(), target, minSavedByte
     }
     // with a format, in --check's words, as without --flagged: there's no page for an image not to be on
     for (const line of unlisted(!format)) console.log(printable(line));
-    for (const line of caution()) console.error(printable(line));
+    for (const line of beforehand()) console.error(printable(line));
     console.log(`slimdeer: ${nothing(flagged, result.errors.length, target, format)}`);
     return result.errors.length ? 2 : 0;
   }
@@ -111,9 +111,9 @@ export async function review(inputs, { cwd = process.cwd(), target, minSavedByte
   const rows = cards.flatMap((card) => card.rows);
   const known = result.known.map((item) => ({ path: item.path, reason: knownText(item, knownAs) }));
   const pageModel = {
-    cwd, date: stamp(new Date()), target, cards, declined: result.declined, missed: result.missed, known, errors, settings,
+    cwd, date: stamp(new Date()), target, cards, declined: result.declined, missed: result.missed, known, errors, settings, cautions: beforehand,
     ...(format
-      ? { format, notWorthIt: result.notWorthIt, leftOut: result.leftOut, existing: result.existing, cautions: caution }
+      ? { format, notWorthIt: result.notWorthIt, leftOut: result.leftOut, existing: result.existing }
       : { hint: hint(inputs, rows, options, flagged, lintId, snapshot) }),
   };
   const html = page(pageModel);
@@ -129,7 +129,7 @@ export async function review(inputs, { cwd = process.cwd(), target, minSavedByte
   console.log(`slimdeer: ${saving(rows, format)}. Images unchanged.`);
   // the terminal names what the page leaves out too
   for (const line of unlisted(true)) console.log(printable(line));
-  for (const line of caution()) console.error(printable(line));
+  if (format) for (const line of beforehand()) console.error(printable(line));
   if (serve) {
     const { startReviewServer } = await import("./review-server.js");
     const srv = await startReviewServer({ folder, root, cards, format, pageModel, workers: jobs });

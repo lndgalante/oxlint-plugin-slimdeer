@@ -346,6 +346,7 @@ test("a review as WebP after a same-format one, and the other way round, each pa
   const framework = review(dir);
   assert.equal(framework.status, 0, framework.stderr);
   assert.ok(!html(dir).includes("As WebP or AVIF?"));
+  assert.ok(html(dir).includes(`<ul class="cautions"><li>This project depends on next: images that go through next/image are re-encoded for visitors, so shrinking those saves repository size, not page weight.</li></ul>`));
   const caution = "slimdeer: this project depends on next, which can serve images as WebP by itself; convert only images it doesn't serve, or they go through a second lossy pass";
   const converted = review(dir, "--format", "webp");
   assert.equal(converted.status, 0, converted.stderr);

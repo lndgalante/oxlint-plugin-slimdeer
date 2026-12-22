@@ -5,7 +5,7 @@ import fs, { chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlink
 import { syncBuiltinESMExports } from "node:module";
 import { basename, join } from "node:path";
 import { test } from "node:test";
-import { AVIF_MAX_PIXELS, cautions, convertImage, equalTarget, inPlace, leftOut, missText, sibling, WEBP_MAX_SIDE } from "../src/convert.js";
+import { AVIF_MAX_PIXELS, cautions, convertImage, equalTarget, inPlace, leftOut, missText, reencodingNotes, sibling, WEBP_MAX_SIDE } from "../src/convert.js";
 import { cacheDir, key, write } from "../src/cache.js";
 import { compress, convert } from "../src/engine.js";
 import { knownLine } from "../src/known.js";
@@ -462,4 +462,14 @@ test("before writing copies, a project whose framework converts images and a sha
   // from the folder given, wherever the process is
   assert.deepEqual(cautions([web], "webp", [], undefined, web), [note("this project", "vite-imagetools")]);
   assert.deepEqual(cautions([web], "webp", [], undefined, dir), [note("packages/web", "vite-imagetools")]);
+
+  // before shrinking them: a line per framework, however many packages use it
+  const saves = (who, framework, through) => `slimdeer: ${who} on ${framework}: images that go through ${through} are re-encoded for visitors, so shrinking those saves repository size, not page weight`;
+  const notes = (roots) => reencodingNotes(roots, undefined, dir);
+  assert.deepEqual(notes([dir, web, dir, docs]), [saves("this project depends", "next", "next/image"), saves("packages/web depends", "vite-imagetools", "vite-imagetools")]);
+  const shop = join(dir, "packages/shop");
+  mkdirSync(shop);
+  writeFileSync(join(shop, "package.json"), '{"dependencies":{"next":"16.0.0"}}');
+  assert.deepEqual(notes([dir, shop]), [saves("2 packages here depend", "next", "next/image")]);
+  assert.deepEqual(notes([docs]), []);
 });

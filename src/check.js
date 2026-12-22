@@ -3,7 +3,7 @@
 // same way.
 import { basename, dirname, resolve } from "node:path";
 import { FLOOR, reportable } from "./cache.js";
-import { cautions, FORMATS, missText, sameText, SUGGESTED } from "./convert.js";
+import { cautions, FORMATS, missText, reencodingNotes, sameText, SUGGESTED } from "./convert.js";
 import { firstCopy, listed } from "./copies.js";
 import { headCommit } from "./git.js";
 import { LFS } from "./images.js";
@@ -79,7 +79,7 @@ export function print(inputs, result, options = {}) {
   // what it says goes by the format the result was measured as, which its commands then carry
   const settings = settingsOf({ ...options, format: result.format });
   const shown = listing(result);
-  const caution = () => cautionsOf(result, settings).forEach((line) => console.error(printable(line)));
+  const caution = () => result.format && cautionsOf(result, settings).forEach((line) => console.error(printable(line)));
   if (options.json) {
     caution();
     console.log(json(report(shown, settings)));
@@ -101,7 +101,7 @@ export function print(inputs, result, options = {}) {
       try {
         // the reader's machine has none of the node and slimdeer.js a Windows runner's PowerShell form
         // names: npx, quoted for a POSIX shell, as in the lint's job summary (summary.js)
-        appendJobSummary(summary, markdown(shown, settings, tell(inputs, shown, settings, { platform: "linux" }), cautionsOf(result, settings, code)));
+        appendJobSummary(summary, markdown(shown, settings, tell(inputs, shown, settings, { platform: "linux" }), result.format ? cautionsOf(result, settings, code) : []));
       } catch {
         // the lines above still tell, and the exit code stays the check's
       }
@@ -141,11 +141,12 @@ export function saving(rows, format) {
  * What to keep in mind before converting what a check with a format found (convert.js cautions()):
  * a line for each project of the images it checked that depends on a framework that converts images
  * itself; for AVIF, one for each image it lists that is named like a share image or an icon. Lines
- * for stderr, `show` writing each path in them; none without a format.
+ * for stderr, `show` writing each path in them. Without a format, what to know before shrinking the
+ * images it lists (convert.js reencodingNotes()), which --check says after its totals.
  */
 export function cautionsOf(result, settings, show) {
-  if (!result.format) return [];
   const { cwd, index } = settingsOf(settings);
+  if (!result.format) return reencodingNotes(result.rows.map(({ root }) => root), show, cwd, index?.dependencies);
   const checked = [...result.rows, ...(result.existing ?? []), ...result.notWorthIt, ...result.leftOut, ...result.missed, ...result.declined];
   return cautions(checked.map(({ file }) => (index?.projectRoot ?? projectRoot)(dirname(file), cwd)), result.format, listing(result).rows.map(({ path }) => path), show, cwd, index?.dependencies);
 }
@@ -258,6 +259,7 @@ function tell(inputs, result, settings, { review = false, platform = process.pla
   if (rows.length) {
     says.total = saving(rows, format);
     says.lines.push(`slimdeer: ${says.total}. Images unchanged.`);
+    if (!format) says.lines.push(...cautionsOf(result, settings).map((line) => `${line}.`));
     const one = rows.length === 1;
     // the page, for one image too, as it shows what the next line's command writes; with how many score
     // below quality 80, the ones to look at first
