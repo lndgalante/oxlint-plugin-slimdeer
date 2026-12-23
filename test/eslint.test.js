@@ -8,6 +8,7 @@ import { basename, join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { cacheDir, key, write } from "../src/cache.js";
+import { disabledAt } from "../src/directives.js";
 import { readFlagged } from "../src/flagged.js";
 import { board, eslint, eslintSummary, flatJpeg, handled, names, oxlint, plugin, slimdeer, project, tight } from "./helpers.js";
 
@@ -99,6 +100,104 @@ test("a comment that hides a failure to measure isn't called unused, so --fix ke
   // the lint still fails, and says why
   assert.equal(run.status, 1, run.stderr);
   assert.match(run.stderr, /^slimdeer: this lint is incomplete, with 1 image not measured yet, so it fails/m);
+});
+
+test("eslint --fix keeps a comment above an image not measured yet, and the error its first pass gave", () => {
+  const above = '// eslint-disable-next-line slimdeer/compressible-image\nexport const hero = "/hero.png";\n';
+  const files = { "src/0.js": 'export const photo = "/photo.jpg"\n', "src/1.js": above, blocked: "" };
+  const fix = (dir) => spawnSync(process.execPath, [join(plugin, "node_modules/eslint/bin/eslint.js"), "--format", "json", "--fix", "src"], { cwd: dir, encoding: "utf8", timeout: 300_000 });
+  const fresh = project({ files, images: ["public/hero.png", "public/photo.jpg"], options: { measure: "never" } });
+  assert.equal(fix(fresh).status, 0);
+  assert.equal(readFileSync(join(fresh, "src/1.js"), "utf8"), above);
+
+  const dir = project({ files, images: ["public/hero.png", "public/photo.jpg"] });
+  const config = readFileSync(join(dir, "eslint.config.js"), "utf8");
+  writeFileSync(join(dir, "eslint.config.js"), config.replace("plugins:", 'settings: { slimdeer: { cacheDir: "blocked" } },\n  plugins:').replace('["warn",', '["error",').replace("rules: {", "rules: { semi: 2,"));
+  const run = fix(dir);
+  // the added semicolon had the file linted again
+  assert.equal(readFileSync(join(dir, "src/0.js"), "utf8"), 'export const photo = "/photo.jpg";\n');
+  assert.equal(readFileSync(join(dir, "src/1.js"), "utf8"), above);
+  assert.equal(run.status, 1, run.stderr);
+  assert.match(JSON.parse(run.stdout).flatMap(({ messages }) => messages)[0].message, /^slimdeer could not finish measuring images/);
+});
+
+/** A project whose src/App.vue is `lines`, linted with vue-eslint-parser, with heavy public/ images a.png to d.png. */
+function vueProject(lines, options = {}) {
+  const vueParser = pathToFileURL(join(plugin, "node_modules", "vue-eslint-parser", "dist", "index.cjs")).href;
+  const files = {
+    "eslint.config.js": `import vueParser from ${JSON.stringify(vueParser)};
+import slimdeer from ${JSON.stringify(pathToFileURL(join(plugin, "src", "index.js")).href)};
+export default [{ files: ["**/*.vue"], languageOptions: { parser: vueParser }, plugins: { slimdeer }, rules: { "slimdeer/compressible-image": ["warn", ${JSON.stringify(options)}] } }];
+`,
+    "src/App.vue": [...lines, ""].join("\n"),
+  };
+  ["a", "b", "c", "d"].forEach((name, i) => (files[`public/${name}.png`] = board(i)));
+  return project({ files, images: [] });
+}
+
+test("a comment in a Vue template's markup keeps its images out of --flagged, apart from the script's comments", () => {
+  const flagged = (...lines) => {
+    const dir = vueProject(lines);
+    eslint(dir, "src");
+    return (readFlagged(dir) ?? []).map(({ file }) => basename(file)).sort();
+  };
+  const off = "eslint-disable slimdeer/compressible-image";
+  const on = "eslint-enable slimdeer/compressible-image";
+  assert.deepEqual(flagged("<template>", "  <!-- eslint-disable-next-line slimdeer/compressible-image -->", '  <img src="/a.png" />', '  <img src="/b.png" />', "</template>"), ["b.png"]);
+  // each kind of comment ends only what its own kind began
+  assert.deepEqual(flagged("<template>", `  <!-- ${off} -->`, '  <img src="/a.png" />', `  <!-- ${on} -->`, '  <img src="/b.png" />', "</template>", "<script setup>", `/* ${off} */`, 'const c = "/c.png";', "</script>"), ["b.png"]);
+  assert.deepEqual(flagged("<script setup>", `/* ${off} */`, 'const c = "/c.png";', "</script>", "<template>", `  <!-- ${on} -->`, '  <img src="/a.png" />', "</template>"), []);
+  // eslint-plugin-vue ends one at the end of its block, and reads none in a script
+  assert.deepEqual(flagged("<template>", `  <!-- ${off} -->`, '  <img src="/a.png" />', "</template>", "<script setup>", 'const c = "/c.png";', "</script>"), ["c.png"]);
+  assert.deepEqual(flagged("<script setup>", `const text = "<!-- ${off} -->";`, 'const c = "/c.png";', "</script>"), ["c.png"]);
+});
+
+test("a comment in Svelte's markup counts until a script starts, and one in a script doesn't", () => {
+  const text = "<!-- eslint-disable -->\n<img>\n<script>\n<!-- eslint-disable -->\n</script>\n<!-- eslint-disable-line -->";
+  const starts = [0, ...[...text.matchAll(/\n/g)].map(({ index }) => index + 1)];
+  const getLocFromIndex = (index) => {
+    const line = starts.findLastIndex((start) => start <= index);
+    return { line: line + 1, column: index - starts[line] };
+  };
+  const [open, close] = [text.indexOf("<script>"), text.indexOf("</script>") + 9];
+  const script = { type: "SvelteScriptElement", range: [open, close], startTag: { range: [open, open + 8] } };
+  const off = disabledAt({ text, getLocFromIndex, getAllComments: () => [], getInlineConfigNodes() {}, ast: { body: [script] }, parserServices: { isSvelte: true } }, "slimdeer/compressible-image");
+  assert.deepEqual([2, 4, 5, 6].map((line) => off({ line, column: 0 })), [true, false, false, true]);
+});
+
+test("an image not measured yet is reported only where a comment of the code's own hides it", () => {
+  const lines = ["<template>", "  <!-- eslint-disable-next-line slimdeer/compressible-image -->", '  <img src="/a.png" />', "</template>"];
+  assert.deepEqual(eslint(vueProject(lines, { measure: "never" }), "src").found, []);
+  // a config that ignores comments shows it, so it says what it means
+  const dir = project({ files: { "src/a.js": '// eslint-disable-next-line slimdeer/compressible-image\nexport const a = "/a.png";\n', "public/a.png": board(1) }, images: [], options: { measure: "never" } });
+  const config = readFileSync(join(dir, "eslint.config.js"), "utf8");
+  writeFileSync(join(dir, "eslint.config.js"), config.replace("plugins:", "linterOptions: { noInlineConfig: true },\n  plugins:"));
+  assert.deepEqual(eslint(dir, "src").found.map(({ message }) => message), ["a.png isn't measured yet, so this comment may still be needed."]);
+});
+
+test("a problem measuring is reported once in a file, and not again by the next lint of the same process", () => {
+  const files = { "src/a.js": 'export const a = "/a.png";\n', "public/a.png": board(1), blocked: "" };
+  const dir = project({ files, images: [] });
+  const config = readFileSync(join(dir, "eslint.config.js"), "utf8");
+  writeFileSync(join(dir, "eslint.config.js"), config.replace("plugins:", 'settings: { slimdeer: { cacheDir: "blocked" } },\n  plugins:'));
+  const script = `import { ESLint } from ${JSON.stringify(pathToFileURL(join(plugin, "node_modules/eslint/lib/api.js")).href)};
+const eslint = new ESLint();
+const counts = [];
+for (let i = 0; i < 2; i++) counts.push((await eslint.lintFiles("src")).flatMap(({ messages }) => messages).filter(({ message }) => /could not finish/.test(message)).length);
+console.log(counts.join());`;
+  const run = spawnSync(process.execPath, ["--input-type=module", "-e", script], { cwd: dir, encoding: "utf8", timeout: 300_000 });
+  assert.equal(run.stdout.trim(), "1,0", run.stderr);
+
+  // oxlint lints each script of a Vue file by itself
+  const blocks = project({ files: { "src/App.vue": '<script>\nexport const a = "/a.png";\n</script>\n<script setup>\nconst b = "/a.png";\n</script>\n', "public/a.png": board(1), blocked: "" }, images: [] });
+  const oxlintrc = JSON.parse(readFileSync(join(blocks, ".oxlintrc.json"), "utf8"));
+  writeFileSync(join(blocks, ".oxlintrc.json"), JSON.stringify({ ...oxlintrc, settings: { slimdeer: { cacheDir: "blocked" } } }));
+  assert.equal(oxlint(blocks, "src").found.filter(({ message }) => /could not finish/.test(message)).length, 1);
+});
+
+test("a constant folder of a Vue file's script is one in its template too", () => {
+  const dir = vueProject(["<script setup>", 'const IMG = "/img";', 'const SITE = "https://example.com";', "</script>", "<template>", '  <img :src="`${IMG}/a.png`" />', '  <img :src="`${SITE}/b.png`" />', "</template>"]);
+  assert.deepEqual(names(eslint(dir, "src")), ["b.png"]);
 });
 
 test("block directives keep exactly the enabled references on their boundary lines in --flagged", () => {

@@ -4,7 +4,7 @@ import { cpSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } f
 import { join } from "node:path";
 import { test } from "node:test";
 import { imagesIn } from "../src/references.js";
-import { eslint, names, oxlint, project } from "./helpers.js";
+import { board, eslint, names, oxlint, project } from "./helpers.js";
 
 test("paths with spaces are found and quoted for the platform's shell", () => {
   const dir = project({ files: { "src/App.jsx": 'import shot from "./assets/My Shot, final.png";\n' }, images: ["src/assets/crystal-ball.png"] });
@@ -239,4 +239,55 @@ test("commands for leading-hyphen filenames use an explicit relative path", () =
   const dir = project({ files: { "src/App.jsx": 'import hero from "../-hero.png";\n' }, images: ["public/hero.png"] });
   cpSync(join(dir, "public/hero.png"), join(dir, "-hero.png"));
   assert.match(oxlint(dir).found[0].message, /Run: npx oxlint-plugin-slimdeer \.\/-hero\.png$/);
+});
+
+test("an image of another package keeps to that package's exclusions and its built folders", () => {
+  const files = {
+    "package.json": '{ "workspaces": ["apps/*", "packages/*"] }',
+    "apps/web/package.json": "{}",
+    "apps/web/src/App.jsx": [
+      'import master from "../../../packages/assets/brand/master.png";',
+      'import logo from "../../../packages/assets/logo.png";',
+      'import built from "@acme/assets/dist/built.png";',
+      'import served from "@acme/assets/public/build/built.png";',
+      "",
+    ].join("\n"),
+    "packages/assets/package.json": "{}",
+  };
+  ["brand/master.png", "logo.png", "dist/built.png", "public/build/built.png"].forEach((path, i) => (files[`packages/assets/${path}`] = board(i)));
+  const dir = project({ files, images: [], options: { scan: "referenced", exclude: ["brand/**"] } });
+  mkdirSync(join(dir, "node_modules/@acme"), { recursive: true });
+  symlinkSync(join(dir, "packages/assets"), join(dir, "node_modules/@acme/assets"), "junction");
+  assert.deepEqual(names(oxlint(dir)), ["logo.png"]);
+
+  // a Gatsby site builds into its own public/, not into another package's
+  writeFileSync(join(dir, "apps/web/package.json"), '{"dependencies":{"gatsby":"5"}}');
+  writeFileSync(join(dir, "apps/web/src/App.jsx"), 'import icon from "../../../packages/assets/public/icon.png";\nimport own from "../public/own.png";\n');
+  for (const [i, path] of ["packages/assets/public/icon.png", "apps/web/public/own.png"].entries()) {
+    mkdirSync(join(dir, path, ".."), { recursive: true });
+    writeFileSync(join(dir, path), board(5 + i));
+  }
+  assert.deepEqual(names(oxlint(dir)), ["icon.png"]);
+});
+
+test("a path after a folder in a template isn't one from the site's root", () => {
+  const files = {
+    "src/paths.js": [
+      'const IMG = "/img";',
+      'const SITE = "https://example.com";',
+      "const CDN = `https://cdn.example.com/img`;",
+      'const { DIR = "/img" } = SITE;',
+      "export const a = `${IMG}/hero.png`;",
+      "export const b = `${__dirname}/hero.png`;",
+      "export const c = `${import.meta.dirname}/hero.png`;",
+      "export const d = `${SITE}/photo.png`;",
+      "export const e = (base) => `${base}/icon.png`;",
+      "export const f = `${CDN}/hero.png`;",
+      "export const g = `${DIR}/other.png`;",
+      "",
+    ].join("\n"),
+  };
+  ["hero", "photo", "icon", "other"].forEach((name, i) => (files[`public/${name}.png`] = board(i)));
+  const dir = project({ files, images: [], options: { scan: "referenced" } });
+  for (const lint of [oxlint, eslint]) assert.deepEqual(names(lint(dir, "src")), ["icon.png", "other.png", "photo.png"], lint.name);
 });

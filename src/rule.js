@@ -42,6 +42,7 @@ const reencodedNote = (framework, file) => {
 const scanned = new Set(); // project scans already measured or queued, keyed by scope and settings
 const failed = new Set(); // roots whose batch failed, not tried again this run
 const told = new Set(); // images already named on stderr
+const unfinished = new Map(); // file -> the "incomplete" problem it got, for eslint --fix's next pass over it
 // `${image}\0${target}` -> the linted file that got the image's full warning
 const warned = new Map();
 
@@ -98,6 +99,7 @@ const rule = {
       reviewAgain: "{{name}} could be {{percent}}% smaller ({{before}} → {{after}}), as warned where it's first used.{{note}} {{steps}}",
       lossless: "{{name}} could be {{percent}}% smaller ({{before}} → {{after}}), losslessly.{{note}} Run{{shell}}: {{command}}",
       failed: "slimdeer could not finish measuring images, so this lint is incomplete. {{reason}}",
+      unmeasured: "{{name}} isn't measured yet, so this comment may still be needed.",
       incomplete: "slimdeer stopped measuring after {{after}} with {{left}} not measured yet, so this lint is incomplete. Run it again to carry on; in CI, keep the cache between runs (settings.slimdeer.cacheDir).",
     },
     schema: SCHEMA,
@@ -127,6 +129,7 @@ const rule = {
       typeof sourceText === "string" &&
       !needsScan &&
       !run.owing() &&
+      !unfinished.has(context.filename) &&
       !(id !== OLD_RULE && sourceText.includes(OLD_RULE)) &&
       !MAY_NAME_IMAGE.test(sourceText) &&
       !(project.exact.size && sourceText.includes("#"))
@@ -151,6 +154,8 @@ const rule = {
     const reported = new Set(); // images warned about in this file: once each, at their first mention
     let offAt; // whether a comment turns this rule off at a source position, read on first use
     const disabled = (at) => (offAt ??= disabledAt(context.sourceCode, id))(at);
+    let codeOffAt; // whether one in the code does, not in markup: --fix deletes it when it hides nothing
+    const disabledInCode = (at) => (codeOffAt ??= disabledAt(context.sourceCode, id, { markup: false }))(at);
     let keptAt; // whether a comment there says to keep the image, read on first use
     const kept = (at) => (keptAt ??= keeps())(at);
 
@@ -160,8 +165,8 @@ const rule = {
     // a comment with the rule's old name, though the linter no longer knows it (compat.js): read
     // apart from the rule's own, as the linter doesn't take an old name's -enable as ending a -disable.
     function keeps() {
-      const own = NO_INLINE_CONFIG ? disabledAt(context.sourceCode, id, false) : disabled;
-      const old = disabledAt(context.sourceCode, id, false, [OLD_RULE]);
+      const own = NO_INLINE_CONFIG ? disabledAt(context.sourceCode, id, { ignores: false }) : disabled;
+      const old = disabledAt(context.sourceCode, id, { ignores: false, also: [OLD_RULE] });
       return (at) => own(at) || old(at);
     }
 
@@ -193,6 +198,24 @@ const rule = {
      */
     function checkPart(node, text, whole) {
       check(node, text, whole && whole.test(text) ? imagesIn : urlsIn);
+    }
+
+    /** Whether `node`, before a path in a template, is a folder and not the site's address: __dirname, or a constant like "/img". */
+    function isFolder(node) {
+      if (node?.type === "MemberExpression") return node.object.type === "MetaProperty" && node.property.name === "dirname";
+      if (node?.type !== "Identifier") return false;
+      if (node.name === "__dirname") return true;
+      let scope = context.sourceCode.getScope?.(node);
+      while (scope && !scope.set.has(node.name)) scope = scope.upper;
+      // a Vue template's names are its script's
+      scope ??= context.sourceCode.scopeManager?.scopes.find(({ type, set }) => type === "module" && set.has(node.name));
+      const [{ parent, node: declared } = {}] = scope?.set.get(node.name).defs ?? [];
+      if (parent?.kind !== "const" || declared.id?.type !== "Identifier") return false;
+      let { init } = declared;
+      while (/^TS(?:As|Satisfies)Expression$/.test(init?.type)) init = init.expression;
+      const value = init?.type === "TemplateLiteral" && init.expressions.length === 0 ? init.quasis[0].value.cooked : init?.value;
+      // "https://example.com" is the site's address, but one with a path isn't
+      return typeof value === "string" && value !== "" && !/^(?:[a-z][a-z0-9+.-]*:)?\/\/[^/]*\/?$/i.test(value);
     }
 
     // Where `part` sits in a string's source, so a warning for one image of a srcSet underlines that
@@ -297,7 +320,7 @@ const rule = {
         const text = (quasi) => quasi.value.cooked ?? quasi.value.raw;
         if (node.expressions.length === 0) check(node, text(node.quasis[0]));
         else {
-          const follows = node.quasis.length === 2 && text(node.quasis[0]) === "";
+          const follows = node.quasis.length === 2 && text(node.quasis[0]) === "" && !isFolder(node.expressions[0]);
           node.quasis.forEach((quasi, i) => checkPart(quasi, text(quasi), i === 0 ? QUERIED : follows && SERVED));
         }
       },
@@ -305,7 +328,10 @@ const rule = {
       SvelteLiteral(node) {
         const parts = node.parent.value;
         if (parts.length === 1) check(node, node.value);
-        else checkPart(node, node.value, parts[0] === node ? QUERIED : parts.length === 2 && SERVED);
+        else {
+          const follows = parts.length === 2 && !isFolder(parts[0].expression);
+          checkPart(node, node.value, parts[0] === node ? QUERIED : follows && SERVED);
+        }
       },
       ImportDeclaration: frameworks.ImportDeclaration,
       // In project mode, the first file also measures unnamed images in the same parallel batch.
@@ -319,7 +345,7 @@ const rule = {
           run.oldCommentLines(from, old.map(({ comment }) => ({ line: comment.loc.start.line })), context.cwd);
         }
         // A measurement problem that the first file turned off (measureNow).
-        const owed = run.owing();
+        const owed = run.owing() ?? unfinished.get(context.filename);
         if (owed) incomplete(owed);
         const first = scan === "project" && measure !== "never" && !scanned.has(group);
         if (found.length === 0 && !first) {
@@ -366,6 +392,11 @@ const rule = {
           const key = `${ref.file}\0${ref.k}`;
           const result = results.get(key) ?? lookup(ref.k, ref.file, ref.size);
           if (result) results.set(key, result);
+          // Until the image is measured, ESLint would call a comment here unused, and --fix delete it.
+          // The comment hides this report, unless the config ignores comments.
+          if (!result && isESLint(context.sourceCode) && disabledInCode(start(ref)) && unmeasured(ref.file)) {
+            context.report({ node: ref.node, loc: ref.loc ?? undefined, messageId: "unmeasured", data: { name: printable(basename(ref.file)) } });
+          }
           tell(ref.file, result);
           run.seen(ref.file, result, target, thresholds);
           const framework = reencoded.size ? reencoded.get(physical(ref.file)) : undefined;
@@ -445,6 +476,11 @@ const rule = {
     // deletes it; oxlint would show it, as it has some comments start at their end.
     function incomplete(data) {
       const hidden = disabled(START) && run.owe(data);
+      if (!EDITOR && isESLint(context.sourceCode)) {
+        // --fix goes on at once; a later lint in this process (a watch mode) measures again
+        unfinished.set(context.filename, data);
+        queueMicrotask(() => unfinished.delete(context.filename));
+      }
       if (!hidden || isESLint(context.sourceCode)) {
         context.report({
           node: context.sourceCode.ast,
@@ -485,7 +521,12 @@ function projectFor(root, settings, excludeOption) {
     metro: depends.has("react-native") || depends.has("expo"),
     // An exclusion holds whichever way code reaches the file: as code spells it, or as it is on
     // disk, through a symlinked folder or in another letter case (--flagged rewrites the file itself).
-    off: (file) => excluded(root, file, exclude) || (exclude.length > 0 && excluded((real ??= physical(root)), physical(file), exclude)),
+    // For another package's image, the option holds from that package's folder too, as in that package's lint.
+    off: (file) => {
+      if (exclude.length === 0) return false;
+      const path = physical(file);
+      return excluded(root, file, exclude) || excluded((real ??= physical(root)), path, exclude) || excluded(projectRoot(dirname(path), real), path, excludeOption);
+    },
   };
 }
 

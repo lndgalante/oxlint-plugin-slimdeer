@@ -3,7 +3,8 @@
 import { readdirSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { physical, within } from "./paths.js";
-import { manifest, mtimeOf } from "./project.js";
+import { manifest, mtimeOf, projectRoot } from "./project.js";
+import { skipEntry } from "./scan.js";
 
 const IMAGE = /\.(png|apng|jpe?g)$/i;
 const REMOTE = /^[a-z][a-z0-9+.-]*:|^\/\//i;
@@ -44,6 +45,10 @@ export function linkedFinder(from) {
     if (!holder) return [];
     const real = physical(join(holder, "node_modules", path));
     if (real.split(sep).includes("node_modules")) return [];
+    // nor what the package builds (dist/), as its next build overwrites it: the project scan skips it too
+    const home = projectRoot(dirname(real), dirname(real));
+    const skipped = (name, i, folders) => skipEntry(name, true, i === 0 || (i === 1 && folders[0] === "public"));
+    if (relative(home, dirname(real)).split(sep).some(skipped)) return [];
     // spelled from the folder as the linter has it, which may be through a link itself
     const file = resolve(holder, relative(physical(holder), real));
     return folders.some((folder) => within(folder, file) && isWorkspace(folder)) ? [file] : [];
