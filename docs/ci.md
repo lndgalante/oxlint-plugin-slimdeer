@@ -68,7 +68,7 @@ The path covers every package, with or without an `npm install`. Leave `cache-di
 
 The Action compares a PR merge commit with its first parent (`HEAD^1..HEAD`). On `push` it starts from `github.event.before` and on `merge_group` from `base_sha`. On a new branch's first push or an event without a base, it checks every image and says so. The `since` input selects another ref, or `all`. The Action runs on the job's own Node, 20.19+ or 22.12+, which GitHub-hosted runners include. On other runners, or in a job that sets up an older Node, add `actions/setup-node` before it. If a check on an older Node doesn't finish, its annotation names the version found.
 
-For a fixed Git range such as `HEAD^1..HEAD`, the check measures the image blobs from the right-hand commit. Worktree edits and removals leave those measurements unchanged. In 0.7.0, the check also reads package boundaries and framework dependencies from that commit. Inferred Git paths skip the same build folders, hidden directories and test snapshots as the regular walk. Name a skipped folder or file explicitly to include it. The review command in a GitHub range report names up to ten images with the biggest savings, so contributors can run it on their own branch. Run it on a checkout containing those files.
+For a fixed Git range such as `HEAD^1..HEAD`, the check measures the image blobs from the right-hand commit. Worktree edits and removals leave those measurements unchanged. In 0.7.0, the check also reads package boundaries and framework dependencies from that commit. Inferred Git paths skip the same build folders, hidden folders other than `.github`, and test snapshots as the regular walk. Name a skipped folder or file explicitly to include it. The review command in a GitHub range report names up to ten images with the biggest savings, so contributors can run it on their own branch. Run it on a checkout containing those files.
 
 A **Where** column appears when the report finds an explicit local image reference in Markdown, MDX or CSS. The link points to the first matching source line in the runner checkout. For example, `![Billing](../images/billing.png)` in `docs/plans.md` can link a reviewer to `docs/plans.md:12`. Ambiguous root URLs, missing matches and remote URLs get no link. This is a best-effort lookup in the checked-out sources, even for a historical range. It reads files up to 1 MB each with a 24 MiB total limit. A missing reference has no effect on the check result.
 
@@ -174,7 +174,7 @@ Or with `pre-commit` (`.pre-commit-config.yaml`, works in non-JS repositories to
 ```yaml
 repos:
   - repo: https://github.com/lndgalante/oxlint-plugin-slimdeer
-    rev: v0.7.0
+    rev: v0.7.1
     hooks:
       - id: slimdeer-check
 ```

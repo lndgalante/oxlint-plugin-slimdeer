@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.1 (2026-12-23)
 
 From this release on, the owner approves each oxlint-plugin-slimdeer version on npm with two-factor authentication before anyone can install it. pnpm's `trustPolicy: no-downgrade` refuses 0.6.1 to 0.7.0 for the lack of that approval, which 0.6.0 had. [What the error means](docs/faq.md)
 
@@ -9,15 +9,15 @@ From this release on, the owner approves each oxlint-plugin-slimdeer version on 
 - Shrinking a draw.io or Excalidraw PNG keeps the editable diagram stored inside it, so the file still opens in its editor. Earlier versions deleted it: restore those from Git, or from `node_modules/.cache/slimdeer/originals` where a copy was kept. Reported sizes and savings now count the diagram. After a WebP or AVIF copy of one, the command says to keep the original, as the copy has no diagram.
 - Shrinking a JPEG saved from a Display P3 canvas in Chrome keeps its color profile. So does one saved with another profile that has "sRGB" in its name and isn't plain sRGB, like a linear one. Earlier versions dropped them all, so the colors looked wrong: restore those originals and shrink them again.
 - A JPEG that isn't progressive and keeps 4:2:0 colors in separate scans, which slimdeer misreads, is skipped, and `--check` exits 2 and names it. Such files are rare. Earlier versions turned one into green stripes and reported a good score: restore those originals.
-- `--format` and `-o` leave out two kinds of JPEG, with the reason: those whose Display P3 or linear profile the copy would lose, and grayscale ones with a color profile, whose AVIF Chrome can't show.
+- `--format` and `-o` leave out two kinds of JPEG, with the reason: those whose Display P3 or linear profile the copy would lose, and grayscale ones with a color profile, whose AVIF Chrome can't show. Earlier versions wrote those copies: delete them and use the JPEG.
 - A PNG with 16 bits a channel is no longer called lossless when its shrink has 8: the line says so, and the outcome is `"hit"`, not `"exact"`. Use `exclude` for height maps and other images that code reads as data.
 - The API and `-o --json` give a shrink that keeps every pixel a `score` of 100, as documented.
 - A damaged image is skipped instead of failing every lint as an incomplete run: a PNG or JPEG cut short, one that fails a checksum, or one slimdeer can't read. Lint names it on stderr when code uses it. `--check` lists it, exits 2 and gives the `--exclude` command. Before, a JPEG cut short was shrunk into a valid file with the missing part gray.
-- Only the images these fixes touch are measured again, once: PNGs that hold a diagram or 16 bits a channel, JPEGs with no end marker or with 4:2:0 colors in separate scans, and JPEGs whose profile has "sRGB" in its name but other colors or a plain gamma curve. If you use `measure: "never"`, run `--check` once with the same cache directory and target, or they go unchecked.
+- Only the images these fixes touch are measured again, once: PNGs that hold a diagram or 16 bits a channel, JPEGs with no end marker or with 4:2:0 colors in separate scans, and JPEGs whose profile has "sRGB" in its name but other colors or a plain gamma curve. If you use `measure: "never"`, run `--check` once with the same cache directory and target, or they go unchecked, and add any image it can't take to the rule's `exclude`.
 
 ### GitHub and Git
 
-- Security: the GitHub Action no longer reads a Git repository that a pull request commits as plain files in a folder. With `working-directory` set to that folder, the repository's config could make the Action's own `git fetch` run a command on the runner. Workflows that use `pull_request_target` with the pull request's code checked out, or self-hosted runners, had the most to lose. On Windows, the command and the Action no longer run a `git.exe` that a project keeps in the folder they start in.
+- Security: the GitHub Action no longer reads a Git repository that a pull request commits as plain files in a folder. In 0.6.8 to 0.7.0, with `working-directory` set to that folder or one inside it, the repository's config could make Git calls of the Action, such as `git fetch` and `git diff`, run a command on the runner. Workflows that use `pull_request_target` with the pull request's code checked out, or self-hosted runners, had the most to lose. On Windows, the command and the Action no longer run a `git.exe` that a project keeps in the folder they start in.
 - The GitHub Action fails with `exit-code` 2 when the check crashes, even with `fail-on-findings: "false"`. An annotation says the check didn't finish and, on a Node older than slimdeer supports, names the version and points to `actions/setup-node`. Before, a report-only job on Node 18 stayed green with nothing checked, and a blocking one failed as if it had found savings.
 - `--staged` and `--since` fail (exit 2) on a path or quoted glob that names nothing on disk or in Git before or after the change, as a check without them does. A typo in the Action's `paths` no longer passes, and neither does a pattern there that matches no image, like `docs/*.jpg` where every image is a PNG: name the folder instead. Paths the change deletes or renames still pass. A glob that matches nothing fails `--check` even when `--exclude` is set, unless the exclusions removed everything it matched.
 - The Action works in container jobs where another user owns the checkout. It used to check every image and fail pull requests that changed none. With Git older than 2.38 it still checks every image, and now says why and what to run.
@@ -34,13 +34,13 @@ From this release on, the owner approves each oxlint-plugin-slimdeer version on 
 - The rule warns about more images that code names outright: a whole path after one expression, like `${origin}/og.png`, unless that is `__dirname` or a constant folder like `"/img"`; an image imported from a package linked in the same workspace, like `@acme/assets/logo.png`; and, under ESLint with `svelte-eslint-parser`, images in Svelte markup. Installed packages still get no warnings, and neither does what a linked package builds into its `dist`.
 - The lint summary no longer calls an image unused when code builds its path, like `/icons/${id}.png`. The row says `path may be built in src/Icon.tsx`, and the hint to delete it is left out. The path needs its extension written out and enough text to say where it leads. `--format` says the same after writing copies.
 - When more images without a warning could be smaller than the summary has rows for, it prints the `--review` command that shows them all on one page. Images that save the same no longer swap places between runs.
-- The note that a framework re-encodes an image covers projects that use only `@sveltejs/enhanced-img`. For a PNG, the one about `@nuxt/image` adds that `<NuxtImg>` can still send a PNG when no format or size is set.
+- In projects with `@sveltejs/enhanced-img` and no `vite-imagetools`, the note that a framework re-encodes an image also covers imports like `./hero.png?w=800`, and `<enhanced:img src="…">` in Svelte markup. For a PNG, the one about `@nuxt/image` adds that `<NuxtImg>` can still send a PNG when no format or size is set.
 - `--flagged` leaves alone two kinds of image it used to shrink: one whose disable comment is an HTML comment in Vue or Svelte markup, under ESLint, and one the lint's `exclude` names from the image's own package when another package imports it.
 - `eslint --fix` no longer deletes a disable comment that covers an image not measured yet, and no longer exits 0 when measuring failed and the fix had the file linted again. A file left behind by a killed ESLint run no longer makes a later clean lint fail. A very long line inside a string no longer slows the rule down.
 
 ### Review and setup
 
-- The first `--review` or shrink after a lint or `--check` no longer compresses the same images again: on 42 images it went from about 45 seconds to under one. Outside CI, the smaller files are kept in each package's `node_modules/.cache/slimdeer/previews`, up to about 100 MB, and checked before use. WebP and AVIF copies from `--check --format` are kept too.
+- The first `--review` or shrink after a lint or `--check` no longer compresses the same images again: on 42 images it went from about 45 seconds to under one. Images that 0.7.0 already measured have no kept file yet, so the first review after upgrading can take as long as before. Outside CI, the smaller files are kept in each package's `node_modules/.cache/slimdeer/previews`, up to about 100 MB, and checked before use. WebP and AVIF copies from `--check --format` are kept too.
 - `--review --serve` serves its page only at a secret path in the address it prints. Before, another account on the same computer that found the port could open the page and shrink the listed images.
 - After a shrink, the live page updates its heading, totals and text, and the terminal prints the command that puts back each original Git can't restore. A hidden box on the page no longer takes a Tab stop.
 - A shrink command copied from the review page can be run again after a partial failure: images it already shrunk are left as they are, and it finishes the rest. An image changed since the review is still refused. A copied `--format` command exits 1 when it leaves an image out, instead of 0 with nothing written.
@@ -52,6 +52,8 @@ From this release on, the owner approves each oxlint-plugin-slimdeer version on 
 
 - The [CI guide](docs/ci.md) shows how to keep the Action's measurements between pushes, covers every input, and uses the Action's own `comment: "true"` in place of a script to copy. The framework guide has the same workflow as the others and says that `"unreferenced": "error"` is what fails a lint, not `"flag"`.
 - [cli.md](docs/cli.md) says that an HDR photo loses its gain map, and that the mark on a shrunk image holds only while the file stays as written, so run other optimizers before slimdeer.
+
+[Release notes](docs/releases/0.7.1.md)
 
 ## 0.7.0 (2026-12-13)
 

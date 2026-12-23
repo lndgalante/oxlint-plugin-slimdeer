@@ -1,5 +1,9 @@
 # Upgrading and Migration
 
+## Upgrading to 0.7.1
+
+Some images that earlier versions shrank need [restoring from Git](releases/0.7.1.md#images-to-restore-from-git). Then see [what to check when upgrading](releases/0.7.1.md#what-to-check-when-upgrading): a few new cases can fail a lint or a pull request check. Your cache carries over, and a few kinds of image are measured again once.
+
 ## Upgrading from 0.6.x to 0.7.0
 
 Update the package you use. The ESLint wrapper pins the matching version of the main package. The [GitHub Action](ci.md#0-zero-install-github-action) follows stable releases on `@v0`. If you pin a version or SHA, update that pin too.

@@ -1,6 +1,6 @@
 {
   "name": "eslint-plugin-slimdeer",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "ESLint flat-config plugin that flags PNG and JPEG images that could be at least 10% and 4 KiB smaller locally in WebAssembly (no upload), powered by oxlint-plugin-slimdeer.",
   "keywords": [
     "eslint",
@@ -48,7 +48,7 @@
     "bin.js"
   ],
   "dependencies": {
-    "oxlint-plugin-slimdeer": "0.7.0"
+    "oxlint-plugin-slimdeer": "0.7.1"
   },
   "peerDependencies": {
     "eslint": ">=9.0.0 <11"

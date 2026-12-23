@@ -4,7 +4,7 @@
 
 [Check (`--check`)](#check-images-without-changing-them) · [JSON (`--json`)](#json) · [Review (`--review`)](#review-images-before-and-after) · [Shrink (`IMAGE...` / `--flagged`)](#how-to-fix-it) · [JSON with `-o`](#json-with--o) · [Undo a shrink](#undo-a-shrink) · [Setup (`--init`)](#setup-helper---init) · [WebP and AVIF](webp-avif.md) · [API for scripts](api.md)
 
-See the [0.7.0 release notes](releases/0.7.0.md) for changes to Git ranges, preview verification and CI setup.
+See the [0.7.1](releases/0.7.1.md) and [0.7.0](releases/0.7.0.md) release notes for changes to Git ranges, preview verification and CI setup.
 
 ## Check images without changing them
 

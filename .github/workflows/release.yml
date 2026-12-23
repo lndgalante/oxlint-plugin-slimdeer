@@ -25,7 +25,8 @@ env:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # the same suite as CI's, which took up to 19 of them on a hosted runner in December 2026
+    timeout-minutes: 30
     permissions:
       contents: read
       actions: read
