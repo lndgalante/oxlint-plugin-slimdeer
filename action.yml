@@ -92,9 +92,20 @@ runs:
           exit 2
         fi
         # git refuses a checkout another user owns, as in a container job, and actions/checkout's own
-        # exception ends with its step. * covers a checkout in a subfolder too. For this step's git only.
+        # exception ends with its step. * covers a checkout in a subfolder too. And git is to skip a bare
+        # repository's files, which a pull request can commit in a folder with a config that runs
+        # commands. For this step's git only.
         n=${GIT_CONFIG_COUNT:-0}
-        export "GIT_CONFIG_KEY_$n=safe.directory" "GIT_CONFIG_VALUE_$n=*" "GIT_CONFIG_COUNT=$((n + 1))"
+        export "GIT_CONFIG_KEY_$n=safe.directory" "GIT_CONFIG_VALUE_$n=*"
+        export "GIT_CONFIG_KEY_$((n + 1))=safe.bareRepository" "GIT_CONFIG_VALUE_$((n + 1))=explicit" "GIT_CONFIG_COUNT=$((n + 2))"
+        # git before 2.38 ignores both. If the repository it finds is this folder or one that holds it, as
+        # only a bare one is, it gets none: every git call below then fails without reading a config.
+        gitdir=$(git rev-parse --absolute-git-dir 2>/dev/null || true)
+        dir=$(pwd -P)
+        while [ -n "$gitdir" ] && [ -n "$dir" ]; do
+          if [ "$gitdir" -ef "$dir" ]; then export GIT_DIR=/dev/null; break; fi
+          dir="${dir%/*}"
+        done
         args=(--check --github)
         since="$INPUT_SINCE"
         # whether the checkout has commit $1, and fetching that one commit if not: actions/checkout

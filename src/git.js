@@ -631,7 +631,9 @@ function git(cwd, args, input, statuses = [0], keepEnv = false, stdout = "pipe")
   // C: git's messages in English, which the "not a git repository" check reads
   const env = { ...process.env, LC_ALL: "C" };
   if (!keepEnv) for (const name of ELSEWHERE) delete env[name];
-  const run = spawnSync("git", ["-C", cwd, ...args], { input, env, stdio: ["pipe", stdout, "pipe"], encoding: "utf8", timeout: TIMEOUT, maxBuffer: 256e6, windowsHide: true });
+  // Windows looks for a bare program name in the current folder first, where a project could hold its own
+  // git.exe: in Node's folder instead
+  const run = spawnSync("git", ["-C", resolve(cwd), ...args], { cwd: dirname(process.execPath), input, env, stdio: ["pipe", stdout, "pipe"], encoding: "utf8", timeout: TIMEOUT, maxBuffer: 256e6, windowsHide: true });
   if (run.error?.code === "ETIMEDOUT") return { error: "git took too long to answer" };
   if (run.error) {
     if (run.error.code === "ENOENT") missing = true;

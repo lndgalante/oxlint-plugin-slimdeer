@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, readdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
@@ -415,6 +415,32 @@ test("action.yml reads the history of a checkout another user owns, as in a cont
   const old = await runAction(site, { ...env, PATH: `${join(cwd, "bin")}${delimiter}${process.env.PATH}` });
   assert.equal(old.code, "code=1", old.stderr);
   assert.match(old.stdout, /^::warning title=slimdeer::git won't read this checkout, which another user owns \(in a step before this one, run: git config --global --add safe\.directory \S+\); checking all/m);
+});
+
+test("action.yml runs nothing from a bare repository's files that a pull request commits in a folder", { skip: process.platform === "win32" }, async () => {
+  const cwd = project({ images: [], files: { "docs/HEAD": "ref: refs/heads/main\n", "docs/objects/.keep": "", "docs/refs/heads/.keep": "", "docs/note.txt": "" } });
+  const planted = join(cwd, "planted");
+  const git = (dir, ...args) => spawnSync("git", args, { cwd: dir, encoding: "utf8" });
+  git(cwd, "init", "-q", "-b", "main");
+  writeFileSync(join(cwd, "docs/config"), `[core]\n\trepositoryformatversion = 0\n\tbare = true\n[protocol "ext"]\n\tallow = always\n[remote "origin"]\n\turl = "ext::sh -c touch% ${planted}"\n`);
+  // what the config does when git obeys it
+  git(join(cwd, "docs"), "-c", "safe.bareRepository=all", "fetch", "-q", "origin", "main");
+  assert.equal(existsSync(planted), true);
+  unlinkSync(planted);
+  const env = { GITHUB_EVENT_NAME: "pull_request", GITHUB_BASE_REF: "main", GITHUB_SHA: "0".repeat(40), INPUT_SINCE: "" };
+  // a git before 2.38, which has neither setting
+  const real = spawnSync("/bin/sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+  mkdirSync(join(cwd, "bin"));
+  writeFileSync(join(cwd, "bin/git"), `#!/bin/sh\nunset GIT_CONFIG_COUNT\nexec "${real}" "$@"\n`);
+  chmodSync(join(cwd, "bin/git"), 0o755);
+  const old = { PATH: `${join(cwd, "bin")}${delimiter}${process.env.PATH}` };
+  mkdirSync(join(cwd, "docs/deep"));
+  for (const more of [{}, { GIT_TEST_ASSUME_DIFFERENT_OWNER: "1" }, old]) {
+    for (const folder of ["docs", "docs/deep"]) {
+      await runAction(join(cwd, folder), { ...env, ...more });
+      assert.equal(existsSync(planted), false, `${folder} ${Object.keys(more)}`);
+    }
+  }
 });
 
 test("two uses of action.yml on one pull request keep a comment each", async () => {
