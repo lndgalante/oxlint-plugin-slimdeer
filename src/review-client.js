@@ -90,7 +90,7 @@ export function heading(data) {
 
 /** What a page that shrinks images says it did to the files. */
 export function changes(data) {
-  const files = data.images.reduce((sum, image) => sum + (image.done ? image.count : 0), 0);
+  const files = data.images.reduce((sum, image) => sum + (image.done ? image.count : image.wrote ?? 0), 0);
   return `Nothing was uploaded, and ${files ? `this page shrank ${count(files, "image file")} in place` : "no image file was changed"}.`;
 }
 
@@ -711,6 +711,7 @@ export function serveControls({ data, on, cards, ticks, update, status }) {
         const card = cards[item.index];
         if (item.status === "failed") {
           note(card, item.text, true);
+          data.images[item.index].wrote = item.wrote;
           continue;
         }
         data.images[item.index].done = true;

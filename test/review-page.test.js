@@ -445,6 +445,8 @@ test("a live page's heading, sentence and tally follow what it shrank; one of co
   data.images[1].done = true;
   assert.deepEqual(says(), { title: "1 image could be 30 kB smaller", sum: "100 kB → 70 kB, 30% smaller", changes: "Nothing was uploaded, and this page shrank 2 image files in place." });
   assert.equal(tally(data, [false, false]), "The remaining image isn't ticked.");
+  // a card of copies, one of which couldn't be written
+  assert.match(changes({ images: [{ count: 1, done: true }, { count: 3, wrote: 2 }, { count: 1 }] }), /this page shrank 3 image files in place\.$/);
   data.images[0].done = true;
   assert.deepEqual(says(), { title: "3 images are 70 kB smaller", sum: "300 kB → 230 kB, 23% smaller", changes: "Nothing was uploaded, and this page shrank 3 image files in place." });
   assert.equal(spaced(heading({ ...data, name: "WebP" }).title), "as WebP, 3 images could be 70 kB smaller");

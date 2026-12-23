@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
@@ -44,10 +44,10 @@ function cardOf({ dir, folder }, path) {
   };
 }
 
-/** A server for the cards of `paths` in `reviewedProject`, closed when the test ends. */
+/** A server for the cards of `paths` (one, or a list for a card of copies) in `reviewedProject`, closed when the test ends. */
 async function serve(t, reviewedProject, paths, more = {}) {
   const { dir, folder } = reviewedProject;
-  const cards = paths.map((path) => cardOf(reviewedProject, path));
+  const cards = paths.map((path) => (Array.isArray(path) ? { ...cardOf(reviewedProject, path[0]), paths: path, excludes: path, files: path.map((copy) => join(dir, copy)) } : cardOf(reviewedProject, path)));
   const srv = await startReviewServer({ folder, root: dir, cards, format: undefined, pageModel: { cwd: dir, date: "2026-12-11 12:00", target: undefined, cards }, ...more });
   t.after(() => srv.close());
   srv.entry = new URL(srv.url).pathname;
@@ -205,6 +205,17 @@ test("Shrink ticked now writes each card it can, says for each what happened, re
   const preview = await post(srv, "/api/target", { index: 0, target: 90 });
   assert.equal(preview.status, 400);
   assert.match(json(preview).error, /written from this page already/);
+});
+
+test("a card of copies that is written in part counts them, now and after a reload", { skip }, async (t) => {
+  const reviewedProject = reviewed({ "public/a.png": board(1), "copy/a.png": board(1) });
+  const srv = await serve(t, reviewedProject, [["public/a.png", "copy/a.png"]]);
+  chmodSync(join(reviewedProject.dir, "copy/a.png"), 0o444);
+  const [result] = json(await post(srv, "/api/apply", { picks: [{ index: 0 }] })).results;
+  assert.deepEqual([result.status, result.wrote], ["failed", 1]);
+  const html = (await ask(srv, srv.entry)).body.toString("utf8");
+  assert.equal(data(html).images[0].wrote, 1);
+  assert.match(html, /<span id="changes">Nothing was uploaded, and this page shrank 1 image file in place\.<\/span>/);
 });
 
 test("neither a live review nor its copied command follows a retargeted link to identical bytes", { skip }, async (t) => {

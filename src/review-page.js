@@ -178,7 +178,8 @@ function scriptData(cards, targetOf, format, settings = {}, serve = null, platfo
       count: card.paths.length,
       ...card.total,
       low: low(card),
-      ...(card.done && { done: true }),
+      // identical copies share a card, which isn't done while one of them failed
+      ...(card.done ? { done: true } : card.wrote && { wrote: card.wrote }),
     };
   });
   return {

@@ -124,7 +124,7 @@ export function createReviewHandler({ folder, root, cards, format, pageModel, wo
   const project = root ?? projectRoot(resolve(pageModel.cwd), resolve(pageModel.cwd));
   // per card: `done` ({ text }) once written from the page, `before` (a file) the original it replaced,
   // and `view`, the target last previewed, so a reload shows the page as it stands
-  const state = cards.map(() => ({ done: null, before: null, view: null }));
+  const state = cards.map(() => ({ wrote: 0, done: null, before: null, view: null }));
   const reviewed = cards.map((card) => ({ key: card.ownKey, target: card.target }));
   const locations = cards.map((card) => card.files.map((file) => physical(resolve(file))));
   // Two identical exports are still different files. Don't accept a link that
@@ -142,8 +142,8 @@ export function createReviewHandler({ folder, root, cards, format, pageModel, wo
 
   function render() {
     const served = cards.map((card, i) => {
-      const { done, view } = state[i];
-      return { ...card, ...view, before: `${prefix}before/${i}`, after: `${prefix}after/${view?.after ?? card.after}`, ...(done && { done }) };
+      const { done, view, wrote } = state[i];
+      return { ...card, ...view, wrote, before: `${prefix}before/${i}`, after: `${prefix}after/${view?.after ?? card.after}`, ...(done && { done }) };
     });
     return page({ ...pageModel, cards: served, serve: { token } });
   }
@@ -434,7 +434,8 @@ export function createReviewHandler({ folder, root, cards, format, pageModel, wo
     const verb = format ? "Wrote" : "Shrunk";
     const answer = [...results.values()].map(({ index, files, wrote, failures, text }) => {
       if (state[index].done) return { index, status: "unchanged", text: state[index].done.text };
-      if (failures.length) return { index, status: "failed", text: `${wrote ? `${verb} ${wrote} of ${files}; ` : ""}${failures.join("; ")}` };
+      state[index].wrote += wrote;
+      if (failures.length) return { index, status: "failed", wrote: state[index].wrote, text: `${wrote ? `${verb} ${wrote} of ${files}; ` : ""}${failures.join("; ")}` };
       state[index].done = { text };
       return { index, status: wrote ? "written" : "unchanged", text };
     });
