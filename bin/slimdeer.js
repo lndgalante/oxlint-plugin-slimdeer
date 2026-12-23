@@ -315,7 +315,8 @@ async function measuring(o) {
   if (o.config !== undefined) {
     let loaded;
     try {
-      loaded = loadConfig(o.config);
+      // the Action may run before an install, or without one
+      loaded = loadConfig(o.config, o.github && process.env.SLIMDEER_ACTION ? (message) => warn(message, true) : undefined);
     } catch (error) {
       return fail(plain(error), false);
     }

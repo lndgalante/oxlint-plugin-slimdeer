@@ -32,7 +32,7 @@ jobs:
 The example uses the **report-only** setting and a quality target of 90 for screenshots. A clean run returns output `exit-code` 0. A finding returns 1 and leaves this job green. An incomplete check, or one that crashes, returns 2 and fails the job. To reproduce the results locally, use `npx oxlint-plugin-slimdeer --review --target 90 --open` with the paths from the report. Look closely at small labels and text at 100% and 200%.
 
 - **Enforcement** is opt-in in this example. Set `fail-on-findings: "true"` or remove that line to use the Action's existing blocking default.
-- **Comments** are off by default. To maintain one summary comment on same-repository PRs, add `pull-requests: write` under `permissions` and `comment: "true"` under the Action's `with`. Keep the read-only version for fork PRs. If a PR runs the Action more than once, each use with its own `working-directory`, `paths` or `format` keeps its own comment.
+- **Comments** are off by default. To maintain one summary comment on same-repository PRs, add `pull-requests: write` under `permissions` and `comment: "true"` under the Action's `with`. Keep the read-only version for fork PRs. If a PR runs the Action more than once, each use with its own `working-directory`, `paths` or `format` keeps its own comment. If you change one of those while a pull request is open, delete the comment the old setting left there.
 - **Git LFS** projects should add `lfs: true` to the checkout step. Include `paths` under the image step to focus on a folder, such as `docs`.
 - **Paths** are separated by spaces, or one per line when a name has a space in it. A path that isn't in the checkout or in what the change removed returns 2 and fails the job, so a mistyped one can't pass. So does a pattern that matches no image, like `docs/*.jpg` where every image is a PNG: name the folder instead.
 - **Versions** follow stable releases of major zero via `@v0`. For reproducible builds, replace it with a reviewed commit SHA. Full checkout history also supports older Action versions and private repos with persisted credentials disabled.
@@ -215,7 +215,8 @@ In a monorepo, list each package's cache path (e.g. `packages/*/node_modules/.ca
 
 Each goes under the Action's `with`:
 
-- `working-directory` runs the check from that folder, for a project in a subfolder. `paths` and `config` are then read from there.
+- `working-directory` runs the check from that folder, for a project in a subfolder. `paths` and `config` are then read from there. If the config extends one from a package in `node_modules`, install dependencies before the Action, or it warns and checks without that package's options.
+- `exclude` leaves out the paths or globs you name, one per line, besides those in the config's `exclude`.
 - `cache-dir` keeps measurements in the folder you name, a relative one inside each package. To reuse them between pushes, leave it unset and [cache the default folder](#keep-measurements-between-pushes).
 - `jobs` caps how many images are measured at once. The default is one per core, up to 8.
 - `format: webp` or `format: avif` compares each image with a copy in that format ([WebP and AVIF](webp-avif.md)).

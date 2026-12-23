@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
-import { board, plugin, project } from "./helpers.js";
+import { board, plugin, project, slimdeer } from "./helpers.js";
 
 test("action.yml keeps one current bot comment, and leaves other people's alone", { skip: process.platform === "win32" }, async () => {
   const step = readFileSync(join(plugin, "action.yml"), "utf8").replaceAll("\r\n", "\n").split("- name: Update sticky PR comment\n")[1];
@@ -414,7 +414,11 @@ test("action.yml reads the history of a checkout another user owns, as in a cont
   chmodSync(join(cwd, "bin/git"), 0o755);
   const old = await runAction(site, { ...env, PATH: `${join(cwd, "bin")}${delimiter}${process.env.PATH}` });
   assert.equal(old.code, "code=1", old.stderr);
-  assert.match(old.stdout, /^::warning title=slimdeer::git won't read this checkout, which another user owns \(in a step before this one, run: git config --global --add safe\.directory \S+\); checking all/m);
+  const refused = /^::warning title=slimdeer::git won't read this checkout, which another user owns \(in a step before this one, run: git config --global --add safe\.directory \S+\); checking all/m;
+  assert.match(old.stdout, refused);
+  const pushed = await runAction(site, { ...env, PATH: `${join(cwd, "bin")}${delimiter}${process.env.PATH}`, GITHUB_EVENT_NAME: "push", GITHUB_BASE_REF: "", EVENT_BEFORE: git("rev-parse", "HEAD^1") });
+  assert.match(pushed.stdout, refused);
+  assert.doesNotMatch(pushed.stdout, /No commit before this push/);
 });
 
 test("action.yml runs nothing from a bare repository's files that a pull request commits in a folder", { skip: process.platform === "win32" }, async () => {
@@ -443,6 +447,26 @@ test("action.yml runs nothing from a bare repository's files that a pull request
   }
 });
 
+test("action.yml checks without the options of a config package that isn't installed, and says so", { skip: process.platform === "win32" }, async () => {
+  const cwd = project({ images: [], files: { "public/note.txt": "" } });
+  const check = async (parent) => {
+    writeFileSync(join(cwd, "shared.json"), JSON.stringify({ extends: [parent] }));
+    return runAction(cwd, { INPUT_CONFIG: "shared.json" });
+  };
+  const run = await check("./node_modules/@acme/config/oxlint.json");
+  assert.equal(run.code, "code=0", run.stderr);
+  assert.match(run.stdout, /^::warning title=slimdeer::\S*shared\.json: \.\/node_modules\/@acme\/config\/oxlint\.json isn't installed, so the check runs without its options \(install dependencies/m);
+  // a file of the project's own is a mistake to fix
+  assert.equal((await check("./missing.json")).code, "code=2");
+  // so is one an installed package doesn't have
+  mkdirSync(join(cwd, "node_modules/@acme/config"), { recursive: true });
+  assert.equal((await check("./node_modules/@acme/config/oxlnt.json")).code, "code=2");
+  rmSync(join(cwd, "node_modules/@acme"), { recursive: true });
+  // and outside the Action, one of a package that isn't installed too
+  await check("./node_modules/@acme/config/oxlint.json");
+  assert.match(slimdeer(cwd, "--check", "--config", "shared.json").stderr, /cannot resolve extended config/);
+});
+
 test("two uses of action.yml on one pull request keep a comment each", async () => {
   const action = readFileSync(join(plugin, "action.yml"), "utf8").replaceAll("\r\n", "\n");
   const temp = project({ images: [] });
@@ -467,15 +491,25 @@ test("two uses of action.yml on one pull request keep a comment each", async () 
   const uses = [{}, { "working-directory": "apps/docs" }, { paths: "a -->\nb" }, { format: "webp" }];
   for (const inputs of uses) await use(1, inputs);
   assert.equal(new Set(comments.map(({ body }) => body.split("\n")[0])).size, 4);
-  // with the defaults, the marker the comments already on pull requests have
-  assert.ok(comments[0].body.startsWith("<!-- slimdeer-pr-check -->\n"));
-  for (const { body } of comments) assert.match(body, /^<!-- slimdeer-pr-check(?: [0-9a-f]+)? -->\n/);
+  for (const { body } of comments) assert.match(body, /^<!-- slimdeer-pr-check [0-9a-f]{12} -->\n/);
   await use(0, { "working-directory": "apps/web" });
   assert.equal(comments.length, 4);
   await use(1, uses[1]);
   assert.equal(comments.length, 4);
   await use(0, uses[1]);
   assert.deepEqual(comments.map((comment) => comment.id), [1, 3, 4]);
+
+  // the one comment 0.7.0 kept for all of them: the first use takes it over, whatever its inputs
+  const before = () => comments.splice(0, Infinity, { id: 9, body: "<!-- slimdeer-pr-check -->\n\nHeavy images were found.", user: { login: "github-actions[bot]" } });
+  before();
+  await use(1, uses[1]);
+  await use(1);
+  assert.equal(comments.length, 2);
+  assert.equal(comments[0].id, 9);
+  assert.match(comments[0].body, /^<!-- slimdeer-pr-check [0-9a-f]{12} -->\n/);
+  before();
+  await use(0, uses[2]);
+  assert.deepEqual(comments, []);
 });
 
 test("action.yml fails on a path that isn't there, and passes the ones a pull request deletes", { skip: process.platform === "win32" }, async () => {

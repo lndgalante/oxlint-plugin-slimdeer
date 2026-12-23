@@ -1,7 +1,7 @@
 // Reads slimdeer's rule options and cacheDir from an oxlint config file (.oxlintrc.json / .jsonc),
 // following relative `extends` chains, so `--check --config` and `--review --config` use the same
 // target, thresholds, exclusions and cache folder as the lint rule.
-import { readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { OLD_RULE, OLD_SETTINGS } from "./compat.js";
 import { must, RULE, valid } from "./options.js";
@@ -16,11 +16,12 @@ const SHARED = ["target", "minSavedBytes", "minSavedPercent", "exclude"];
 /**
  * Loads `{ target, minSavedBytes, minSavedPercent, exclude, cacheDir }` from an oxlint JSON/JSONC
  * config file at `file`. Only keys set in the config (or its relative `extends` chain) are present.
- * An option the rule wouldn't take throws, naming the file.
+ * An option the rule wouldn't take throws, naming the file. With `warn`, a function that says a
+ * warning, a parent from a package that isn't installed is left out instead of throwing.
  */
-export function loadConfig(file) {
+export function loadConfig(file, warn) {
   const full = resolve(file);
-  const merged = readChain(full, new Set());
+  const merged = readChain(full, new Set(), undefined, warn);
   const pluginName = renamedPlugin(merged.jsPlugins) ?? "slimdeer";
   const ruleNames = [...new Set([`${pluginName}/compressible-image`, RULE, OLD_RULE])];
   const rules = object(merged.rules) ?? {};
@@ -62,7 +63,7 @@ export function loadConfig(file) {
 }
 
 /** Merges a config and its relative `extends` chain; later entries win. */
-function readChain(file, seen, config = parseConfig(file)) {
+function readChain(file, seen, config = parseConfig(file), warn) {
   const path = realpathSync(file);
   if (seen.has(path)) throw new Error(`circular extends in ${file}`);
   seen.add(path);
@@ -72,8 +73,13 @@ function readChain(file, seen, config = parseConfig(file)) {
     // oxlint takes a name with a file extension for a path, from the config's folder, with no ./ needed
     if (typeof spec !== "string" || !(spec.startsWith(".") || isAbsolute(spec) || /\.jsonc?$/.test(spec))) continue;
     const target = resolveExtends(dirname(file), spec);
+    const installed = /^(?:.*[\\/])?node_modules[\\/](?:@[^\\/]+[\\/])?[^\\/]+/.exec(spec)?.[0];
+    if (!target && warn && installed && !existsSync(resolve(dirname(file), installed))) {
+      warn(`${file}: ${spec} isn't installed, so the check runs without its options (install dependencies before this step to use them)`);
+      continue;
+    }
     if (!target) throw new Error(`${file}: cannot resolve extended config ${spec}`);
-    base = merge(base, readChain(target, new Set(seen)));
+    base = merge(base, readChain(target, new Set(seen), undefined, warn));
   }
   return merge(base, config);
 }

@@ -112,7 +112,11 @@ runs:
         # fetches a single commit by default
         has() { git cat-file -e "$1^{commit}" 2>/dev/null; }
         fetched() { has "$1" || git fetch -q --no-tags --depth=1 origin "$1" >/dev/null 2>&1; has "$1"; }
-        if [ -z "$since" ] && [ -n "${GITHUB_BASE_REF:-}" ]; then
+        # git before 2.38 takes the exception above from a config file only
+        trust=$(git rev-parse --git-dir 2>&1 | grep -o 'git config --global --add safe\.directory .*' || true)
+        if [ -z "$since" ] && [ -n "$trust" ]; then
+          echo "::warning title=slimdeer::git won't read this checkout, which another user owns (in a step before this one, run: $trust); checking all repository images instead."
+        elif [ -z "$since" ] && [ -n "${GITHUB_BASE_REF:-}" ]; then
           # a pull request: actions/checkout gives its merge commit (GITHUB_SHA), whose first parent is
           # the base branch it merges into, so HEAD^1..HEAD is what the PR changes, however far the
           # base moved since the PR branched off
@@ -129,13 +133,7 @@ runs:
             if has "origin/$GITHUB_BASE_REF"; then
               since="origin/$GITHUB_BASE_REF"
             else
-              # git before 2.38 takes the exception above from a config file only
-              trust=$(git rev-parse --git-dir 2>&1 | grep -o 'git config --global --add safe\.directory .*' || true)
-              if [ -n "$trust" ]; then
-                echo "::warning title=slimdeer::git won't read this checkout, which another user owns (in a step before this one, run: $trust); checking all repository images instead."
-              else
-                echo "::warning title=slimdeer::Could not resolve origin/$GITHUB_BASE_REF (check out with fetch-depth: 0); checking all repository images instead."
-              fi
+              echo "::warning title=slimdeer::Could not resolve origin/$GITHUB_BASE_REF (check out with fetch-depth: 0); checking all repository images instead."
             fi
           fi
         elif [ -z "$since" ] && [ "${GITHUB_EVENT_NAME:-}" = push ]; then
@@ -242,13 +240,14 @@ runs:
           const fs = require("node:fs");
           const path = require("node:path");
           // two uses of the Action on one pull request, for two folders or formats, keep a comment each
-          const inputs = process.env.CHECK_INPUTS;
-          const id = inputs === ".||" ? "" : ` ${require("node:crypto").createHash("sha256").update(inputs).digest("hex").slice(0, 12)}`;
-          const marker = `<!-- slimdeer-pr-check${id} -->`;
+          const id = require("node:crypto").createHash("sha256").update(process.env.CHECK_INPUTS).digest("hex").slice(0, 12);
+          const marker = `<!-- slimdeer-pr-check ${id} -->`;
           const issue = { ...context.repo, issue_number: context.issue.number };
           const api = github.rest.issues;
           const comments = await github.paginate(api.listComments, issue);
-          const existing = comments.find((c) => c.user?.login === "github-actions[bot]" && c.body?.startsWith(marker));
+          const mine = (start) => comments.find((c) => c.user?.login === "github-actions[bot]" && c.body?.startsWith(start));
+          // 0.7.0 and earlier had one comment for all uses, with this marker: the first use takes it over
+          const existing = mine(marker) ?? mine("<!-- slimdeer-pr-check -->");
           if (process.env.CHECK_CODE === "0") {
             if (existing) await api.deleteComment({ ...context.repo, comment_id: existing.id });
             return;
