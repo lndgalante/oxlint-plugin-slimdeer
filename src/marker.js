@@ -146,6 +146,10 @@ export function losesProfile(bytes) {
   const icc = Buffer.concat(profileSegments(bytes).sort((a, b) => a.data[12] - b.data[12]).map(({ data }) => data.subarray(14)));
   const name = profileTag(icc, "desc")?.toString("latin1").replaceAll("\0", "");
   if (!name?.includes("sRGB")) return false;
+  // a plain gamma or linear light isn't sRGB's curve: a table ("curv") of one number or none, or formula 0 ("para")
+  const curve = profileTag(icc, "rTRC");
+  const type = curve?.length >= 12 && curve.toString("latin1", 0, 4);
+  if ((type === "curv" && curve.readUInt32BE(8) < 2) || (type === "para" && curve.readUInt16BE(8) === 0)) return true;
   // the X of its red and green: 0.436 and 0.385 in sRGB; 0.515 and 0.292 in Display P3, the nearest other
   return [["rXYZ", 0.436], ["gXYZ", 0.385]].some(([tag, srgb]) => {
     const color = profileTag(icc, tag);

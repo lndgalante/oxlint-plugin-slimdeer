@@ -73,7 +73,7 @@ Check in order:
 | `measure` | `"auto"` | `"auto"` (background in editors, synchronous in CLI/CI), `"always"` (wait even in editors), or `"never"` (read cache only). |
 | `scan` | `"project"` | `"project"` batches all project images in parallel on the first file; `"referenced"` measures only images named in the linted files (ideal for `lint-staged`). |
 | `unreferenced` | `"summary"` | With `scan: "project"`, `"summary"` lists non-JS/TS images (CSS, HTML, Markdown, and under oxlint the markup of `.vue`, `.svelte` and `.astro` files) in the summary table only; `"flag"` also adds them to `--flagged`; `"error"` adds them to `--flagged` and fails the lint run. |
-| `exclude` | `[]` | Root-relative paths or globs (`*`, `**`, `?`, using `/` separators; case-insensitive on macOS/Windows; matched against physical paths through symlinks). |
+| `exclude` | `[]` | Paths or globs from the project's root, or for an image of another package, from that package's too (`*`, `**`, `?`, using `/` separators; case-insensitive on macOS/Windows; matched against physical paths through symlinks). |
 
 When more than one project scan finds the same image over its thresholds, the strictest applicable `unreferenced` setting wins. In order, `"error"` takes precedence over `"flag"`, then `"summary"`. The strictest qualifying quality target is selected independently, so changing file or worker order cannot weaken the gate.
 
@@ -135,7 +135,7 @@ An exact local package import such as `"imports": { "#logo": "./src/logo.png" }`
 - Non-matching strings, remote URLs, and runtime expressions (silently).
 - In the project scan (`scan: "project"`) and the summary: hidden folders, `node_modules` and test snapshots, and build output, coverage and vendor folders (`dist`, `build`, `out`, `target`, `coverage`, `vendor`, `test-results`, `playwright-report`, `storybook-static`, `cypress`) in the project's own folder and its `public/`. Deeper, like `src/assets/vendor`, they are scanned.
 - Damaged images: a PNG or JPEG cut short, or one slimdeer can't read. `--check` names each one and exits `2`; the lint names those your code uses on stderr.
-- Images over 40 MP (30 MP total across frames for APNG), CMYK JPEGs, grayscale PNGs with a color profile ([slimdeer#12](https://github.com/heydeer/slimdeer/issues/12)), non-PNG/JPEG files, and Git LFS pointers (reported on stderr in CLI runs; `--check` exits `2`).
+- Images over 40 MP (30 MP total across frames for APNG), CMYK JPEGs, JPEGs that keep 4:2:0 colors in separate scans without being progressive (slimdeer misreads them), grayscale PNGs with a color profile ([slimdeer#12](https://github.com/heydeer/slimdeer/issues/12)), non-PNG/JPEG files, and Git LFS pointers (reported on stderr in CLI runs; `--check` exits `2`).
 - Images the automatic quality floor (< 70) turns down.
 - Two known slimdeer 0.3.1 bugs (neither fails the lint or `--check`): flat-color JPEGs ([slimdeer#10](https://github.com/heydeer/slimdeer/pull/10)) and PNG fades to transparent at explicit targets ([slimdeer#9](https://github.com/heydeer/slimdeer/pull/9)). Each is printed once with its `exclude` escape hatch and cached cleanly.
 - Non-64-bit-little-endian platforms (where oxlint skips JS plugins).
@@ -143,7 +143,7 @@ An exact local package import such as `"imports": { "#logo": "./src/logo.png" }`
 ## Turning it off
 
 - **Keep specific folders/files untouched:** add them to the rule's `exclude` option (`["warn", { "exclude": ["test", "e2e", "public/originals"] }]`).
-- **One-off inline suppression:** `// oxlint-disable-next-line slimdeer/compressible-image` or `/* oxlint-disable slimdeer/compressible-image */` … `/* oxlint-enable slimdeer/compressible-image */` (or `eslint-` equivalents). That reference stays out of the summary and `--flagged`. A different reference can still flag the same image.
+- **One-off inline suppression:** `// oxlint-disable-next-line slimdeer/compressible-image` or `/* oxlint-disable slimdeer/compressible-image */` … `/* oxlint-enable slimdeer/compressible-image */` (or `eslint-` equivalents, also in an HTML comment in Vue or Svelte markup where that framework's ESLint plugin reads them). That reference stays out of the summary and `--flagged`. A different reference can still flag the same image.
 - **ESLint 9.24+ bulk suppressions** apply to errors. With the rule set to `"error"`, `npx eslint . --suppress-rule slimdeer/compressible-image` writes `eslint-suppressions.json`. Review and commit the file if you want the same allowances in CI. ESLint counts reports per source file and rule. Exceeding a count brings back every report in that group.
 
 The ESLint CLI summary and `--flagged` list honor those counts after all lint workers finish. An unsuppressed source can still flag a shared image. Use a JSON file for `--suppressions-location`. If the file cannot be read or a directory contains several suppression files, Slimdeer omits referenced images from the write list and prints a warning.

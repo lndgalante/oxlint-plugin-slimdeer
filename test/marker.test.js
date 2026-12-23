@@ -360,6 +360,15 @@ test("a JPEG keeps a wide-gamut color profile with sRGB in its name, at the size
   const srgb = withProfile(jpeg, "sRGB IEC61966-2.1", { red: 0.436, green: 0.385 });
   assert.equal(losesProfile(srgb), false);
   assert.equal(keepMetadata(srgb, shrunk).length, shrunk.length);
+  // but not one with sRGB's colors and another curve: linear light (no number), or a plain gamma of 1.8
+  const linear = Buffer.from("curv\0\0\0\0\0\0\0\0", "latin1");
+  const gamma = Buffer.from("curv\0\0\0\0\0\0\0\x01\x01\xcd", "latin1");
+  // the same as a formula, as macOS writes its linear sRGB, and sRGB's own formula
+  const plain = Buffer.from("para\0\0\0\0\0\0\0\0\0\x01\0\0", "latin1");
+  const formula = Buffer.concat([Buffer.from("para\0\0\0\0\0\x03\0\0", "latin1"), Buffer.alloc(20)]);
+  const table = Buffer.concat([Buffer.from("curv\0\0\0\0\0\0\x04\0", "latin1"), Buffer.alloc(2048)]);
+  const curved = (curve) => losesProfile(withProfile(jpeg, "Linear sRGB", { red: 0.436, green: 0.385, curve }));
+  assert.deepEqual([linear, gamma, plain, table, formula].map(curved), [true, true, true, false, false]);
   // the engine keeps one with another name
   assert.equal(losesProfile(withProfile(jpeg, "Display P3")), false);
 });
@@ -407,6 +416,8 @@ test("a JPEG cut short is turned down, not shrunk with the missing part gray, bu
   const whole = compress(jpeg, 70);
   // the end marker missing, or half of it
   for (const cut of [2, 1]) assert.deepEqual(compress(jpeg.subarray(0, -cut), 70), whole, `${cut} bytes missing`);
+  // or padding in its place
+  assert.deepEqual(compress(Buffer.concat([jpeg.subarray(0, -2), Buffer.alloc(5, 0xff)]), 70), whole);
   // other data may follow the end marker
   assert.deepEqual(compress(Buffer.concat([jpeg, Buffer.alloc(100)]), 70), whole);
   for (const share of [0.3, 0.99]) {
@@ -454,4 +465,18 @@ test("anything else comes back unmarked, and nothing throws on junk", () => {
   assert.equal(unsupported(png.subarray(0, png.length - 12)), null);
   for (const data of badExif) assert.equal(keepOrientation(withChunks(png, chunk("eXIf", data)), png), png);
   assert.equal(mark(Buffer.from("GIF89a")).toString(), "GIF89a");
+});
+
+test("a JPEG whose colors are in separate scans, which the engine garbles, is turned down, but not other ones", () => {
+  // the headers alone, which is all that tells: a frame of three colors, then a scan of `colors` of them
+  const headers = (frame, down, colors) => {
+    const sizes = [1, 0x20 | down, 0, 2, 0x11, 1, 3, 0x11, 1];
+    const scan = Array.from({ length: colors }, (_, i) => [i + 1, 0]).flat();
+    return Buffer.from([0xff, 0xd8, 0xff, frame, 0, 17, 8, 0, 64, 0, 64, 3, ...sizes, 0xff, 0xff, 0xda, 0, 6 + 2 * colors, colors, ...scan, 0, 63, 0, 0, 0xff, 0xd9]);
+  };
+  const why = "a JPEG with its colors in separate scans, which slimdeer misreads (save it again as a progressive JPEG)";
+  assert.equal(unsupported(headers(0xc0, 2, 1)), why);
+  assert.equal(unsupported(headers(0xc1, 2, 2)), why);
+  // one scan for all, full height, and progressive, which always has separate scans
+  for (const fine of [headers(0xc0, 2, 3), headers(0xc0, 1, 1), headers(0xc2, 2, 1)]) assert.equal(unsupported(fine), null);
 });

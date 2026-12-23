@@ -85,7 +85,7 @@ test("an image is left out for the first reason that holds, in the words the com
   // a JPEG's color profile that a copy would lose, or that browsers can't use in it
   const photo = readFileSync(new URL("../example/public/photo.jpg", import.meta.url));
   const canvas = withProfile(photo, "Display P3 Gamut with sRGB Transfer");
-  assert.deepEqual(leftOut(canvas, file, "webp", dir), { kind: "profile", reason: "the WebP file would lose its color profile, and its colors would look duller; shrink it as JPEG instead" });
+  assert.deepEqual(leftOut(canvas, file, "webp", dir), { kind: "profile", reason: "the WebP file would lose its color profile, and its colors would look wrong; shrink it as JPEG instead" });
   for (const kept of [photo, withProfile(photo, "Display P3")]) assert.equal(leftOut(kept, file, "avif", dir), null);
   const gray = Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0, 16, 0, 16, 1, 1, 0x11, 0, 0xff, 0xda, 0, 2, 0xff, 0xd9]);
   assert.equal(leftOut(gray, file, "avif", dir), null);

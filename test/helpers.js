@@ -131,18 +131,19 @@ export function cutPhoto(share = 0.5) {
 
 /**
  * The JPEG `bytes` with a color profile called `name`, in two segments, the second part first: of
- * Display P3's red and green unless `red` and `green` say another X for each.
+ * Display P3's red and green unless `red` and `green` say another X for each, and of `curve` when given.
  */
-export function withProfile(bytes, name, { red = 0.515, green = 0.292 } = {}) {
+export function withProfile(bytes, name, { red = 0.515, green = 0.292, curve } = {}) {
   const color = (x) => {
     const data = Buffer.alloc(20);
     data.write("XYZ ", 0, "latin1");
     data.writeInt32BE(Math.round(x * 65536), 8);
     return data;
   };
-  const tags = { desc: Buffer.concat([Buffer.from("mluc"), Buffer.from(name, "utf16le").swap16()]), rXYZ: color(red), gXYZ: color(green) };
-  const table = Buffer.alloc(4 + 12 * 3);
-  table.writeUInt32BE(3, 0);
+  const tags = { desc: Buffer.concat([Buffer.from("mluc"), Buffer.from(name, "utf16le").swap16()]), rXYZ: color(red), gXYZ: color(green), ...(curve && { rTRC: curve }) };
+  const count = Object.keys(tags).length;
+  const table = Buffer.alloc(4 + 12 * count);
+  table.writeUInt32BE(count, 0);
   let offset = 128 + table.length;
   Object.entries(tags).forEach(([tag, data], i) => {
     table.write(tag, 4 + 12 * i, "latin1");

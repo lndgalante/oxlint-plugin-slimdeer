@@ -115,8 +115,10 @@ function refusal(message) {
  */
 function cutShort(bytes, { output, outcome }, target) {
   if (outcome === "original" || !unended(bytes)) return false;
-  // half an end marker is a 0xFF, which would make a marker of the first byte added
-  const data = bytes.at(-1) === 0xff ? bytes.subarray(0, -1) : bytes;
+  // half an end marker is a 0xFF, which would make a marker of the first byte added; so would padding
+  let end = bytes.length;
+  while (bytes[end - 1] === 0xff) end--;
+  const data = bytes.subarray(0, end);
   try {
     return !Buffer.from(run(Buffer.concat([data, FILLER]), target).output).equals(output);
   } catch (error) {

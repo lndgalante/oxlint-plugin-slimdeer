@@ -4,7 +4,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { deep, dimensions, kind, unended } from "./images.js";
+import { deep, dimensions, kind, separateScans, unended } from "./images.js";
 import { holdsDiagram, losesProfile, marked } from "./marker.js";
 
 const keys = new Map(); // image path -> file metadata and content key, so images aren't re-read on every keystroke
@@ -72,10 +72,10 @@ export function key(bytes, target) {
 /**
  * Whether what 0.7.0 and earlier measured for an image no longer holds: a shrink now keeps a PNG's
  * diagram and more JPEGs' color profile (marker.js), is never exact for a PNG with 16 bits a channel,
- * and turns down a JPEG cut short, which has no end marker (engine.js).
+ * and turns down a JPEG cut short, which has no end marker (engine.js), or one it misreads (images.js).
  */
 export function changed(bytes) {
-  return holdsDiagram(bytes) || losesProfile(bytes) || deep(bytes) || unended(bytes);
+  return holdsDiagram(bytes) || losesProfile(bytes) || deep(bytes) || unended(bytes) || separateScans(bytes);
 }
 
 /** The key 0.6.0 to 0.6.9 gave an image's bytes at `target`, under FORMAT 3: batch.js carries over what 4 doesn't change. */

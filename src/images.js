@@ -161,6 +161,25 @@ export function seeThrough(bytes) {
   return false;
 }
 
+/**
+ * Whether a JPEG that isn't progressive, with color at half height (4:2:0), keeps its colors in scans of
+ * their own. slimdeer's decoder garbles such a picture and says nothing, and its score can't tell.
+ */
+export function separateScans(bytes) {
+  if (kind(bytes) !== "jpeg") return false;
+  let frame;
+  let at = 2;
+  for (const { marker, data, end } of jpegSegments(bytes)) {
+    if (marker === 0xc0 || marker === 0xc1) frame = data;
+    at = end;
+  }
+  while (bytes[at + 1] === 0xff) at++;
+  // the first scan's header: its marker and length, 2 bytes each, then how many colors it holds
+  const colors = bytes[at + 1] === 0xda ? bytes[at + 4] : 3;
+  // each color's sampling: how often across in the high half of the byte, down in the low half
+  return frame?.[5] === 3 && colors < 3 && [7, 10, 13].some((i) => (frame[i] & 15) > 1);
+}
+
 /** Why slimdeer would not take this file, or null if it would. */
 export function unsupported(bytes) {
   const type = kind(bytes);
@@ -171,6 +190,7 @@ export function unsupported(bytes) {
   if (damage) return damage;
   // slimdeer's JPEG decoder only handles 1- and 3-component images, not 4-component CMYK/YCCK
   if (type === "jpeg" && jpegFrame(bytes)[2] === 4) return "a CMYK JPEG (convert it to RGB)";
+  if (type === "jpeg" && separateScans(bytes)) return "a JPEG with its colors in separate scans, which slimdeer misreads (save it again as a progressive JPEG)";
   // slimdeer writes these as palette PNGs and keeps the gray profile, which a palette PNG can't use,
   // so browsers can show them darker. Until slimdeer keeps them gray, they're left alone.
   if (type === "png" && (bytes[25] === 0 || bytes[25] === 4) && pngChunk(bytes, "iCCP")) return "a grayscale PNG with a color profile (slimdeer's output can look darker)";
