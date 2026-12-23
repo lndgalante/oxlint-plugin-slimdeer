@@ -32,7 +32,7 @@ const ROOM = Number(process.env.SLIMDEER_PREVIEW_BYTES) || 100e6;
  * keeps none: in CI, where no one runs the next command, and where a link leads to that folder.
  */
 export function keptPreviews(local) {
-  if (process.env.CI) return undefined;
+  if (!["", "0", "false", undefined].includes(process.env.CI)) return undefined;
   const folder = join(local, "previews");
   return firstLink(resolve(local, "../../.."), folder) ? undefined : folder;
 }
@@ -52,6 +52,15 @@ export function prune(folder) {
   } catch {
     // none kept, or another run is changing them: the next one looks again
   }
+}
+
+const added = new Map(); // folder (keptPreviews()) -> bytes written there since it was last pruned
+
+/** Counts `bytes` a running batch wrote in `folder`, pruning it each time they reach a tenth of its room. */
+export function wrote(folder, bytes) {
+  const total = (added.get(folder) ?? 0) + bytes;
+  added.set(folder, total < ROOM / 10 ? total : 0);
+  if (total >= ROOM / 10) prune(folder);
 }
 
 /** Deletes the preview of `k` that a lint or --check kept in the local cache folders `locals`, once it's used. */

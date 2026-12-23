@@ -12,7 +12,7 @@ import { dimensions, kind, unsupported } from "./images.js";
 import { marked, restores } from "./marker.js";
 import { THRESHOLDS } from "./options.js";
 import { physical } from "./paths.js";
-import { prune } from "./previews.js";
+import { prune, wrote } from "./previews.js";
 import { say } from "./progress.js";
 import { plain } from "./text.js";
 import { startWorker } from "./threads.js";
@@ -207,7 +207,12 @@ async function measure(requests, progress, onStart) {
     // otherwise lose about another fifth each time it's recompressed). Such a mark is never replaced.
     if (entryKind(read(dir, k, { original: result.original })) !== "output") {
       write(dir, k, entry);
-      if (request.keep && result.previewHash) write(failures, k, { ...entry, previewHash: result.previewHash });
+      if (request.keep && result.previewHash) {
+        write(failures, k, { ...entry, previewHash: result.previewHash });
+        // the lint copies this entry to a committed folder that lost its own, so it needs the output's too
+        if (result.output !== k) write(failures, result.output, { original: result.outputSize, outcome: "output" });
+        wrote(request.keep, entry.compressed);
+      }
     }
     if (result.output !== k) write(dir, result.output, { original: result.outputSize, outcome: "output" });
     if (floored(entry, request.target, thresholds(request))) counts.declined++;
@@ -272,6 +277,7 @@ async function convertAll(requests, progress, onStart) {
       const { original, compressed, outcome, score, target } = result;
       if (result.previewHash) rendered?.set(k, result.previewHash);
       write(failures, k, { format, original, compressed, outcome, score, target, ...(keep && result.previewHash && { previewHash: result.previewHash }) });
+      if (keep && result.previewHash) wrote(keep, compressed);
       counts.computed++;
     } else if (result.refused) {
       write(failures, k, { format, original: size, skipped: result.error });

@@ -1,6 +1,7 @@
 // Shrinking or writing WebP/AVIF copies after --review reuses verified previews instead of running
 // the engine again, and falls back to the engine if a preview is missing, altered, or a symlink.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -221,14 +222,18 @@ test("--check --format keeps the copies it lists alone, for --review --format to
 
 test("--check keeps no preview in CI or through a link, and checks all the same where it can't write one", (t) => {
   const files = { "a.png": board(1) };
-  const ci = project({ images: [], files });
-  process.env.CI = "true";
-  try {
-    assert.equal(slimdeer(ci, "--check").status, 1);
-  } finally {
-    delete process.env.CI;
+  const kept = [];
+  for (const value of ["true", "false"]) {
+    const ci = project({ images: [], files });
+    process.env.CI = value;
+    try {
+      assert.equal(slimdeer(ci, "--check").status, 1);
+    } finally {
+      delete process.env.CI;
+    }
+    kept.push(keptIn(ci).length);
   }
-  assert.equal(existsSync(join(cacheDir(ci), "previews")), false);
+  assert.deepEqual(kept, [0, 1]);
 
   const blocked = project({ images: [], files });
   mkdirSync(cacheDir(blocked), { recursive: true });
@@ -266,6 +271,36 @@ test("what --check keeps stays under its limit, the oldest going first", () => {
   }
   // a file slimdeer didn't write is never deleted
   assert.deepEqual(keptIn(dir), [`${key(board(1))}.png`, "notes.txt"].sort());
+});
+
+test("a batch keeps the previews near their limit as it goes, not only once it ends", () => {
+  const dir = project({ images: [] });
+  const script = `
+import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { wrote } from ${JSON.stringify(new URL("../src/previews.js", import.meta.url).href)};
+mkdirSync("previews");
+let most = 0;
+for (let i = 0; i < 30; i++) {
+  writeFileSync(join("previews", String(i).padStart(64, "0") + ".png"), Buffer.alloc(1000));
+  wrote("previews", 1000);
+  most = Math.max(most, readdirSync("previews").length);
+}
+console.log(most);`;
+  const run = spawnSync(process.execPath, ["--input-type=module", "-e", script], { cwd: dir, encoding: "utf8", env: { ...process.env, SLIMDEER_PREVIEW_BYTES: "10000" } });
+  assert.equal(run.stdout.trim(), "10", run.stderr);
+});
+
+test("a committed cache folder refilled from the local one still knows slimdeer's own unmarked output", () => {
+  const image = board(1);
+  const output = Buffer.from(compress(image).output);
+  const dir = project({ images: [], files: { "public/a.png": image, "src/a.js": 'export const a = "/a.png";\n' } });
+  const config = JSON.parse(readFileSync(join(dir, ".oxlintrc.json"), "utf8"));
+  writeFileSync(join(dir, ".oxlintrc.json"), JSON.stringify({ ...config, settings: { slimdeer: { cacheDir: ".slimdeer" } } }));
+  assert.equal(oxlint(dir, "src").found.length, 1);
+  rmSync(join(dir, ".slimdeer"), { recursive: true });
+  assert.equal(oxlint(dir, "src").found.length, 1);
+  assert.deepEqual(read(cacheDir(dir), key(output)), { original: output.length, outcome: "output" });
 });
 
 /** The words of the command the review page in `dir` gives, after the package's name. */
