@@ -1,15 +1,31 @@
 #!/bin/sh
 set -eu
 
-# Each invocation starts in a fresh container, with no target artifacts or network access.
+# No network access or target artifacts from a previous build.
 build=$1
 mkdir "$build"
 cp -a /source/. "$build/"
+cp -a /blood "$build/blood"
+cd "$build/blood"
+blood build deer.run --emit cdylib --target wasm32-unknown-unknown --release --opt 3 -o /output/blood.wasm
+cat /opt/blood/LICENSE /opt/blood/THIRD-PARTY-NOTICES.md /opt/blood/UNICODE-LICENSE.txt > /output/BLOOD_LICENSE.txt
+
+# Only this private copy of the codec library gets the low-level exports.
 cd "$build"
+patch --fuzz=0 -p1 < /codecs/apng.patch
+for module in jpeg webp avif; do
+  file=$module
+  if [ "$module" = jpeg ]; then file=codecs; fi
+  cp "/codecs/$file.rs" "src/$module-bridge.rs"
+  printf '\n#[path = "%s-bridge.rs"] pub(crate) mod bridge;\n' "$module" >> "src/$module.rs"
+done
+
 export CARGO_TARGET_DIR=/target
-# The shipped WASM embeds dependency paths under /rust/registry.
 export RUSTFLAGS="--remap-path-prefix=$build=/src --remap-path-prefix=/opt/cargo=/rust"
 export CFLAGS_wasm32_unknown_unknown="-ffile-prefix-map=$build=/src -ffile-prefix-map=/opt/cargo=/rust"
-cargo build --frozen --release --target wasm32-unknown-unknown -p slimdeer-wasm --features avif
-wasm-bindgen --target web --no-typescript --out-dir /output /target/wasm32-unknown-unknown/release/slimdeer_wasm.wasm
+cargo rustc --frozen --release --target wasm32-unknown-unknown -p slimdeer \
+  --no-default-features --features jpeg,webp,avif,freestanding,oxipng \
+  --lib --crate-type cdylib -- -C strip=symbols
+cp /target/wasm32-unknown-unknown/release/slimdeer.wasm /output/codecs.wasm
 cp web/THIRD_PARTY_LICENSES.txt /output/
+chmod 0644 /output/*.wasm

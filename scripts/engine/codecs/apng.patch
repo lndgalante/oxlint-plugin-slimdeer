@@ -1,0 +1,25 @@
+--- a/src/apng.rs
++++ b/src/apng.rs
+@@ -8 +8 @@
+-//! that changes nothing adds its delay to the frame before.
++//! that changes nothing keeps its own delay.
+@@ -62 +62,5 @@
+-    let images = control.num_frames as usize + default_image as usize;
++    let images = (control.num_frames as usize).checked_add(default_image as usize).ok_or("too many frames")?;
++    let capacity = w.checked_mul(h).and_then(|n| n.checked_mul(images)).ok_or("animation too large")?;
++    if control.num_frames == 0 || capacity > 30_000_000 || control.num_frames as usize > bytes.len() / 38 {
++        return Err("invalid animation or too many pixels".into());
++    }
+@@ -65 +69 @@
+-    let mut pixels = Vec::with_capacity(w * h * images);
++    let mut pixels = Vec::with_capacity(capacity);
+@@ -155,7 +159,2 @@
+-            let last = written.last_mut().unwrap();
+-            let den = |d: u16| if d == 0 { 100 } else { d };
+-            if den(last.delay.1) == den(delay.1) && last.delay.0 as u32 + delay.0 as u32 <= u16::MAX as u32 {
+-                last.delay.0 += delay.0;
+-            } else {
+-                written.push(Written { rect: (0, 0, 1, 1), over: false, delay, data: rows(&image[..1], 1) });
+-            }
++            // Retain the frame even if palette mapping made adjacent frames identical.
++            written.push(Written { rect: (0, 0, 1, 1), over: false, delay, data: rows(&image[..1], 1) });

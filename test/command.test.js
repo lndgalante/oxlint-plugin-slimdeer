@@ -10,7 +10,7 @@ import { cacheDir } from "../src/cache.js";
 import { flaggedList } from "../src/flagged.js";
 import { mark, marked } from "../src/marker.js";
 import { save } from "../src/shrink.js";
-import { board, fade, flatJpeg, handled, oxlintSummary, plugin, slimdeer, project } from "./helpers.js";
+import { board, broken, fade, flatJpeg, handled, noisy, oxlintSummary, plugin, slimdeer, project } from "./helpers.js";
 
 test("--flagged keeps the lint's key when an export lands after the list is checked", () => {
   const file = "product.png";
@@ -86,11 +86,11 @@ test("makes several images smaller in place, and marks them", () => {
   const run = slimdeer(dir, "src/assets/crystal-ball.png", "public/photo.jpg");
   assert.equal(run.status, 0, run.stderr);
   // several images run in parallel, so lines come in the order they finish
-  assert.match(run.stdout, /^\[[12]\/2\] src\/assets\/crystal-ball\.png: 35 kB → 11 kB \(68% smaller, quality 87\/100: looks the same side by side\)$/m);
+  assert.match(run.stdout, /^\[[12]\/2\] src\/assets\/crystal-ball\.png: 35 kB → 8\.9 kB \(75% smaller, quality 86\/100: looks the same side by side\)$/m);
   assert.match(run.stdout, /^\[[12]\/2\] public\/photo\.jpg: 235 kB → 85 kB \(64% smaller, quality 76\/100: looks close, with differences you might spot side by side\)$/m);
   // a temporary folder is in no repository, so each original is kept; and no lint ran here, so the
   // line names none
-  assert.match(run.stderr, /^slimdeer: 2 images, 271 kB → 96 kB \(174 kB smaller\); kept 2 originals in node_modules\/\.cache\/slimdeer\/originals\.$/m);
+  assert.match(run.stderr, /^slimdeer: 2 images, 271 kB → 94 kB \(177 kB smaller\); kept 2 originals in node_modules\/\.cache\/slimdeer\/originals\.$/m);
   assert.equal(marked(readFileSync(join(dir, "public/photo.jpg"))), true);
   assert.match(slimdeer(dir, "public/photo.jpg").stdout, /^public\/photo\.jpg: already shrunk by this command; left as is$/m);
 });
@@ -100,7 +100,7 @@ test("-o writes elsewhere and leaves the image alone", () => {
   const before = readFileSync(join(dir, "src/assets/crystal-ball.png"));
   const run = slimdeer(dir, "src/assets/crystal-ball.png", "-o", "smaller.png");
   assert.equal(run.status, 0, run.stderr);
-  assert.match(run.stdout, /^src\/assets\/crystal-ball\.png → smaller\.png: 35 kB → 11 kB /m);
+  assert.match(run.stdout, /^src\/assets\/crystal-ball\.png → smaller\.png: 35 kB → 8\.9 kB /m);
   assert.deepEqual(readFileSync(join(dir, "src/assets/crystal-ball.png")), before);
   assert.equal(marked(readFileSync(join(dir, "smaller.png"))), true);
 });
@@ -154,20 +154,22 @@ test("-o naming the image itself, in another spelling or through a link, writes 
 });
 
 test("a target it can't reach leaves the file as it was", () => {
-  const dir = project({ images: ["src/assets/crystal-ball.png"] });
-  const before = readFileSync(join(dir, "src/assets/crystal-ball.png"));
-  const run = slimdeer(dir, "src/assets/crystal-ball.png", "--target", "95");
+  const before = noisy();
+  const dir = project({ images: [], files: { "texture.png": before } });
+  const run = slimdeer(dir, "texture.png", "--target", "95");
   assert.equal(run.status, 0);
-  assert.match(run.stdout, /no smaller file reaches --target 95 \(the best reaches quality 88\/100\); left as is$/m);
-  assert.deepEqual(readFileSync(join(dir, "src/assets/crystal-ball.png")), before);
+  assert.match(run.stdout, /no smaller file reaches --target 95 \(the best reaches quality 52\/100\); left as is$/m);
+  assert.deepEqual(readFileSync(join(dir, "texture.png")), before);
 });
 
 test("the best quality a missed target names is below that target", () => {
-  // diagram.png's best at --target 91 scores 90.51, which rounded would be the very target it missed
-  const dir = project({ images: ["src/assets/diagram.png"] });
-  const run = slimdeer(dir, "src/assets/diagram.png", "--target", "91", "-o", "diagram.preview.png");
+  // 52.541 would round up to 53, the very target it missed.
+  const before = noisy();
+  const dir = project({ images: [], files: { "texture.png": before } });
+  const run = slimdeer(dir, "texture.png", "--target", "53", "-o", "preview.png");
   assert.equal(run.status, 0, run.stderr);
-  assert.match(run.stdout, /: no smaller file reaches --target 91 \(the best reaches quality 90\/100\); copied as is$/m);
+  assert.match(run.stdout, /: no smaller file reaches --target 53 \(the best reaches quality 52\/100\); copied as is$/m);
+  assert.deepEqual(readFileSync(join(dir, "preview.png")), before);
 });
 
 test("a file it can't shrink stays as it was, unmarked", () => {
@@ -253,36 +255,23 @@ test("errors name the file, say why, and the others still get done", () => {
   const run = slimdeer(dir, "missing.png", "fade.png", "src/assets/crystal-ball.png", "--target", "90");
   assert.equal(run.status, 1);
   assert.match(run.stderr, /^\[1\/3\] missing\.png: no such file or folder$/m);
-  // the engine's panic on it is a known bug (known.js)
-  assert.match(run.stderr, /^\[[23]\/3\] fade\.png: slimdeer 0\.3\.1 fails on this PNG's fade to transparent at --target 90 /m);
-  assert.deepEqual(handled(run.stdout), ["src/assets/crystal-ball.png"]);
+  assert.deepEqual(handled(run.stdout).sort(), ["fade.png", "src/assets/crystal-ball.png"]);
 });
 
-test("an image a known bug of the engine fails on is left as it is, with the report, and the command exits 1", () => {
-  const dir = project({ files: { "public/flat.jpg": flatJpeg(), "src/assets/fade.png": fade() }, images: ["src/assets/crystal-ball.png"] });
-  const images = ["public/flat.jpg", "src/assets/fade.png"].map((path) => ({ path, before: readFileSync(join(dir, path)) }));
-  const flat = "slimdeer 0.3.1 can't shrink a flat-color JPEG (a known bug, reported with a fix: https://github.com/heydeer/slimdeer/pull/10)";
-  const fading = "slimdeer 0.3.1 fails on this PNG's fade to transparent at --target 85 (a known bug, reported with a fix: https://github.com/heydeer/slimdeer/pull/9)";
-  // asked to shrink an image it couldn't, as for one slimdeer turns down
-  const one = slimdeer(dir, "public/flat.jpg");
-  assert.equal(one.status, 1, one.stderr);
-  assert.deepEqual([one.stdout, one.stderr], ["", `public/flat.jpg: ${flat}; left as is\n`]);
-  // -o writes nothing: no file a script could take for slimdeer's
+test("flat JPEGs and transparent gradients shrink in place, in a batch and as previews", () => {
+  const files = { "public/flat.jpg": flatJpeg(), "src/assets/fade.png": fade() };
+  const dir = project({ files, images: ["src/assets/crystal-ball.png"] });
   const preview = slimdeer(dir, "src/assets/fade.png", "-o", "fade.preview.png", "--target", "85");
-  assert.equal(preview.status, 1, preview.stderr);
-  assert.equal(preview.stderr, `src/assets/fade.png: ${fading}; nothing written\n`);
-  assert.equal(existsSync(join(dir, "fade.preview.png")), false);
-  // on the pool, the others still get done
-  const several = slimdeer(dir, "public/flat.jpg", "src/assets/fade.png", "src/assets/crystal-ball.png", "--target", "85");
-  assert.equal(several.status, 1, several.stderr);
-  assert.match(several.stderr, new RegExp(`^\\[[123]/3\\] public/flat\\.jpg: ${flat.replace(/[.()]/g, "\\$&")}; left as is$`, "m"));
-  assert.match(several.stderr, new RegExp(`^\\[[123]/3\\] src/assets/fade\\.png: ${fading.replace(/[.()]/g, "\\$&")}; left as is$`, "m"));
-  assert.doesNotMatch(several.stderr, /please report it/);
-  assert.deepEqual(handled(several.stdout), ["src/assets/crystal-ball.png"]);
-  // byte for byte, with no original kept for either: nothing was written over them
-  for (const { path, before } of images) assert.deepEqual(readFileSync(join(dir, path)), before, path);
-  const kept = join(cacheDir(dir), "originals");
-  assert.deepEqual(existsSync(kept) ? readdirSync(kept).filter((name) => name !== "index.jsonl").flatMap((folder) => readdirSync(join(kept, folder))) : [], ["crystal-ball.png"]);
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.deepEqual(readFileSync(join(dir, "src/assets/fade.png")), files["src/assets/fade.png"]);
+  const several = slimdeer(dir, ...Object.keys(files), "src/assets/crystal-ball.png", "--target", "85");
+  assert.equal(several.status, 0, several.stderr);
+  assert.doesNotMatch(several.stderr, /known bug|please report it/);
+  for (const [file, before] of Object.entries(files)) {
+    const after = readFileSync(join(dir, file));
+    assert.ok(after.length < before.length && marked(after));
+  }
+  assert.deepEqual(readFileSync(join(dir, "src/assets/fade.png")), readFileSync(join(dir, "fade.preview.png")));
 });
 
 test("-o --json prints one JSON document of what it wrote, and its lines on stderr", () => {
@@ -309,9 +298,12 @@ test("-o --json prints one JSON document of what it wrote, and its lines on stde
   assert.match(document(over).kept, /^node_modules\/\.cache\/slimdeer\/originals\/[0-9a-f]{16}\/other\.png$/);
   assert.match(over.stderr, /^slimdeer: git can't restore other\.png /m);
   // and why it wrote nothing
+  writeFileSync(join(dir, "fade.png"), broken());
   const failed = slimdeer(dir, "fade.png", "-o", "fade.out.png", "--target", "85", "--json");
   assert.equal(failed.status, 1, failed.stderr);
-  const error = "slimdeer 0.3.1 fails on this PNG's fade to transparent at --target 85 (a known bug, reported with a fix: https://github.com/heydeer/slimdeer/pull/9); nothing written";
+  const error = document(failed).error;
+  assert.match(error, /damaged/);
+  assert.equal(existsSync(join(dir, "fade.out.png")), false);
   assert.deepEqual(document(failed), { schema: 1, version, input: "fade.png", output: "fade.out.png", outcome: null, score: null, original: null, compressed: null, copiedAsIs: false, kept: null, error });
 });
 
@@ -459,10 +451,10 @@ function mistake(message) {
 test("an option's value can follow an = sign", () => {
   const dir = project({ images: ["src/assets/crystal-ball.png"] });
   const before = readFileSync(join(dir, "src/assets/crystal-ball.png"));
-  const run = slimdeer(dir, "--check", "src", "--target=95", "--min-saved-bytes=1000", "--min-saved-percent=0", "--exclude=public/**", "--cache-dir=.slimdeer");
+  const run = slimdeer(dir, "--check", "src", "--target=95", "--min-saved-bytes=5000", "--min-saved-percent=0", "--exclude=public/**", "--cache-dir=.slimdeer");
   assert.equal(run.status, 0, run.stderr);
-  // the values took: measured at 95 into .slimdeer, where nothing reaches 95
-  assert.match(run.stdout, /^slimdeer: checked 1 image; 1 measured, 0 cached, 0 skipped \(already optimized or below 1\.0 kB\), 0 errors\.$/m);
+  // the values took: measured at 95 into .slimdeer, where the lossless result saves less than 5 kB
+  assert.match(run.stdout, /^slimdeer: checked 1 image; 1 measured, 0 cached, 0 skipped \(already optimized or below 5\.0 kB\), 0 errors\.$/m);
   assert.equal(readdirSync(join(dir, ".slimdeer")).length > 0, true);
   // = keeps the checks a value gets the other way, and an option without a value says so
   const cases = [
@@ -522,9 +514,7 @@ test("the help covers every mode and option in 100 columns", () => {
   assert.match(help, /Images git can't restore are copied to node_modules\/\.cache\/slimdeer\/originals first,\nwhere they stay until node_modules is deleted \(npm ci deletes it\)\./);
   // -o replaces what is at OUT, as cp does, after a copy of one git can't restore
   assert.match(help, /-o OUT +write to OUT, over any file there/);
-  // an image slimdeer can't measure for a known bug of its engine isn't one the check couldn't check,
-  // nor the review, which exits 2 where the check would
-  assert.match(help, /couldn't be checked \(known engine bugs aside\)\./);
+  assert.match(help, /an image or folder couldn't be checked\./);
   assert.match(help, /\n--review exits 0 when it wrote the page or found nothing to review, and 2 where --check would,\n/);
   // a page that ticks every image would offer to shrink what the rule's exclude keeps
   assert.match(help, /\nLike --check, it reads no linter configuration; with --flagged, it shows what the lint flagged\.\n/);

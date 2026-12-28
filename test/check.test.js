@@ -6,11 +6,11 @@ import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { cacheDir, key, read, write } from "../src/cache.js";
 import { fill } from "../src/batch.js";
-import { compress } from "../src/engine.js";
+import { close, compress } from "../src/api.js";
 import { mark } from "../src/marker.js";
 import { notes } from "../src/check.js";
 import { size, smaller } from "../src/text.js";
-import { broken, fade, flatJpeg, grayWithProfile, names, oxlint, plugin, project, starved } from "./helpers.js";
+import { broken, fade, flatJpeg, grayWithProfile, names, noisy, oxlint, plugin, project, starved } from "./helpers.js";
 
 function check(cwd, ...args) {
   const run = spawnSync(process.execPath, [join(plugin, "bin/slimdeer.js"), "--check", ...args], { cwd, encoding: "utf8", timeout: 60_000 });
@@ -84,9 +84,9 @@ test("check finds unreferenced images, deduplicates inputs and preserves images 
   writeFileSync(manifest, "[]\n");
   const first = check(dir, "src", "src/assets/crystal-ball.png", "./src/assets/crystal-ball.png");
   assert.equal(first.status, 1, first.stderr);
-  assert.match(first.stdout, /^src\/assets\/crystal-ball\.png: could be 68% smaller \(35 kB → 11 kB, quality 87\/100: looks the same side by side\)$/m);
+  assert.match(first.stdout, /^src\/assets\/crystal-ball\.png: could be 75% smaller \(35 kB → 8\.9 kB, quality 86\/100: looks the same side by side\)$/m);
   assert.match(first.stdout, /checked 1 image; 1 measured, 0 cached/);
-  assert.match(first.stdout, /^slimdeer: 1 image could be 24 kB smaller \(35 kB → 11 kB, 68% smaller\)\. Images unchanged\.$/m);
+  assert.match(first.stdout, /^slimdeer: 1 image could be 27 kB smaller \(35 kB → 8\.9 kB, 75% smaller\)\. Images unchanged\.$/m);
   // the page, for one image too, with the paths as given
   assert.match(first.stdout, /^slimdeer: to see it before and after first, run: npx oxlint-plugin-slimdeer --review src src\/assets\/crystal-ball\.png \.\/src\/assets\/crystal-ball\.png$/m);
   assert.match(first.stdout, /^slimdeer: to shrink it in place \(lossy, so commit first\), run: npx oxlint-plugin-slimdeer src\/assets\/crystal-ball\.png$/m);
@@ -245,79 +245,41 @@ test("check errors override savings while still reporting valid images", () => {
   assert.equal(check(dir, "bad.png").status, 2);
 });
 
-// the engine's words for its two known bugs (known.js), as 0.6.4 cached them too
-const FLAT = "slimdeer couldn't compress this image: no such JPEG quality or table: Options { quality: 0, quant_table: Some(2), full_chroma: false, progressive: true }";
-const PANIC = "slimdeer couldn't compress this image: unreachable (a bug in HeyDeer's slimdeer engine: please report it at https://github.com/heydeer/slimdeer/issues)";
-const FLAT_LINE = (path) => `${path}: slimdeer 0.3.1 can't measure a flat-color JPEG (a known bug, reported with a fix: https://github.com/heydeer/slimdeer/pull/10). To stop seeing this, add --exclude ${path}`;
-const FADE_LINE = (path, target) => `${path}: slimdeer 0.3.1 fails on this PNG's fade to transparent at --target ${target} (a known bug, reported with a fix: https://github.com/heydeer/slimdeer/pull/9); at the automatic target it is measured. To stop seeing this, add --exclude ${path}`;
-
-test("a known bug of the engine is said with its report and the way out, and the exit code goes by the other images", () => {
+test("the check lists the flat JPEG and the transparent fade at automatic and explicit targets", () => {
   const dir = project({ images: ["src/assets/crystal-ball.png"], files: { "public/flat.jpg": flatJpeg(), "fade.png": fade() } });
-  const lines = (run) => run.stderr.split("\n");
-  // measured, then read from the cache: slimdeer's answer for that image either way, not an error
-  for (const counts of ["1 measured, 0 cached", "0 measured, 1 cached"]) {
-    const run = check(dir, "public/flat.jpg");
-    assert.equal(run.status, 0, run.stderr);
-    assert.ok(lines(run).includes(FLAT_LINE("public/flat.jpg")), run.stderr);
-    assert.doesNotMatch(run.stdout, /incomplete/);
-    assert.match(run.stdout, new RegExp(`^slimdeer: checked 1 image; ${counts}, 0 skipped .*, 0 errors\\.$`, "m"));
-    assert.match(run.stdout, /^slimdeer: no images exceed the savings thresholds\. Images unchanged\.$/m);
+  for (const args of [[], ["--target", "85"]]) {
+    for (const cold of [true, false]) {
+      const run = check(dir, ...args, "--json");
+      assert.equal(run.status, 1, run.stderr);
+      const report = JSON.parse(run.stdout);
+      assert.deepEqual(report.images.map((item) => item.file).sort(), ["fade.png", "public/flat.jpg", "src/assets/crystal-ball.png"]);
+      assert.deepEqual([report.counts.measured, report.counts.cached], cold ? [3, 0] : [0, 3]);
+      assert.deepEqual([report.errors, report.leftOut], [[], []]);
+      assert.doesNotMatch(run.stderr, /known bug|engine stopped/);
+    }
   }
-  const fadeRun = check(dir, "fade.png", "--target", "85");
-  assert.equal(fadeRun.status, 0, fadeRun.stderr);
-  assert.ok(lines(fadeRun).includes(FADE_LINE("fade.png", 85)), fadeRun.stderr);
-  // with an image that clears both thresholds, the check lists it and exits 1
-  const all = check(dir, "--target", "85");
-  assert.equal(all.status, 1, all.stderr);
-  assert.ok(lines(all).includes(FLAT_LINE("public/flat.jpg")) && lines(all).includes(FADE_LINE("fade.png", 85)), all.stderr);
-  assert.match(all.stdout, /^src\/assets\/crystal-ball\.png: could be/m);
-  // the flat JPEG is measured at 85 for the first time: the ball and it, then the fade from the cache
-  assert.match(all.stdout, /^slimdeer: checked 3 images; 2 measured, 1 cached, 0 skipped .*, 0 errors\.$/m);
-  // JSON lists them with the images left out for a reason, in the lines' words, with the report's link
-  const json = check(dir, "--target", "85", "--json");
-  assert.equal(json.status, 1, json.stderr);
-  const report = JSON.parse(json.stdout);
-  assert.deepEqual(report.leftOut, [
-    { file: "fade.png", reason: FADE_LINE("fade.png", 85).slice("fade.png: ".length), bug: "https://github.com/heydeer/slimdeer/pull/9" },
-    { file: "public/flat.jpg", reason: FLAT_LINE("public/flat.jpg").slice("public/flat.jpg: ".length), bug: "https://github.com/heydeer/slimdeer/pull/10" },
-  ]);
-  assert.deepEqual([report.errors, report.counts.errors, report.images.map(({ file }) => file)], [[], 0, ["src/assets/crystal-ball.png"]]);
-  // without one that clears, it exits 0 too
-  const alone = check(dir, "fade.png", "public/flat.jpg", "--target", "85", "--json");
-  assert.equal(alone.status, 0, alone.stderr);
-  assert.deepEqual(JSON.parse(alone.stdout).leftOut.map(({ file }) => file), ["fade.png", "public/flat.jpg"]);
-  // the way out it gives works
-  const left = check(dir, "--exclude", "public/flat.jpg");
-  assert.doesNotMatch(left.stderr, /flat\.jpg/);
-  assert.equal(left.status, 1, left.stderr);
+  const filtered = check(dir, "--exclude", "fade.png", "--json");
+  assert.deepEqual(JSON.parse(filtered.stdout).images.map((item) => item.file).sort(), ["public/flat.jpg", "src/assets/crystal-ball.png"]);
 });
 
-test("a failure 0.6.4 cached in the engine's words alone is measured again, then kept as the known bug it is", () => {
-  const dir = project({ images: [], files: { "flat.jpg": flatJpeg(), "fade.png": fade() } });
-  write(cacheDir(dir), key(readFileSync(join(dir, "flat.jpg"))), { skipped: FLAT, failed: true });
-  write(cacheDir(dir), key(readFileSync(join(dir, "fade.png")), 85), { skipped: PANIC, failed: true });
-  // as any failure 0.6.4 to 0.6.9 kept, which may have been that machine's (out of memory)
-  const flat = check(dir, "flat.jpg");
-  assert.equal(flat.status, 0, flat.stderr);
-  assert.ok(flat.stderr.split("\n").includes(FLAT_LINE("flat.jpg")), flat.stderr);
-  assert.match(flat.stdout, /^slimdeer: checked 1 image; 1 measured, 0 cached, 0 skipped .*, 0 errors\.$/m);
-  assert.match(check(dir, "flat.jpg").stdout, /^slimdeer: checked 1 image; 0 measured, 1 cached, 0 skipped .*, 0 errors\.$/m);
-  const png = check(dir, "fade.png", "--target", "85", "--json");
-  assert.equal(png.status, 0, png.stderr);
-  assert.ok(png.stderr.split("\n").includes(FADE_LINE("fade.png", 85)), png.stderr);
-  assert.deepEqual(JSON.parse(png.stdout).leftOut.map(({ file }) => file), ["fade.png"]);
-  // --cache-dir copies it into a folder to commit, as it copies results, and marks it there: the
-  // same on every machine, unlike other failures
-  const shared = check(dir, "flat.jpg", "--cache-dir", ".slimdeer");
-  assert.equal(shared.status, 0, shared.stderr);
-  assert.match(shared.stdout, /^slimdeer: checked 1 image; 0 measured, 1 cached, /m);
-  assert.deepEqual(read(join(dir, ".slimdeer"), key(readFileSync(join(dir, "flat.jpg")))), { skipped: FLAT, failed: true, known: "flat" });
+test("a failed legacy entry is replaced in the local and shared cache", () => {
+  const jpeg = flatJpeg();
+  const dir = project({ images: [], files: { "flat.jpg": jpeg } });
+  write(cacheDir(dir), key(jpeg), { skipped: "old failure", failed: true, known: "flat" });
+  const run = check(dir, "--cache-dir", ".slimdeer", "--json");
+  assert.equal(run.status, 1, run.stderr);
+  assert.equal(JSON.parse(run.stdout).counts.measured, 1);
+  for (const where of [cacheDir(dir), join(dir, ".slimdeer")]) {
+    const entry = read(where, key(jpeg));
+    assert.equal(entry.outcome, "hit");
+    assert.ok(entry.score >= 70);
+  }
 });
 
-test("any other engine failure is still an error that asks for a report, and leaves the check incomplete", () => {
-  // short of memory, the engine stops on hero.png (starved()), and no known bug explains it
+test("an engine failure is an error that asks for a report, and leaves the check incomplete", () => {
+  // short of memory, the engine stops on hero.png (starved())
   const dir = project({ images: ["public/hero.png"] });
-  const stopped = "slimdeer couldn't compress this image: the engine stopped on this image (out of memory or a bug); it is tried again on the next run, and if it stops again, please report it at https://github.com/heydeer/slimdeer/issues";
+  const stopped = "slimdeer couldn't compress this image: the engine stopped on this image (out of memory or a bug); it is tried again on the next run, and if it stops again, please report it at https://github.com/lndgalante/oxlint-plugin-slimdeer/issues";
   const starving = (...args) => starved(dir, join(plugin, "bin", "slimdeer.js"), "--check", "public/hero.png", ...args);
   // twice: kept for its run alone, the failure is tried again by the next, and counted as an error, not as cached
   for (const run of [starving(), starving()]) {
@@ -332,15 +294,14 @@ test("any other engine failure is still an error that asks for a report, and lea
   assert.deepEqual(existsSync(shared) ? readdirSync(shared).filter((name) => name.endsWith(".json")) : [], []);
 });
 
-test("in a job summary, the images a known bug keeps out are listed apart, and the check isn't incomplete", () => {
+test("the job summary includes a newly measurable flat JPEG", () => {
   const dir = project({ images: [], files: { "public/flat.jpg": flatJpeg() } });
-  write(cacheDir(dir), key(readFileSync(join(dir, "public/flat.jpg"))), { skipped: FLAT, failed: true, known: "flat" });
   const summary = join(dir, "summary.md");
   const run = checkInActions(dir, summary, dir);
-  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.status, 1, run.stderr);
   const text = readFileSync(summary, "utf8");
-  assert.ok(text.includes("\n1 image is left out for a known bug of slimdeer's engine:\n\n- `public/flat.jpg`: slimdeer 0.3.1 can't measure a flat-color JPEG \\(a known bug, reported with a fix: https://github.com/heydeer/slimdeer/pull/10\\). To stop seeing this, add --exclude public/flat.jpg\n"), text);
-  assert.doesNotMatch(text, /incomplete/);
+  assert.match(text, /public\/flat\.jpg/);
+  assert.doesNotMatch(text, /known bug|incomplete/);
 });
 
 test("check covers a monorepo's packages in one run, each with its own cache, on one count", () => {
@@ -361,8 +322,8 @@ test("check covers a monorepo's packages in one run, each with its own cache, on
   // one pool, one count: the same image in two packages is measured for each package's cache
   assert.deepEqual(first.stderr.match(/^slimdeer: measuring .*$/gm), ["slimdeer: measuring 2 images not in the cache yet..."]);
   assert.match(first.stdout, /^slimdeer: checked 2 images in 2 packages; 2 measured, 0 cached, 0 skipped /m);
-  assert.match(first.stdout, /^packages\/a\/ball\.png: could be 68% smaller/m);
-  assert.match(first.stdout, /^packages\/b\/public\/ball\.png: could be 68% smaller/m);
+  assert.match(first.stdout, /^packages\/a\/ball\.png: could be 75% smaller/m);
+  assert.match(first.stdout, /^packages\/b\/public\/ball\.png: could be 75% smaller/m);
   assert.equal(existsSync(cacheDir(join(dir, "packages/a"))), true);
   assert.equal(existsSync(cacheDir(join(dir, "packages/b"))), true);
   assert.equal(existsSync(cacheDir(dir)), false);
@@ -407,19 +368,22 @@ test("one image named in two letter cases is checked and counted once", (t) => {
   }
 });
 
-test("check accepts cached unmarked engine output without measuring it again", async () => {
+test("check accepts the unmarked API output including its metadata without measuring again", async (t) => {
+  t.after(close);
   const dir = project({ images: ["src/assets/crystal-ball.png"] });
   const file = join(dir, "src/assets/crystal-ball.png");
   const bytes = readFileSync(file);
   await fill({ dir: cacheDir(dir), files: [file] });
-  writeFileSync(file, compress(bytes).output);
+  const result = await compress(bytes, { mark: false });
+  assert.equal(result.outcome, "hit");
+  writeFileSync(file, result.output);
   const run = check(dir, file);
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout, /0 measured, 1 cached/);
 });
 
 test("check is clean when no smaller image reaches the target", () => {
-  const dir = project({ images: ["src/assets/crystal-ball.png", "src/assets/heart.png"] });
+  const dir = project({ images: ["src/assets/heart.png"], files: { "src/texture.png": noisy() } });
   const run = check(dir, "src", "--target", "95");
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout, /no images exceed the savings thresholds/);
@@ -949,7 +913,7 @@ test("a package whose cache can't be written fails alone; the others are still m
   assert.deepEqual(run.stderr.match(/^slimdeer: measuring failed: .*$/gm).length, 1);
   assert.match(run.stderr, /^slimdeer: measuring failed: EACCES: permission denied, mkdir '.*packages[\\/]a[\\/]node_modules[\\/]\.cache[\\/]slimdeer'$/m);
   assert.match(run.stderr, /^packages\/a\/ball\.png: not measured \(see above\)$/m);
-  assert.match(run.stdout, /^packages\/b\/ball\.png: could be 68% smaller/m);
+  assert.match(run.stdout, /^packages\/b\/ball\.png: could be 75% smaller/m);
   assert.match(run.stdout, /^slimdeer: checked 2 images in 2 packages; 1 measured, 0 cached, 0 skipped \(already optimized or below 4\.1 kB\), 1 error\.$/m);
   // where nothing is above, the message says why in full
   const { errors } = JSON.parse(check(dir, "--json").stdout);

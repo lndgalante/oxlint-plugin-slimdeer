@@ -22,7 +22,7 @@ npx oxlint-plugin-slimdeer --check --jobs 2 --json > images.json
 
 | Option | Default | What it does |
 |---|---|---|
-| `--target auto\|T` | `auto` | SSIMULACRA2 quality target (0–100), or `auto` (about TinyPNG's quality, never below 70). |
+| `--target auto\|T` | `auto` | SSIMULACRA2 quality target (0–100), or `auto` (a target from 70 to 90 chosen per image). |
 | `--min-saved-bytes N` | `4096` | Minimum saving in bytes. With `--format`, saving beyond the shrink. |
 | `--min-saved-percent N` | `10` | Minimum saving in percent. With `--format`, of the shrink's size. |
 | `--exclude PATTERN` | none | File, folder or glob (`*`, `**`, `?`) relative to each image's package or current folder. Repeatable. |
@@ -50,17 +50,17 @@ With `--staged` or `--since`, each path you give must name something on disk, or
 
 Quote patterns when you want Slimdeer to expand them. `'public/*.png'` matches files directly in `public`. A directory named `art.png` does not bring its JPEG descendants into that match. `'public/**/*.png'` includes nested PNGs. An existing path is taken literally, even when its name contains `*` or `?`. Excluding a matching directory excludes its descendants. If a matching subtree cannot be read, a check reports an error and exits 2. A write stops before touching any image when expansion is incomplete.
 
-slimdeer 0.3.1's two known bugs (flat-color JPEGs, [slimdeer#10](https://github.com/heydeer/slimdeer/pull/10); PNG fades to transparent at explicit targets, [slimdeer#9](https://github.com/heydeer/slimdeer/pull/9)) are printed once on stderr with their `--exclude` escape hatch and do not cause exit `2`.
-
-When the engine stops on any other image (out of memory, or a bug), that image is tried once more, alone, on a fresh engine. If it stops again, the error says "the engine stopped on this image (out of memory or a bug)", and the failure is kept for that run only: run the command again, with fewer `--jobs` or more free memory, to try it again. If it keeps stopping, report it at [slimdeer's issues](https://github.com/heydeer/slimdeer/issues).
+If the engine stops on an image, the plugin retries once on a fresh worker. A second failure counts only for that run. Try fewer `--jobs` or free some memory. If the problem persists, [report it to this project](https://github.com/lndgalante/oxlint-plugin-slimdeer/issues).
 
 | Exit code | Meaning |
 |---|---|
 | `0` | No image clears both thresholds, or the paths checked hold no image, or no changed one. |
 | `1` | At least one image clears both thresholds. |
-| `2` | Usage mistake, invalid `--config` or git ref, missing or unreadable path, pattern that matches no image, non-PNG/JPEG file (including Git LFS pointer), conflicting `--format` destinations, an engine/measurement error (known engine bugs aside), or any other error that stops the run. |
+| `2` | Usage mistake, invalid `--config` or git ref, missing or unreadable path, pattern that matches no image, non-PNG/JPEG file (including Git LFS pointer), conflicting `--format` destinations, an engine or measurement error, or any other error that stops the run. |
 
 ### JSON
+
+Earlier versions sometimes included an optional `leftOut[].bug` link for two upstream failures. Blood handles flat-color JPEGs and fades to transparency, so those images now get ordinary results.
 
 `--check --json` prints one JSON line on stdout (progress and errors go to stderr).
 
@@ -87,9 +87,9 @@ The JSON is a versioned contract under `schema` (now `1`). While `schema` stays 
 | `images[].outcome` | string | `"hit"` for a lossy result; `"lossless"` or `"exact"` for a lossless one. |
 | `images[].quality` | number or `null` | The shrink's quality score, rounded, for a `"hit"`; `null` for a lossless result. |
 | `images[].looks` | string | How close the shrink looks, as the line says it after "looks": `"identical"` for a lossless result. |
-| `leftOut[]` | array | Files in slimdeer's cache folder, like a [kept original](#undo-a-shrink), which are never measured nor shrunk, then images one of slimdeer's two known bugs keeps from being measured. They aren't errors, and change no exit code. |
-| `leftOut[].file`, `leftOut[].reason` | string | The file's path, and why: `a copy of an original this command kept; it stays as it is` (or `in slimdeer's cache folder; …`), or for a known bug, the line on stderr after the image's path, the `--exclude` that leaves the image out included. |
-| `leftOut[].bug` | string | Only on an image a known bug keeps from being measured: the link to the bug's report, `https://github.com/heydeer/slimdeer/pull/10` for a flat-color JPEG, `https://github.com/heydeer/slimdeer/pull/9` for a PNG's fade to transparent. |
+| `leftOut[]` | array | Files in slimdeer's cache folder, including [kept originals](#undo-a-shrink). Skipping them does not affect the exit code. |
+| `leftOut[].file`, `leftOut[].reason` | string | The file's path and the reason it was skipped. |
+| `leftOut[].bug` | string | Optional link in older schema 1 reports for a known engine issue. Blood handles both formerly excluded cases. |
 | `declined[]` | array | Images the quality floor turned down at the automatic target, the biggest file first. |
 | `missed[]` | array | Images no smaller file reaches an explicit `--target` for, the biggest file first. |
 | `declined[].file`, `missed[].file` | string | The image's path. |
@@ -152,7 +152,7 @@ For scripts and build steps that write images themselves, the same shrink is an 
 - **`--flagged`** reads the last list saved to `node_modules/.cache/slimdeer/flagged.json` in this folder and skips images with changed bytes. The list omits shared images with conflicting targets.
 - **`--lint-id`** accompanies the bulk commands printed by lint in 0.7.0. It checks that the saved paths, keys, targets and cache locations still match that summary. A missing or different list stops the command with exit 2. Plain `--flagged` accepts whichever usable list is present. After an incomplete run, ESLint `--cache` or a warning about saving the list, run a full lint without `--cache` and copy the new command. If the directory is read-only, an older list may remain.
 - **Safety:** atomic temp-file writes, read-only files left untouched, duplicate/case-alias paths shrunk once, and symlinks preserved while updating their target.
-- **Exit codes:** `0` when every image was shrunk or skipped for a stated reason; `1` when an image failed, changed since lint, or hit a known engine bug; `2` on argument errors.
+- **Exit codes:** `0` when every image was shrunk or skipped for a stated reason; `1` when an image failed, changed since lint, or could not be processed; `2` on argument errors.
 
 ### JSON with -o
 
@@ -164,7 +164,7 @@ For scripts and build steps that write images themselves, the same shrink is an 
 | `version` | string | The plugin's version. |
 | `input`, `output` | string | `IMAGE` and `OUT`, as given. |
 | `outcome` | string or null | `"hit"`, `"lossless"` or `"exact"` when `OUT` is the shrink; `"miss"` (no smaller file reaches the target), `"original"` (slimdeer can't make it smaller) or `"marked"` (the command's own output) when `OUT` is the image copied as it is. Null on an error. |
-| `score` | number or null | The SSIMULACRA2 quality of the shrink, 0–100; on a `"miss"`, the best a smaller file reached; `100` for `"original"`, `"lossless"` and `"exact"`. Null for `"marked"` and on an error. |
+| `score` | number or null | The SSIMULACRA2 quality of the shrink. A `"miss"` gives the best score found, which can be negative. It is `100` for `"original"`, `"lossless"` and `"exact"`. Null for `"marked"` and on an error. |
 | `original`, `compressed` | bytes or null | The image's size, and `OUT`'s. Null on an error. |
 | `copiedAsIs` | boolean | `OUT` holds the image's own bytes. |
 | `kept` | string or null | Where the command kept what was at `OUT` (a file git can't restore), from the current folder. |

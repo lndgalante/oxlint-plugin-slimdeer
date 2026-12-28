@@ -1,6 +1,6 @@
 # slimdeer/compressible-image
 
-Flags PNGs and JPEGs that [slimdeer](https://github.com/heydeer/slimdeer), HeyDeer's open-source lossy image compressor, would make at least 4 KiB and 10% smaller at about the same visual quality, on the line of code that uses them. The engine ships in this package as WebAssembly: images are measured on your machine and never uploaded.
+Flags PNG and JPEG images on the lines that use them when the [Blood engine](../../engine/README.md) can save at least 4 KiB and 10% at the requested quality. Measurement runs locally in WebAssembly and uploads nothing.
 
 **Related guides:** [CLI Reference (`--check`, `--review`, `--config`, `--staged`, `--since`, `--jobs`, shrink, undo)](../cli.md) · [WebP and AVIF](../webp-avif.md) · [CI and Pull Requests](../ci.md) · [Upgrading and Migration](../migration.md) · [Roadmap to 1.0.0](../roadmap.md)
 
@@ -11,7 +11,7 @@ Flags PNGs and JPEGs that [slimdeer](https://github.com/heydeer/slimdeer), HeyDe
 Any string in JS or TS (and the script blocks of Vue, Svelte, and Astro files, Astro's frontmatter included) that names a local `.png`, `.apng`, `.jpg`, or `.jpeg` file as a whole path, in a `srcSet`, or in a CSS `url()`, when slimdeer can save at least 4 KiB (4096 bytes) and 10% of it:
 
 ```jsx
-import hero from "./hero.png"; // ⚠ hero.png could be 70% smaller (509 kB → 151 kB) …
+import hero from "./hero.png"; // ⚠ hero.png could be 77% smaller (509 kB → 115 kB) …
 const banner = new URL("./banner.jpg", import.meta.url); // ⚠ when banner.jpg could be smaller
 export const Logo = () => <img src="/logo.png" srcSet="/logo.png 1x, /logo@2x.png 2x" />; // ⚠ each file
 export const Avatar = () => <img srcSet="/me.jpg?v=2 1x, /me@2x.png?v=2 2x" />; // ⚠ each file, query and all
@@ -39,7 +39,7 @@ Each image warns once per file at its first mention, underlining only its own pa
 
 ### The quality floor
 
-The automatic target picks a per-image quality around TinyPNG's level and never settles below 70. If an automatic result scores below 70, slimdeer retries at target 70; if nothing reaches 70, the image is not flagged and the lint reports once how many images the floor turned down (with a `--check` command that names them). Explicit `target` values below 70 are still allowed when requested.
+The engine selects a target between 70 and 90 for each image. It estimates PNG quality from the first full palette and JPEG quality from the pixel count. It also checks for lossless savings when a PNG misses. If no smaller file reaches the target, the image stays unchanged. The lint counts images that fell short of the floor, and `--check` names them. An explicit `target` can be below 70.
 
 ### The summary
 
@@ -69,7 +69,7 @@ Check in order:
 |---|---|---|
 | `minSavedBytes` | `4096` | Minimum saving in bytes (4 KiB is Lighthouse's threshold). Smaller files are never measured. |
 | `minSavedPercent` | `10` | Minimum saving as a percentage of the file size. |
-| `target` | `"auto"` | `"auto"` (TinyPNG-like, never below 70) or an explicit SSIMULACRA2 score `0–100`. |
+| `target` | `"auto"` | `"auto"` (per image, never below 70) or an explicit SSIMULACRA2 score `0–100`. |
 | `measure` | `"auto"` | `"auto"` (background in editors, synchronous in CLI/CI), `"always"` (wait even in editors), or `"never"` (read cache only). |
 | `scan` | `"project"` | `"project"` batches all project images in parallel on the first file; `"referenced"` measures only images named in the linted files (ideal for `lint-staged`). |
 | `unreferenced` | `"summary"` | With `scan: "project"`, `"summary"` lists non-JS/TS images (CSS, HTML, Markdown, and under oxlint the markup of `.vue`, `.svelte` and `.astro` files) in the summary table only; `"flag"` also adds them to `--flagged`; `"error"` adds them to `--flagged` and fails the lint run. |
@@ -137,7 +137,6 @@ An exact local package import such as `"imports": { "#logo": "./src/logo.png" }`
 - Damaged images: a PNG or JPEG cut short, or one slimdeer can't read. `--check` names each one and exits `2`; the lint names those your code uses on stderr.
 - Images over 40 MP (30 MP total across frames for APNG), CMYK JPEGs, JPEGs that keep 4:2:0 colors in separate scans without being progressive (slimdeer misreads them), grayscale PNGs with a color profile ([slimdeer#12](https://github.com/heydeer/slimdeer/issues/12)), non-PNG/JPEG files, and Git LFS pointers (reported on stderr in CLI runs; `--check` exits `2`).
 - Images the automatic quality floor (< 70) turns down.
-- Two known slimdeer 0.3.1 bugs (neither fails the lint or `--check`): flat-color JPEGs ([slimdeer#10](https://github.com/heydeer/slimdeer/pull/10)) and PNG fades to transparent at explicit targets ([slimdeer#9](https://github.com/heydeer/slimdeer/pull/9)). Each is printed once with its `exclude` escape hatch and cached cleanly.
 - Non-64-bit-little-endian platforms (where oxlint skips JS plugins).
 
 ## Turning it off

@@ -4,17 +4,15 @@
 // disk; { file, target, out, lint, committed } makes the file smaller on disk, as the command does (shrink.js).
 // With a `format` ("webp", "avif"): { file, target, format } measures the file as that format, and
 // { file, target, format, out, mode } writes it as the command does (convert.js). { bytes, target,
-// mark } answers the API (api.js) for bytes sent along. A reply with an `error` the engine made has
-// `known` too when that is a known bug of the engine (known.js), or `refused` when the engine turned
-// the image down.
+// mark } answers the API (api.js) for bytes sent along. A `refused` reply means the decoder turned the image down.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parentPort, workerData } from "node:worker_threads";
-import { convertKey, key, makeDir, reportable, scoreOf } from "./cache.js";
+import { convertKey, key, makeDir, reportable, saves, scoreOf } from "./cache.js";
 import { convertImage } from "./convert.js";
 import { compress, convert, setWasmModule, trapped } from "./engine.js";
 import { kind, refuse } from "./images.js";
-import { finalBytes, marked } from "./marker.js";
+import { finalBytes, mark, marked } from "./marker.js";
 import { digest, previewName } from "./previews.js";
 import { save, shrink } from "./shrink.js";
 import { plain } from "./text.js";
@@ -47,10 +45,16 @@ function answer({ file, bytes: sent, target, format, out, mode, lint, committed,
   const input = key(bytes, target);
   try {
     const { output, outcome, score } = compress(bytes, target);
-    // the size the command will write, mark included, so the warning and the command agree
-    const final = finalBytes(bytes, { output, outcome });
-    const compressed = final.length;
-    const result = { input, original: bytes.length, compressed, outcome, score, output: key(output, target), outputSize: output.length };
+    // Cache only the unmarked bytes the API can actually write. A raw
+    // candidate without its orientation or profile can be another input
+    // in this same batch. A missed target is never a finished shrink.
+    const kept = finalBytes(bytes, { output, outcome }, false);
+    const final = outcome === "original" ? bytes : mark(kept);
+    const result = { input, original: bytes.length, compressed: final.length, outcome, score };
+    if (saves(outcome) && kept.length < bytes.length) {
+      result.output = key(kept, target);
+      result.outputSize = kept.length;
+    }
     if (preview && reportable(result, preview)) {
       try {
         makeDir(preview.dir);
@@ -89,9 +93,8 @@ function compressBytes(bytes, target, marking) {
   }
 }
 
-/** `reply` with `error` as a line says it, and what the engine says of it: `known`, a known bug (known.js), or `refused`. */
 function failed(reply, error) {
-  return { ...reply, error: plain(error), ...(error?.known && { known: error.known }), ...(error?.refused && { refused: true }) };
+  return { ...reply, error: plain(error), ...(error?.refused && { refused: true }) };
 }
 
 /**

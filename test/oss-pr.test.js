@@ -15,17 +15,17 @@ test("prepareOssPr filters before rounding and changes only qualifying images wi
   const photoBefore = readFileSync(join(dir, "public/photo.jpg"));
 
   try {
-    const strict = await prepareOssPr({ repoDir: dir, outDir: join(out, "strict"), minScore: 90 });
+    const strict = await prepareOssPr({ repoDir: dir, outDir: join(out, "strict"), minScore: 90.278 });
     assert.equal(strict.qualified.length, 0);
     assert.equal(strict.reviewHtml, null);
-    const dry = await prepareOssPr({ repoDir: dir, outDir: join(out, "dry"), minScore: 89.545 });
+    const dry = await prepareOssPr({ repoDir: dir, outDir: join(out, "dry"), minScore: 90.277 });
     assert.equal(dry.totalFound, 2);
     assert.deepEqual(dry.qualified.map((r) => r.path), ["src/assets/diagram.png"]);
     assert.ok(dry.reviewHtml && existsSync(dry.reviewHtml));
     const page = readFileSync(dry.reviewHtml, "utf8");
     assert.match(page, /id="command"[^>]+>npx oxlint-plugin-slimdeer --check</);
     assert.doesNotMatch(page, /npx oxlint-plugin-slimdeer src/);
-    assert.match(dry.prBody, /SSIMULACRA2 >= 89\.545\/100/);
+    assert.match(dry.prBody, /SSIMULACRA2 >= 90\.277\/100/);
     assert.match(dry.prBody, /- \[ \] Compare each image/);
     assert.doesNotMatch(dry.prBody, /I (?:have )?(?:visually )?(?:inspected|reviewed)|6-line|<!--/);
     assert.match(dry.prBody, /`src\/assets\/diagram\.png`/);
@@ -34,7 +34,7 @@ test("prepareOssPr filters before rounding and changes only qualifying images wi
     assert.deepEqual(readFileSync(join(dir, "src/assets/diagram.png")), diagramBefore);
     assert.deepEqual(readFileSync(join(dir, "public/photo.jpg")), photoBefore);
 
-    const applied = await prepareOssPr({ repoDir: dir, outDir: join(out, "apply"), minScore: 89.545, apply: true });
+    const applied = await prepareOssPr({ repoDir: dir, outDir: join(out, "apply"), minScore: 90.277, apply: true });
     assert.deepEqual(applied.applied, ["src/assets/diagram.png"]);
     const saved = readFileSync(join(dir, "src/assets/diagram.png"));
     assert.equal(marked(saved), true);

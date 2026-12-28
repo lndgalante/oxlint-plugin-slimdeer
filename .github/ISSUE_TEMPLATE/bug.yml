@@ -25,4 +25,4 @@ body:
     id: image
     attributes:
       label: The image
-      description: If you can share it, attach the image involved. If the engine itself fails on it ("a bug in HeyDeer's slimdeer engine"), report it at https://github.com/heydeer/slimdeer/issues as well.
+      description: If you can share it, attach the image involved. For an engine error, include the format and target and say whether it happens again with --jobs 1.

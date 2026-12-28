@@ -1,0 +1,171 @@
+namespace deer
+
+// The host holds the decoded reference, the most recent trial and a saved
+// file. The search here decides which trials to encode and which to keep.
+extern service Codec {
+    fn score(palette: [u32], indices: [u8]) -> f64 = "sd_score"
+    fn encode() -> u32 = "sd_encode"
+    fn trial(quality: u32) -> f64 = "sd_trial"
+    fn size() -> u32 = "sd_size"
+    fn save() = "sd_save"
+    fn optimize(original: u32) -> u32 = "sd_optimize"
+    fn result(outcome: u32, target: f64, score: f64) = "sd_result"
+}
+
+priv const ORIGINAL: u32 = 0
+priv const HIT: u32 = 1
+priv const MISS: u32 = 2
+priv const EXACT: u32 = 3
+priv const LOSSLESS: u32 = 4
+
+// Modes 0/1 shrink PNG/JPEG, 2/3 write WebP, 4/5 write AVIF.
+// Until both ends are known, advance by the expected points per quality
+// step. Then interpolate inside the bracket, shrinking it on every trial.
+priv fn rate(mode: u32, pixels: u32, size: u32, requested: f64) needs { Codec } {
+    let jpeg = mode == 1
+    let avif = mode >= 4
+    let target = requested
+    if target < 0.0 {
+        if avif { target = if mode == 5 { 62.3 } else { 81.0 } }
+        else if mode == 2 { target = 90.0 }
+        else { target = (72.3 - 3.2 * (pixels.to_f64() / 1e6).ln()).min(90.0) }
+    }
+    let start: i32 = if jpeg { 0 } else { -1 }
+    let lo = start
+    let hi: i32 = 101
+    let guess = if jpeg { target + 2.0 } else if avif { 49.0 + (target - 70.0) / 0.6 } else { target + 5.0 }
+    let q = std.num.clamp((guess + 0.5).to_i32(), lo + 1, 100)
+    let low: f64 = 0.0
+    let high: f64 = 0.0
+    let best: f64 = -1e9
+    let bytes = size
+    while hi - lo > 1 {
+        let score = Codec.trial(q.to_u32())
+        let length = Codec.size()
+        if score >= target {
+            hi = q
+            high = score
+        } else {
+            lo = q
+            low = score
+        }
+        if score >= target || (hi == 101 && score > best) {
+            bytes = length
+            best = score
+            Codec.save()
+        }
+        if jpeg && length >= size && score < target { break }
+        if hi - lo <= 1 { break }
+        let estimate = if lo != start && hi <= 100 {
+            lo.to_f64() + (target - low) * (hi - lo).to_f64() / (high - low)
+        } else {
+            // The score typically rises faster near high JPEG qualities.
+            let slope = if jpeg && q >= 78 { 1.2 } else { 0.55 }
+            q.to_f64() + (target - score) / slope
+        }
+        q = std.num.clamp((estimate + 0.5).to_i32(), lo + 1, hi - 1)
+    }
+    // Compare PNG's original pixels in lossless WebP to the lossy file.
+    if mode == 2 {
+        let score = Codec.trial(101)
+        if best < target || Codec.size() <= bytes {
+            Codec.save()
+            Codec.result(EXACT, target, score)
+            return
+        }
+    }
+    if jpeg && bytes >= size {
+        Codec.result(ORIGINAL, target, 100.0)
+    } else {
+        Codec.result(if best >= target { HIT } else { MISS }, target, best)
+    }
+}
+
+priv fn png(data: [u32], width: u64, height: u64, size: u32, requested: f64) needs { Codec } {
+    let indices = Vec.filled(data.len, 0u8)
+    let palette: [u32; 256] = [0; 256]
+    let colors: [Color; 256] = [Color {}; 256]
+    let exact_count = exact(data, mut palette, mut indices)
+    let target = requested
+    let outcome = EXACT
+    let best: f64 = -1e9
+    let bytes: u32 = 0
+    if exact_count > 0 {
+        if target < 0.0 { target = 90.0 }
+        let _ = Codec.score(palette[..exact_count], indices)
+        // Require 15% extra savings before giving up a lossless palette.
+        bytes = (Codec.encode().to_f64() * 0.85).to_u32()
+        best = 100.0
+        Codec.save()
+    }
+    if exact_count == 0 || (exact_count > 4 && target < 100.0) {
+        let (points, clear, flat) = histogram(data)
+        let strength: i32 = 0
+        let lo: u64 = 1
+        let hi: u64 = if exact_count > 0 { exact_count } else { 257 }
+        let low: f64 = 0.0
+        let high: f64 = 100.0
+        let limit: u64 = if exact_count > 0 { std.num.clamp(hi / 3, 2, hi - 1) } else { 256 }
+        for step: u64 in 0..5 {
+            let count = quantize(mut points, limit - clear, mut colors, mut palette)
+            if clear != 0 {
+                palette[count] = 0
+                colors[count] = feature(0)
+                count += 1
+            }
+            // Reduce diffusion for the second trial, turning it off on
+            // flat art. Keep a successful mode for smaller palette trials.
+            let first = step == 0 && exact_count == 0
+            let top: f64 = -1e9
+            let start: u64 = if first { 0 } else { 1 }
+            for variant in start..3 {
+                let d = strength
+                if first { d = [12i32, if flat { 0 } else { 8 }, 14][variant] }
+                remap(data, width, height, colors[..count], d, flat, mut indices)
+                let score = Codec.score(palette[..count], indices)
+                if target < 0.0 { target = (score - 0.5).clamp(0.0, 90.0) }
+                if score >= target || score > best {
+                    let length = Codec.encode()
+                    if best < target || length < bytes {
+                        bytes = length
+                        best = score
+                        outcome = if score >= target { HIT } else { MISS }
+                        Codec.save()
+                    }
+                }
+                if score >= target || score > top {
+                    top = score
+                    strength = d
+                }
+                if !first || (variant == 1 && top >= target) { break }
+            }
+            if top >= target {
+                hi = limit
+                high = top
+            } else {
+                lo = limit
+                low = top
+            }
+            if hi == 257 || hi - lo <= 1 || high - target < 0.2 { break }
+            // Predict from the quality margin until a miss brackets the
+            // target. Then interpolate strictly between the two bounds.
+            let guess = if lo == 1 {
+                hi.to_f64() * (100.0 - high) / (100.0 - target)
+            } else {
+                lo.to_f64() + (hi - lo).to_f64() * (target - low) / (high - low)
+            }
+            limit = std.num.clamp((guess + 0.5).to_u64(), lo + 1, hi - 1)
+        }
+    }
+    if Codec.optimize(0) >= size {
+        outcome = if Codec.optimize(1) < size { LOSSLESS } else { ORIGINAL }
+        best = 100.0
+    }
+    Codec.result(outcome, target, best)
+}
+
+@export("sd_run")
+pub fn run(data: [u32], w: u32, h: u32, size: u32, target: f64, mode: u32) needs { Codec } {
+    if mode != 0 { rate(mode, w * h, size, target) }
+    else { png(data, w.to_u64(), h.to_u64(), size, target) }
+}

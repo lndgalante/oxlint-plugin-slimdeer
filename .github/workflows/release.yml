@@ -65,6 +65,7 @@ jobs:
             *) grep -qF "## $version (2" CHANGELOG.md || { echo "Date $version in CHANGELOG.md, like: ## $version ($(date -u +%F))"; exit 1; } ;;
           esac
       - run: npm ci
+      - run: node scripts/check-engine.js
       - run: npm test
       - run: npm run check:package
 

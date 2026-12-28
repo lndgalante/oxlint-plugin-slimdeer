@@ -7,7 +7,6 @@ import { cacheDir, convertKey, FLOOR, key, readFirst, reportable, saves, valid }
 import { compress, convert } from "./engine.js";
 import { turnedOff } from "./frameworks.js";
 import { dimensions, kind, refuse } from "./images.js";
-import { knownFailure, knownLine } from "./known.js";
 import { finalBytes, grayProfile, holdsDiagram, losesProfile, marked, turned } from "./marker.js";
 import { THRESHOLDS } from "./options.js";
 import { physical, within } from "./paths.js";
@@ -101,7 +100,7 @@ export function rootOf(image) {
  *   prints after "→ output: ", the sizes of the image and the copy, baseOf() the image, `sameFormat` the
  *   image's own shrink, { compressed (mark included, as the command would write it), outcome, score },
  *   and `diagram` when the image holds an editable one, which the copy lacks (marker.js);
- * - "left", with { reason }, why it wrote nothing, a known bug of the engine included (known.js);
+ * - "left", with { reason }, why it wrote nothing;
  * - in sibling mode, "already" when `output` holds these very bytes, and "inTheWay" when anything else
  *   is there (another file, a folder, a link).
  * Throws why slimdeer can't take the image (images.js refuse()), an engine bug, or why `output`
@@ -124,11 +123,8 @@ export function convertImage(input, output, { format, target, mode, reviewed }) 
 
   const folders = [...new Set([cacheDir(rootOf(input)), cacheDir(projectRoot(process.cwd(), process.cwd()))])];
   // The image's own shrink, as the lint or --check measured it: its size, outcome and score are all a
-  // copy needs of it, so the engine searches for it only when the cache lacks it. A known bug of the
-  // engine is a reason, as the engine turning the image down is (known.js).
+  // copy needs of it, so the engine searches for it only when the cache lacks it.
   const ownEntry = readFirst(key(bytes, target), { original: bytes.length }, ...folders);
-  const bug = knownFailure(ownEntry, bytes, target);
-  if (bug) return { status: "left", reason: knownLine(bug, target, { writes: true }) };
   let sameFormat = ownEntry && valid(ownEntry, bytes.length) && ownEntry.outcome !== "output" ? { compressed: ownEntry.compressed, outcome: ownEntry.outcome, score: ownEntry.score } : null;
   const reused = sameFormat && cachedCopyPreview(bytes, format, target, sameFormat, folders, output);
   let equal;
@@ -137,13 +133,7 @@ export function convertImage(input, output, { format, target, mode, reviewed }) 
     ({ equal, copy } = reused);
   } else {
     if (!sameFormat) {
-      let shrunk;
-      try {
-        shrunk = compress(bytes, target);
-      } catch (error) {
-        if (error.known) return { status: "left", reason: knownLine(error.known, target, { writes: true }) };
-        throw error;
-      }
+      const shrunk = compress(bytes, target);
       sameFormat = { compressed: finalBytes(bytes, shrunk).length, outcome: shrunk.outcome, score: shrunk.score };
     }
     equal = equalTarget(target, sameFormat);
@@ -157,7 +147,6 @@ export function convertImage(input, output, { format, target, mode, reviewed }) 
       copy = convert(bytes, format, equal);
     } catch (error) {
       if (error.refused) return { status: "left", reason: error.message };
-      if (error.known) return { status: "left", reason: knownLine(error.known, equal, { format, writes: true }) };
       throw error;
     }
   }

@@ -11,7 +11,7 @@
   <a href="https://github.com/lndgalante/oxlint-plugin-slimdeer/actions/workflows/ci.yml"><img src="https://github.com/lndgalante/oxlint-plugin-slimdeer/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
 </p>
 
-Slimdeer measures how much smaller a PNG or JPEG could be and shows you the result before you decide what to keep. The [GitHub Action](#ci) reports savings on pull requests in any repository. The [oxlint](https://oxc.rs/docs/guide/usage/linter) and [ESLint](#quick-start-with-eslint) plugins point to the line of code that uses the image. Checks run locally with [HeyDeer's open-source WebAssembly engine](https://github.com/heydeer/slimdeer). They upload nothing and leave images unchanged.
+Slimdeer measures how much smaller a PNG or JPEG could be and shows you the result before you decide what to keep. The [GitHub Action](#ci) reports savings on pull requests in any repository. The [oxlint](https://oxc.rs/docs/guide/usage/linter) and [ESLint](#quick-start-with-eslint) plugins point to the line of code that uses the image. Checks use the bundled [Blood engine](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/engine/README.md). It runs locally in WebAssembly. See the [engine and Oxlint benchmarks](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/bench/engines/README.md) for timings, memory and savings. Checks upload nothing and leave images unchanged.
 
 **[Check screenshots in pull requests](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/check-screenshots-in-pull-requests.md)** · [Copy the workflow](#ci) · [Compare five example images](https://lndgalante.github.io/oxlint-plugin-slimdeer/) · [Set up editor warnings](#quick-start-with-oxlint)
 
@@ -33,7 +33,7 @@ Open the local review page to compare the proposed files with the originals.
 npx oxlint-plugin-slimdeer --review --open
 ```
 
-Add `--serve` to change the quality and apply selected changes in the browser. For editor warnings, preview the setup with `npx oxlint-plugin-slimdeer --init`. Add `--write` when you're ready to configure the linter. This independent project uses HeyDeer's MIT-licensed engine.
+Add `--serve` to change the quality and apply selected changes in the browser. For editor warnings, preview the setup with `npx oxlint-plugin-slimdeer --init`. Add `--write` when you're ready to configure the linter. This project maintains its own compression search in [Blood](https://blood-lang.org/) and uses the codecs and perceptual scoring from [HeyDeer's slimdeer](https://github.com/heydeer/slimdeer).
 
 ![The command's review page in a browser: public/hero.png, an arcade stick, split by a divider into before (509 kB) and after (151 kB), with "Quality 87/100: looks the same side by side" and Fit, 100% and 200% buttons. The bar at the bottom says "5 of 5 images ticked: could save 723 kB (1.0 MB → 317 kB, 70% smaller)" above the command that shrinks them and a Copy button](https://raw.githubusercontent.com/lndgalante/oxlint-plugin-slimdeer/main/docs/images/review.png)
 
@@ -44,9 +44,9 @@ Here’s part of the [terminal report](#check-without-a-linter) for the example 
 ```
 …
 public/photo.jpg: could be 64% smaller (235 kB → 85 kB, quality 76/100: looks close, with differences you might spot side by side)
-src/assets/diagram.png: could be 75% smaller (248 kB → 63 kB, quality 90/100: looks identical)
-public/hero.png: could be 70% smaller (509 kB → 151 kB, quality 87/100: looks the same side by side)
-slimdeer: 5 images could be 723 kB smaller (1.0 MB → 317 kB, 70% smaller). Images unchanged.
+src/assets/diagram.png: could be 75% smaller (248 kB → 62 kB, quality 90/100: looks identical)
+public/hero.png: could be 77% smaller (509 kB → 115 kB, quality 86/100: looks the same side by side)
+slimdeer: 5 images could be 761 kB smaller (1.0 MB → 279 kB, 73% smaller). Images unchanged.
 ```
 
 **Maintain a documentation site?** [Try the read-only check for 30 days](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/showcase.md#try-the-check-for-30-days) and tell us which screenshots you actually changed.
@@ -203,12 +203,12 @@ src/App.jsx:15:16: photo.jpg could be 64% smaller (235 kB → 85 kB) and look cl
 After the warnings, the rule sums them up, each image once, biggest saving first (here in `example/`, shortened):
 
 ```
-slimdeer: 4 flagged images could be 718 kB smaller in all (1.0 MB → 310 kB, 70% smaller):
+slimdeer: 4 flagged images could be 756 kB smaller in all (1.0 MB → 271 kB, 74% smaller):
   image                           now    after   saves  quality
-  public/hero.png              509 kB → 151 kB  359 kB       87
-  src/assets/diagram.png       248 kB →  63 kB  185 kB       90
+  public/hero.png              509 kB → 115 kB  394 kB       86
+  src/assets/diagram.png       248 kB →  62 kB  186 kB       90
   public/photo.jpg             235 kB →  85 kB  150 kB       76
-  src/assets/crystal-ball.png   35 kB →  11 kB   24 kB       87
+  src/assets/crystal-ball.png   35 kB → 8.9 kB   27 kB       86
 …
 slimdeer: to see the 4 flagged images before and after on one page first (1 below quality 80), run: npx oxlint-plugin-slimdeer --review --flagged --lint-id …
 slimdeer: to shrink the 4 flagged images in place (lossy, so commit first), run: npx oxlint-plugin-slimdeer --flagged --lint-id …
@@ -233,7 +233,7 @@ npx oxlint-plugin-slimdeer --check --format webp           # which images are wo
 npx oxlint-plugin-slimdeer --format webp public/hero.png   # write public/hero.webp
 ```
 
-On this repository's example app, three of five images came out 32% smaller as WebP than shrunk as PNG, while the photo gained only 3%, so it depends on the image. Skip it where a framework or CDN already converts, and keep share images, icons and email images as PNG or JPEG. [WebP and AVIF guide](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/webp-avif.md)
+On this repository’s example app, three of five images cleared the extra savings thresholds. At matched quality they totaled 118 kB as WebP and 186 kB as PNG. Skip it where a framework or CDN already converts, and keep share images, icons and email images as PNG or JPEG. [WebP and AVIF guide](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/webp-avif.md)
 
 ## For coding agents
 
@@ -253,7 +253,7 @@ The installer, [skills](https://github.com/vercel-labs/skills), needs Node 22.20
 
 The rule reads imports, `require`, `new URL(…, import.meta.url)`, JSX `src` and `srcSet`, CSS `url()` in inline styles and CSS-in-JS, and strings that start with `./`, `../`, `/` or an alias like `@/`. Under oxlint it sees the script parts of Vue, Svelte and Astro files; under ESLint with their parsers (vue-eslint-parser, say), the markup too. Images named only from CSS files, HTML, Markdown or markup get no warning, but the summary lists them, and `--check` and `--review` include them.
 
-An image is flagged when it could be at least 4 KiB and 10% smaller. By default the rule picks a quality per image, about what TinyPNG would give it, and never below 70, where it calls a result "visibly different". A score in the 70s means "close, with differences you might spot side by side": look at those on the review page first. [What it flags, and what it skips](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/rules/compressible-image.md#what-it-flags)
+An image is flagged when it could be at least 4 KiB and 10% smaller. By default the rule picks a quality target between 70 and 90 for each image. A score in the 70s means "close, with differences you might spot side by side": look at those on the review page first. [What it flags, and what it skips](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/rules/compressible-image.md#what-it-flags)
 
 ## Editors
 
@@ -324,7 +324,7 @@ With ESLint's recommended config, set the rule again in a config object after it
 - [CI and pull requests](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/ci.md), [frameworks](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/frameworks.md), [WebP and AVIF](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/webp-avif.md), [questions](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/faq.md) and the [roadmap to 1.0.0](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/roadmap.md).
 - Also: [CHANGELOG.md](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/CHANGELOG.md), [FINDINGS.md](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/FINDINGS.md) (design notes) and [CONTRIBUTING.md](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/CONTRIBUTING.md).
 
-This plugin is a separate project from slimdeer. Report problems with the rule or the command in [this repository's issues](https://github.com/lndgalante/oxlint-plugin-slimdeer/issues); an image the engine stops on again on a second run goes to [slimdeer's issues](https://github.com/heydeer/slimdeer/issues). Questions and ideas go to [Discussions](https://github.com/lndgalante/oxlint-plugin-slimdeer/discussions). Formerly named oxlint-plugin-pngdeer, until 0.5.0: [moving to the new name](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/migration.md#moving-from-oxlint-plugin-pngdeer).
+Report problems with the engine, rule, or command in [this repository's issues](https://github.com/lndgalante/oxlint-plugin-slimdeer/issues). Include the package version, the command and a sample image you can share. Questions and ideas go to [Discussions](https://github.com/lndgalante/oxlint-plugin-slimdeer/discussions). Formerly named oxlint-plugin-pngdeer, until 0.5.0: [moving to the new name](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/migration.md#moving-from-oxlint-plugin-pngdeer).
 
 ## Showcase
 
@@ -341,4 +341,4 @@ Using the rule or the command in a real project? We'd like to feature more. [Sha
 
 ## License
 
-[MIT](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/LICENSE). The engine's dependencies keep their own licenses ([engine/THIRD_PARTY_LICENSES.txt](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/engine/THIRD_PARTY_LICENSES.txt)), and [engine/README.md](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/engine/README.md) says where the engine comes from. The example images keep theirs ([example/SOURCES.md](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/example/SOURCES.md)), and the MIT license doesn't cover the showcase images. JPEG output is encoded with mozjpeg: this software is based in part on the work of the Independent JPEG Group. AVIF output is encoded with libaom, under the BSD-2-Clause license and the Alliance for Open Media Patent License 1.0, with parts of it under BSD-3-Clause and MIT.
+[MIT](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/LICENSE). The engine's dependencies keep their own licenses ([Blood notices](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/engine/BLOOD_LICENSE.txt) and [engine/THIRD_PARTY_LICENSES.txt](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/engine/THIRD_PARTY_LICENSES.txt)), and [engine/README.md](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/engine/README.md) says where the engine comes from. The example images keep theirs ([example/SOURCES.md](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/example/SOURCES.md)), and the MIT license doesn't cover the showcase images. JPEG output is encoded with mozjpeg: this software is based in part on the work of the Independent JPEG Group. AVIF output is encoded with libaom, under the BSD-2-Clause license and the Alliance for Open Media Patent License 1.0, with parts of it under BSD-3-Clause and MIT.

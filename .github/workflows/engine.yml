@@ -3,9 +3,9 @@ name: Engine build
 on:
   push:
     branches: [main]
-    paths: ["engine/**", "scripts/engine/**", "scripts/build-engine.js", "scripts/check-engine.js", ".github/workflows/engine.yml"]
+    paths: ["engine/**", "scripts/engine/**", "src/blood.js", "src/engine.js", "scripts/build-engine.js", "scripts/check-engine.js", ".github/workflows/engine.yml"]
   pull_request:
-    paths: ["engine/**", "scripts/engine/**", "scripts/build-engine.js", "scripts/check-engine.js", ".github/workflows/engine.yml"]
+    paths: ["engine/**", "scripts/engine/**", "src/blood.js", "src/engine.js", "scripts/build-engine.js", "scripts/check-engine.js", ".github/workflows/engine.yml"]
   workflow_dispatch:
 
 permissions:

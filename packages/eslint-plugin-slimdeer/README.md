@@ -1,6 +1,6 @@
 # eslint-plugin-slimdeer
 
-An ESLint 9 and 10 flat-config plugin that flags PNG and JPEG images that could be at least 4 KiB and 10% smaller at about the same visual quality. Everything runs locally in WebAssembly ([slimdeer](https://github.com/heydeer/slimdeer)) — nothing is uploaded and linting never modifies your images.
+An ESLint 9 and 10 flat-config plugin that flags PNG and JPEG images that could be at least 4 KiB and 10% smaller at about the same visual quality. The [Blood engine](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/engine/README.md) runs locally in WebAssembly. Linting leaves images untouched and uploads nothing.
 
 This package is the thin ESLint-named entry point for [`oxlint-plugin-slimdeer`](https://github.com/lndgalante/oxlint-plugin-slimdeer): same rule (`slimdeer/compressible-image`), same `configs.recommended`, same cache, and the same CLI, here named `eslint-plugin-slimdeer` (`--review`, `--check`, `--flagged`, `--format webp|avif`).
 

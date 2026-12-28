@@ -1,0 +1,13 @@
+{
+  "blood": {
+    "version": "0.0.25",
+    "sha256": "0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84"
+  },
+  "slimdeer": {
+    "repository": "https://github.com/heydeer/slimdeer",
+    "revision": "38ce560d4ac3016118799db8499487433bfd5d9b",
+    "tag": "v0.3.1",
+    "sha256": "303370ce54eabc7cf0c219014b4663a5b1855d5b0e7193b4829b63d87711d76c",
+    "cargoLockSha256": "a1677c50177002121d238f5e5ec48e576a93aa4282994bbf890d5e619955c57e"
+  }
+}

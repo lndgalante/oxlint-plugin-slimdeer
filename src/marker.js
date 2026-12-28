@@ -61,16 +61,6 @@ export function keepMetadata(input, output) {
   return type === "png" ? keepChunks(input, keepOrientation(input, output)) : output;
 }
 
-/**
- * Whether keepMetadata() may make the command's file for `bytes` larger than the engine's: a PNG with
- * one of the CHUNKS chunks before its image data. A JPEG's density takes no room of its own. Sizes
- * measured before it did (cache.js FORMAT 3) still count for any other image, but those changed() names.
- */
-export function restores(bytes) {
-  if (kind(bytes) !== "png") return false;
-  return Object.keys(CHUNKS).some((chunk) => pngChunk(bytes, chunk)?.length === CHUNKS[chunk]);
-}
-
 /** Whether the image `bytes` is a PNG with a chunk that holds a diagram (diagrams()). */
 export function holdsDiagram(bytes) {
   return kind(bytes) === "png" && diagrams(bytes).length > 0;

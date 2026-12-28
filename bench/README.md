@@ -1,6 +1,10 @@
 # Benchmark
 
+For the current [engine comparison](engines/README.md), we benchmark Blood against the original Slimdeer 0.3.1 and a C prototype compiled by FTLC. It measures in-memory compression, full Oxlint runs with an empty and populated cache, and a lint after one image changes.
+
 Run `npm run bench:startup` for a separate offline test of the packaged CLI. It installs the local tarball in three empty projects with fresh npm caches, then times a first and cached `npm exec` check of the example diagram at target 90 and a review after those checks. The JSON reports wall time in milliseconds, including npm and Node startup. This excludes the registry download, opening the browser and reviewer time. It verifies the measured result, cache reuse, the review command and the unchanged original each time.
+
+On the same M3 Max used for the [Blood benchmarks](engines/README.md), the local package was 1,841,279 bytes compressed and 5,895,577 bytes installed. The [three runs](engines/startup.json) on Node 26.15.1 had medians of 243 ms for installation, 2,399 ms for the first check and 211 ms for a cached check. A review from that cache took 218 ms.
 
 ## Lint performance
 
@@ -36,7 +40,9 @@ Each row is one command run in the app:
 
 Peak memory is the whole process's, read from `/usr/bin/time` on macOS and Linux. It includes the plugin's worker threads. The worker budget estimates a quarter of the machine's memory, up to 4 GB; one image can exceed that estimate.
 
-## Results
+## Historical results
+
+The following measurements used earlier releases. The [Blood comparison](engines/README.md) covers the current engine on the same generated apps and on assets from public projects.
 
 `medium`, oxlint-plugin-slimdeer 0.6.5 (with slimdeer 0.3.1 + AVIF WASM, the quality-70 floor, and early worker termination), on an Apple M3 Max (16 cores, 52 GB), macOS 26 (Darwin 25.6.0), Node 26.13.0, oxlint 1.90.0 and ESLint 10.14.0:
 

@@ -8,7 +8,7 @@ export interface CompressibleImageOptions {
   /** ...and of at least this percent of the file. Default 10. */
   minSavedPercent?: number;
   /**
-   * The SSIMULACRA2 score to keep, 0-100, or "auto" (about TinyPNG's quality). Default "auto".
+   * The SSIMULACRA2 score to keep, 0-100, or "auto" (per image, between 70 and 90). Default "auto".
    * The flagged list identifies the measured bytes at this target even if the CLI overrides it.
    */
   target?: "auto" | number;

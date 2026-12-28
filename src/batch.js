@@ -6,10 +6,10 @@ import { availableParallelism, totalmem } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { threadId } from "node:worker_threads";
-import { belowFloor, changed, convertKey, earlierKey, entryKind, floored, key, legacyKey, read, readFirst, reportable, RUN, valid, write } from "./cache.js";
+import { convertKey, entryKind, floored, key, read, readFirst, reportable, RUN, write } from "./cache.js";
 import { wasmModule } from "./engine.js";
 import { dimensions, kind, unsupported } from "./images.js";
-import { marked, restores } from "./marker.js";
+import { marked } from "./marker.js";
 import { THRESHOLDS } from "./options.js";
 import { physical } from "./paths.js";
 import { prune, wrote } from "./previews.js";
@@ -29,9 +29,8 @@ const HEARTBEAT_MS = STALE_MS / 6;
 
 /**
  * Computes every file of `request` ({ dir, failures = dir, target, files, spare }) not cached yet,
- * into `dir`, what slimdeer fails on into `failures` but for a known bug of its engine (known.js):
- * { computed, cached, skipped, failed, declined, ms }, `computed` counting the images a known bug
- * keeps from being measured too, and `declined` the images computed that the quality floor alone
+ * into `dir`, what slimdeer fails on into `failures`. Resolves { computed, cached, skipped, failed,
+ * declined, ms }, with `declined` counting the images that the quality floor alone
  * kept from being reported (cache.js floored(), by the request's minSavedBytes and minSavedPercent,
  * the rule's defaults if it has none). Once the batch holds the lock, `onStart(total, folders)` hears
  * how many images go to the engine, if any, and the folders their results go into, and
@@ -67,8 +66,7 @@ export async function fillAll(requests, progress = () => {}, onStart = () => {})
  * job's `worth`, as worker.js takes it). Skips what `failures` holds already, and writes
  * entries there alone, as a committed cache folder never holds them: { format, original, compressed,
  * outcome, score, target (as the engine reports it) }; { format, original, skipped } for an image the
- * engine turns down in its own words; { format, skipped, failed: true } when it fails, with `known`
- * naming a known bug of the engine (known.js), which counts as computed. Under each folder's lock
+ * engine turns down in its own words; { format, skipped, failed: true } when it fails, for this run alone. Under each folder's lock
  * for copies, `onStart(total)` hears how many images go to the engine, if any, and
  * `progress(done, total, { file, request })` each one finished. Resolves and rejects as fillAll() does.
  */
@@ -155,10 +153,6 @@ async function measure(requests, progress, onStart) {
         counts.skipped++;
         continue;
       }
-      if (carried(bytes, k, target, dir, failures)) {
-        counts.cached++;
-        continue;
-      }
       queued.add(id);
       const type = kind(bytes);
       const [w, h, f] = type ? dimensions(bytes, type) : [0, 0, 1];
@@ -186,16 +180,9 @@ async function measure(requests, progress, onStart) {
       return 0;
     }
     if (result.error) {
-      // a known bug of the engine is slimdeer's answer for that image, as a miss is: measured again,
-      // on any machine, it would fail again (known.js), so it goes where results go. Any other failure
-      // counts for this run alone (cache.js read()), whose readers say why the image is missing.
-      if (result.known) {
-        write(dir, k, { skipped: result.error, failed: true, known: result.known });
-        counts.computed++;
-      } else {
-        write(failures, k, { skipped: result.error, failed: true, run: RUN });
-        fail(file, result.error);
-      }
+      // An allocation failure can be transient. Retry on the next run.
+      write(failures, k, { skipped: result.error, failed: true, run: RUN });
+      fail(file, result.error);
       return 0;
     }
     if (result.previewHash) request.rendered?.set(k, result.previewHash);
@@ -210,11 +197,11 @@ async function measure(requests, progress, onStart) {
       if (request.keep && result.previewHash) {
         write(failures, k, { ...entry, previewHash: result.previewHash });
         // the lint copies this entry to a committed folder that lost its own, so it needs the output's too
-        if (result.output !== k) write(failures, result.output, { original: result.outputSize, outcome: "output" });
+        if (result.output && result.output !== k) write(failures, result.output, { original: result.outputSize, outcome: "output" });
         wrote(request.keep, entry.compressed);
       }
     }
-    if (result.output !== k) write(dir, result.output, { original: result.outputSize, outcome: "output" });
+    if (result.output && result.output !== k) write(dir, result.output, { original: result.outputSize, outcome: "output" });
     if (floored(entry, request.target, thresholds(request))) counts.declined++;
     return saving(request, entry);
   };
@@ -283,9 +270,8 @@ async function convertAll(requests, progress, onStart) {
       write(failures, k, { format, original: size, skipped: result.error });
       counts.skipped++;
     } else {
-      // a panic, kept as fill() keeps one: for good when it's a known bug, else for this run alone
-      write(failures, k, { format, skipped: result.error, failed: true, ...(result.known ? { known: result.known } : { run: RUN }) });
-      counts[result.known ? "computed" : "failed"]++;
+      write(failures, k, { format, skipped: result.error, failed: true, run: RUN });
+      counts.failed++;
     }
   };
 
@@ -317,27 +303,6 @@ function saving(request, entry) {
 /** A request's thresholds, the rule's defaults if it has none. */
 function thresholds({ minSavedBytes = THRESHOLDS.minSavedBytes, minSavedPercent = THRESHOLDS.minSavedPercent }) {
   return { minSavedBytes, minSavedPercent };
-}
-
-/**
- * Copies an earlier version's result for `bytes` at `target` to its key `k` now, where what changed
- * since changes nothing for this image, so an upgrade measures again only the images it changes: the
- * result 0.6.0 to 0.6.9 kept (cache.js FORMAT 3), unless the command now keeps chunks of this PNG
- * (marker.js restores()) or even 0.7.0's no longer holds (cache.js changed()); else, at the automatic
- * target, 0.5.0's, unless the quality floor (engine.js) turns it down. Whether it did. (A new engine leaves nothing to carry: remove it then.)
- */
-function carried(bytes, k, target, dir, failures) {
-  if (changed(bytes) || restores(bytes)) return false;
-  let old = readFirst(earlierKey(bytes, target), { original: bytes.length }, dir, failures);
-  if (!old && target === undefined) {
-    old = readFirst(legacyKey(bytes), { original: bytes.length }, dir, failures);
-    if (old && belowFloor(old)) return false;
-  }
-  // what --check would call an invalid measurement (measure.js) is measured again instead
-  if (!old || !valid(old, bytes.length)) return false;
-  const { original, compressed, outcome, score } = old;
-  write(dir, k, outcome === "output" ? { original, outcome } : { original, compressed, outcome, score });
-  return true;
 }
 
 /**
@@ -398,8 +363,7 @@ export async function pool(jobs, { done, skip = () => false, spare = 0, workers 
         const reply = await ask(self.worker, job.message);
         // An engine that stops on an image (out of memory or a bug) may only have been short of memory
         // then, next to the others: tried once more, alone (no budget fits its peak) and on a fresh
-        // engine, before its failure counts. A known bug's too: out of memory, a PNG that fades to
-        // transparent stops as that bug does (known.js).
+        // engine, before its failure counts.
         if (reply.trapped && reply.error && !job.again) todo.unshift({ ...job, again: true, peak: Infinity });
         else done(job, reply);
         // a panicked engine keeps what that image used, and may fail the next ones (worker.js)

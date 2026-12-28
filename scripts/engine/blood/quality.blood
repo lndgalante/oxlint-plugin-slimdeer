@@ -1,0 +1,116 @@
+namespace deer
+
+@derive(Copy)
+priv struct Best {
+    score: f64 = -1e9
+    bytes: u32 = 0
+    outcome: u32 = MISS
+    vp8l: u32 = 0
+}
+
+// Prefer the smallest file that reaches the target. If nothing reaches
+// it, keep the best-scoring miss. Neither scores nor sizes are monotonic.
+priv fn better(best: Best, score: f64, length: u32, target: f64) -> bool {
+    if score < target { return score > best.score }
+    best.score < target || length < best.bytes || (length == best.bytes && score > best.score)
+}
+
+// Encode a single candidate at a time to bound memory. The first five
+// updates use the measured slope or a prior. Bisect after that so even a
+// completely flat response reaches adjacent bounds in at most 13 trials.
+priv fn bracket(mut best: Best, mode: u32, setting: u32, size: u32, target: f64, start: i32) -> i32 needs { Codec } {
+    let jpeg = mode == 1
+    // Quality zero is invalid for mozjpeg. WebP and AVIF can use it.
+    let bottom: i32 = if jpeg { 0 } else { -1 }
+    let lo = bottom
+    let hi: i32 = 101
+    let q = std.num.clamp(start, lo + 1, 100)
+    let low: f64 = 0.0
+    let high: f64 = 0.0
+    let steps: u32 = 0
+    let previous: i32 = -1
+    let last: f64 = 0.0
+    while hi - lo > 1 {
+        let score = Codec.trial(q.to_u32(), setting)
+        let length = Codec.size()
+        if better(best, score, length, target) {
+            best = Best { score, bytes: length, outcome: if score >= target { HIT } else { MISS } }
+            Codec.save()
+        }
+        if score >= target {
+            hi = q
+            high = score
+        } else {
+            lo = q
+            low = score
+        }
+        // If a lossless palette is already less than half the first
+        // lossy candidate, try the lowest quality before refining. Stop
+        // when even that is at least 10% larger than the palette.
+        let much_larger = best.vp8l == 1 && length.to_f64() >= 2.0 * best.bytes.to_f64()
+        if much_larger && score < target { break }
+        if best.vp8l == 1 && q == 0 && length.to_f64() >= 1.1 * best.bytes.to_f64() { break }
+        if jpeg && length >= size && score < target { break }
+        if hi - lo <= 1 { break }
+        steps += 1
+        let estimate = if much_larger && steps == 1 {
+            0.0
+        } else if steps > 5 {
+            ((hi + lo) / 2).to_f64()
+        } else if lo != bottom && hi <= 100 {
+            lo.to_f64() + (target - low) * (hi - lo).to_f64() / (high - low)
+        } else {
+            let slope = if jpeg && q >= 78 { 1.2 } else if mode >= 4 { 0.6 } else { 0.55 }
+            // WebP's response to a quality step varies widely by image.
+            if (mode == 2 || mode == 3) && previous >= 0 {
+                let measured = (score - last) / (q - previous).to_f64()
+                if measured > 0.0 { slope = measured.clamp(0.12, 1.5) }
+            }
+            q.to_f64() + (target - score) / slope
+        }
+        previous = q
+        last = score
+        q = std.num.clamp((estimate + 0.5).to_i32(), lo + 1, hi - 1)
+    }
+    hi
+}
+
+priv fn rate(mode: u32, pixels: u32, size: u32, target: f64, mut best: Best) needs { Codec } {
+    if mode == 1 {
+        let _ = bracket(mut best, mode, 0, size, target, (target + 2.5).to_i32())
+        if best.bytes >= size { best = Best { outcome: ORIGINAL, score: 100.0, bytes: size } }
+    } else if mode >= 4 {
+        // Search directly at 10-bit speed 4 on small images, then compare
+        // screen content tools, 8-bit and speed 2 near that quality. On
+        // larger images scout at speed 8 and refine at speed 4.
+        let small = pixels <= 500000
+        let start = (49.5 + (target - 62.3) / 0.6).clamp(10.0, 90.0).to_i32()
+        let q = bracket(mut best, mode, if small { 1 } else { 0 }, size, target, start)
+        // A miss returns 101, outside the quality scale. Begin the next
+        // setting no higher than 99. Its last two scores can reverse.
+        let refine = std.num.clamp(q - 1, 0, 99)
+        if small {
+            for setting: u32 in 2..5 {
+                let _ = bracket(mut best, mode, setting, size, target, refine)
+            }
+        } else {
+            let _ = bracket(mut best, mode, 1, size, target, refine)
+        }
+    } else {
+        // Every lossy trial includes the same compressed alpha plane.
+        // If it alone exceeds our winning palette, skip the VP8 search.
+        if mode != 2 || (target < 100.0 && (best.bytes == 0 || Codec.minimum() < best.bytes)) {
+            let _ = bracket(mut best, mode, 0, size, target, (target + 5.5).to_i32())
+        }
+        // Flat fills and smooth gradients can be very small in VP8L,
+        // even when an indexed version cannot meet the quality target.
+        if mode == 2 && best.outcome != EXACT {
+            let score = Codec.trial(100, 1)
+            let length = Codec.size()
+            if better(best, score, length, target) {
+                best = Best { score, bytes: length, outcome: EXACT, vp8l: 1 }
+                Codec.save()
+            }
+        }
+    }
+}

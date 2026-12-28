@@ -1,0 +1,23 @@
+{
+  "source": {
+    "repository": "https://github.com/heydeer/slimdeer.git",
+    "revision": "38ce560d4ac3016118799db8499487433bfd5d9b",
+    "tag": "v0.3.1",
+    "cargoLockSha256": "a1677c50177002121d238f5e5ec48e576a93aa4282994bbf890d5e619955c57e",
+    "note": "heydeer/slimdeer main at eafae5e, which heydeer.ai deploys, compiles the same WebAssembly sources from the same Cargo.lock."
+  },
+  "build": { "package": "slimdeer-wasm", "features": ["avif"] },
+  "outputIdentity": "ad2351d25459d45c",
+  "verification": { "runUrl": "https://github.com/lndgalante/oxlint-plugin-slimdeer/actions/runs/43168095056", "recipeRevision": "605cd8341a133fd53bc0c944074488774dee3cce", "cleanBuilds": 2, "matchesVendored": true },
+  "observedProducers": {
+    "rustc": "1.99.1 (58cf8f9c3 2026-10-13)",
+    "clang": "23.1.0-wasi-sdk (https://github.com/llvm/llvm-project 895aa2c896ada719451be2e3673c83da8ddf1141)",
+    "walrus": "0.27.2",
+    "wasm-bindgen": "0.2.129 (165586f85)"
+  },
+  "files": {
+    "slimdeer_wasm_bg.wasm": "42eac0c5b6eaada24c0137b6fa180d4c8dc53752dee01c3faef745c00f16a0a9",
+    "slimdeer_wasm.js": "4e7d7b2fa503072522e64d535ed107a170e3b50a3276ceb522d714cbe5467274",
+    "THIRD_PARTY_LICENSES.txt": "c87ddc19882afc2246fded2d13cdb27565079635f8787b46a0b1b7bea7aec8be"
+  }
+}

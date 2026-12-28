@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { cacheDir, convertKey, key, write } from "../src/cache.js";
 import { mark } from "../src/marker.js";
-import { fade, flatJpeg, plugin, project, slimdeer } from "./helpers.js";
+import { fade, plugin, project, slimdeer } from "./helpers.js";
 
 // the fields of both tables, by the docs' names: `[]` for an array and each of its items
 const BOTH = {
@@ -88,8 +88,6 @@ const FORMAT = {
   "existing[].file": "string",
   "existing[].output": "string",
 };
-// the one field only some items of its list have, as Its JSON says: `bug`, on a known bug's image
-const SOME = new Set(["leftOut[].bug"]);
 
 /** The JSON --check prints in `cwd` with `args`, which must be one line. */
 function report(cwd, ...args) {
@@ -100,8 +98,6 @@ function report(cwd, ...args) {
 }
 
 const ball = readFileSync(join(plugin, "example/src/assets/crystal-ball.png"));
-// what slimdeer 0.3.1 says of a PNG's fade to transparent at an explicit target
-const PANIC = "slimdeer couldn't compress this image: unreachable (a bug in HeyDeer's slimdeer engine: please report it at https://github.com/heydeer/slimdeer/issues)";
 let made = 0;
 
 /**
@@ -125,8 +121,8 @@ let built;
 /**
  * A project with an image for every list --check --json has, with and without --format: listed,
  * named in code or not, lossless, a copy that saves too little, one whose place is taken, one the floor turns down, one
- * whose copy misses, one already shrunk, a known bug, a file that isn't an image, Gatsby's build
- * output, and in other/ one that misses --target 85 and one the other known bug keeps from it.
+ * whose copy misses, one already shrunk, a kept original, a file that isn't an image, Gatsby's build
+ * output, and in other/ one that misses --target 85 .
  * `other/` is left out of the runs at the automatic target.
  */
 function sample() {
@@ -140,17 +136,14 @@ function sample() {
   measured(dir, "src/assets/declined.png", { own: { saved: 20000, outcome: "miss", score: 64.2 } });
   measured(dir, "src/assets/close.png", { own: { saved: 20000, outcome: "hit", score: 87.3 }, copy: { saved: 26000, outcome: "miss", score: 87.1 } });
   writeFileSync(join(dir, "src/assets/shrunk.png"), mark(ball));
-  const flat = flatJpeg();
-  writeFileSync(join(dir, "src/assets/flat.jpg"), flat);
-  write(cacheDir(dir), key(flat), { skipped: "slimdeer couldn't compress this image: no such JPEG quality or table: Options { quality: 0, quant_table: Some(2), full_chroma: false, progressive: true }", failed: true, known: "flat" });
+  const stored = join(cacheDir(dir), "originals", "kept.png");
+  mkdirSync(dirname(stored), { recursive: true });
+  writeFileSync(stored, ball);
   measured(dir, "public/built.png", {});
   const missed = measured(dir, "other/missed.png", {});
   write(cacheDir(dir), key(missed, 85), { original: missed.length, compressed: missed.length - 20000, outcome: "miss", score: 81.6 });
-  const faded = fade();
-  writeFileSync(join(dir, "other/fade.png"), faded);
-  write(cacheDir(dir), key(faded, 85), { skipped: PANIC, failed: true, known: "fade" });
   built = {
-    plain: [report(dir, "--exclude", "other"), report(dir, "other", "--target", "85", "--cache-dir", ".slimdeer")],
+    plain: [report(dir, "--exclude", "other"), report(dir, "other", stored, "--target", "85", "--cache-dir", ".slimdeer")],
     format: [report(dir, "--format", "webp", "--exclude", "other")],
   };
   return built;
@@ -209,25 +202,26 @@ test("--check --json starts with schema 1, with and without --format", () => {
 
 test("a sample report has every field the docs list for --check --json, of the type they give, and no other", () => {
   const { plain, format } = sample();
-  for (const [reports, fields, some] of [[plain, PLAIN, new Set()], [format, FORMAT, SOME]]) {
+  for (const [reports, fields] of [[plain, PLAIN], [format, FORMAT]]) {
     const found = fieldsOf(reports);
-    // a field that disappears, or one added without a word in the docs
-    assert.deepEqual([...found.keys()].sort(), Object.keys(fields).sort());
+    // Schema 1 reserves this optional link for earlier engine failures.
+    // Our examples no longer trigger them. Keep checking every other field.
+    const present = Object.keys(fields).filter((name) => name !== "leftOut[].bug");
+    assert.deepEqual([...found.keys()].sort(), present.sort());
     for (const [name, values] of found) {
       for (const value of values) assert.ok(is(fields[name], value), `${name}: ${JSON.stringify(value)} isn't ${fields[name]}`);
     }
     // and in every item of the list it's in, not just one: a field gone from some rows is gone too
     const items = (list) => found.get(list).reduce((sum, each) => sum + each.length, 0);
-    for (const name of Object.keys(fields)) {
+    for (const name of present) {
       const list = name.replace(/\[\]$/, "").match(/^(.*\[\])/)?.[1];
-      if (list && !some.has(name)) assert.equal(found.get(name).length, items(list), `${name} is missing from some of ${list}`);
+      if (list) assert.equal(found.get(name).length, items(list), `${name} is missing from some of ${list}`);
     }
   }
-  // both known bugs, each with its own report's link
-  assert.deepEqual(plain.flatMap((each) => each.leftOut.map(({ file, bug }) => [file, bug])), [
-    ["src/assets/flat.jpg", "https://github.com/heydeer/slimdeer/pull/10"],
-    ["other/fade.png", "https://github.com/heydeer/slimdeer/pull/9"],
-  ]);
+  const aside = plain.flatMap((each) => each.leftOut);
+  assert.equal(aside.length, 1);
+  assert.match(aside[0].file, /originals\/kept\.png$/);
+  assert.match(aside[0].reason, /copy of an original/);
   // each list has something in it, so the fields of its items were seen
   const lists = (reports) => [...fieldsOf(reports)].filter(([name]) => name.endsWith("[]") && name !== "options.exclude[]");
   for (const [name, values] of [...lists(plain), ...lists(format)]) assert.ok(values.some((list) => list.length), name);

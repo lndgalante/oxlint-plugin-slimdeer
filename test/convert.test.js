@@ -8,10 +8,9 @@ import { test } from "node:test";
 import { AVIF_MAX_PIXELS, cautions, convertImage, equalTarget, inPlace, leftOut, missText, reencodingNotes, sibling, WEBP_MAX_SIDE } from "../src/convert.js";
 import { cacheDir, key, write } from "../src/cache.js";
 import { compress, convert } from "../src/engine.js";
-import { knownLine } from "../src/known.js";
 import { keepMetadata, mark, turned } from "../src/marker.js";
 import { looks, pathFrom, reviewCommand, shrinkCommand, size, smaller } from "../src/text.js";
-import { animate, checker, chunk, gradient, grayWithProfile, mosaic, project, turn, withProfile } from "./helpers.js";
+import { animate, checker, chunk, gradient, grayWithProfile, mosaic, noisy, project, turn, withProfile } from "./helpers.js";
 
 const SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const ANIMATED = (name) => `animated PNGs can't be written as ${name} yet`;
@@ -161,30 +160,33 @@ test("a copy takes its image's own shrink from the cache, as the lint or --check
   // an entry --check would call invalid is measured again
   write(cacheDir(dir), key(bytes), { original: 1, compressed: 9999, outcome: "hit", score: 86.895 });
   assert.notEqual(convertImage(file, join(dir, "ball.webp"), { format: "webp", mode: "named" }).sameFormat.compressed, 9999);
-  // and a known bug of the engine the cache keeps is the reason, though this image doesn't hit it
+  // Ignore obsolete permanent failure codes and remeasure the image.
   const small = readFileSync(join(dir, "small.png"));
   write(cacheDir(dir), key(small, 85), { skipped: "slimdeer couldn't compress this image: the engine stopped on this image (out of memory or a bug)", failed: true, known: "fade" });
-  assert.deepEqual(convertImage(join(dir, "small.png"), join(dir, "small.webp"), { format: "webp", target: 85, mode: "named" }), { status: "left", reason: knownLine("fade", 85, { writes: true }) });
+  assert.equal(convertImage(join(dir, "small.png"), join(dir, "small.webp"), { format: "webp", target: 85, mode: "named" }).status, "written");
 });
 
 test("a small image is written as AVIF at a target given, and says what its shrink would do", () => {
   const png = gradient(32);
   const dir = project({ images: [], files: { "tiny.png": png } });
   const file = join(dir, "tiny.png");
-  const result = convertImage(file, sibling(file, "avif"), { format: "avif", target: 80, mode: "sibling" });
+  const skipped = convertImage(file, sibling(file, "avif"), { format: "avif", target: 80, mode: "sibling" });
+  assert.equal(skipped.status, "left");
+  assert.match(skipped.reason, /no smaller than shrinking it as PNG/);
+  const result = convertImage(file, sibling(file, "avif"), { format: "avif", target: 80, mode: "named" });
   const copy = convert(png, "avif", 80);
   assert.equal(result.status, "written");
   assert.deepEqual(readFileSync(sibling(file, "avif")), Buffer.from(copy.output));
-  // slimdeer makes no smaller PNG of the gradient
-  assert.equal(result.sameFormat.outcome, "miss");
-  assert.equal(result.base, png.length);
-  assert.match(result.text, /\); as PNG, no smaller file reaches --target 80$/);
+  // A lossless PNG beats the AVIF on this simple ramp.
+  assert.equal(result.sameFormat.outcome, "lossless");
+  assert.equal(result.base, result.sameFormat.compressed);
+  assert.ok(result.base < copy.output.length);
+  assert.match(result.text, /smaller than this AVIF/);
   assert.deepEqual(readFileSync(file), png);
 });
 
 test("an image whose shrink reaches no quality worth matching is left, with how to choose one", () => {
-  // the gradient's best PNG looks visibly different
-  const dir = project({ images: [], files: { "tiny.png": gradient(32) } });
+  const dir = project({ images: [], files: { "tiny.png": noisy() } });
   const file = join(dir, "tiny.png");
   for (const format of ["webp", "avif"]) {
     const { text, shell } = shrinkCommand([file], 80, undefined, format);

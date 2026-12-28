@@ -48,12 +48,12 @@ When you use `--check --staged --format webp` or `avif`, Git's index supplies th
 | No copy reaches target quality | `missed` | Try a lower `--target` or keep the image. |
 | Copy saves too little beyond shrink | `notWorthIt` | Shrink in place instead (review first below quality 80). |
 | Copy path already exists | `existing` | Move existing file or use `-o`. |
-| Known engine bug (slimdeer#9 / slimdeer#10) | `leftOut` (with `bug`) | Keep as is (for WebP fade bug, try AVIF). |
 
 ## Limits and costs
 
-- **AVIF speed & memory:** AVIF encoding is slow (often ~1 minute per image; 5 images in `example/` took 66 s vs 13 s for WebP) and budgets 70 MB + 150 B/pixel per worker. Use `--jobs` to bound parallelism on shared servers.
-- **Metadata:** copies preserve transparency and color profiles, apply JPEG EXIF orientation to pixels, and drop other EXIF/XMP/IPTC metadata and an HDR photo's gain map. They also leave out the editable diagram that draw.io and Excalidraw store in a PNG, so keep that PNG even once nothing on the site uses it.
+- **Speed and memory** vary with the image and target. AVIF can take minutes to encode. The scheduler budgets 70 MB + 150 B/pixel per worker. Use `--jobs` to bound parallelism on shared servers.
+- **Transparency** is supported in both formats. AVIF can compress the alpha channel with loss. Check translucent edges against light and dark backgrounds before switching formats.
+- **Metadata** includes color profiles. Copies apply JPEG EXIF orientation to pixels and drop other EXIF/XMP/IPTC metadata and an HDR photo's gain map. They also leave out the editable diagram that draw.io and Excalidraw store in a PNG, so keep that PNG even once nothing on the site uses it.
 - **Cache:** copy measurements live in each package's local `node_modules/.cache/slimdeer` only (never in a committed `cacheDir`), under a separate lock (`converting.lock`) so lints never wait on AVIF runs.
 
 ### Its JSON
@@ -93,7 +93,7 @@ When you use `--check --staged --format webp` or `avif`, Git's index supplies th
 | `notWorthIt[].sameFormat.compressed`, `notWorthIt[].sameFormat.outcome`, `notWorthIt[].sameFormat.quality` | bytes or `null`, string, number or `null` | The image's shrink, as in `images[].sameFormat`. |
 | `leftOut[]` | array | Images not measured as the format. |
 | `leftOut[].file`, `leftOut[].reason` | string | The image's path, and the reason. |
-| `leftOut[].bug` | string | Only on an image or copy one of slimdeer's two known bugs keeps from being measured: the link to its report, as [without `--format`](cli.md#json). |
+| `leftOut[].bug` | string | Optional link in older schema 1 reports for a known engine issue. Blood handles both formerly excluded cases. |
 | `existing[]` | array | Images whose copy's place something already takes. |
 | `existing[].file`, `existing[].output` | string | The image's path, and the path its copy would take. |
 | `declined[]` | array | Images the quality floor turned down, with no quality to match, the biggest file first. |

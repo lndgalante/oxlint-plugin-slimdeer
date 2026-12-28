@@ -1,6 +1,7 @@
 // Small projects in temporary directories, and the tools run on them.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -22,6 +23,11 @@ export function visibleCommand(line) {
 }
 
 export const plugin = fileURLToPath(new URL("..", import.meta.url));
+
+// Cache keys written by the previous wasm-bindgen engine.
+export function previousKey(bytes, target, version = 4) {
+  return createHash("sha256").update(bytes).update(`\0ad2351d25459d45c\0${target ?? "auto70"}\0${version}`).digest("hex");
+}
 const example = join(plugin, "example");
 const dirs = [];
 after(() => dirs.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
@@ -221,6 +227,23 @@ export function gradient(side) {
   return Buffer.concat([SIGNATURE, chunk("IHDR", header), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
 }
 
+// High-entropy RGB with a single stored Deflate block. There is nothing
+// to optimize losslessly and the best palette misses the automatic floor.
+export function noisy(side = 64, seed = 4) {
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(side, 0);
+  header.writeUInt32BE(side, 4);
+  header.set([8, 2], 8);
+  const raw = Buffer.alloc((side * 3 + 1) * side);
+  for (let y = 0; y < side; y++) {
+    for (let x = 0; x < side * 3; x++) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      raw[y * (side * 3 + 1) + x + 1] = (seed >>> 24) ^ (Math.floor(x / 3) * 256 / side);
+    }
+  }
+  return Buffer.concat([SIGNATURE, chunk("IHDR", header), chunk("IDAT", deflateSync(raw, { level: 0 })), chunk("IEND", Buffer.alloc(0))]);
+}
+
 /** `png` turned by an eXIf chunk holding only an Orientation, before its image data or after it. */
 export function turn(png, orientation, { order = "MM", late = false } = {}) {
   const tiff = order === "MM" ? [0x4d, 0x4d, 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, orientation, 0, 0, 0, 0, 0, 0] : [0x49, 0x49, 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 0x01, 3, 0, 1, 0, 0, 0, orientation, 0, 0, 0, 0, 0, 0, 0];
@@ -285,24 +308,20 @@ export function tight(seed = 1) {
   return Buffer.concat([SIGNATURE, chunk("IHDR", fields), chunk("PLTE", palette), chunk("IDAT", deflateSync(raw, { level: 9 })), chunk("IEND", Buffer.alloc(0))]);
 }
 
-/**
- * A 128 × 128 PNG of 4 × 4 blocks in 631 flat colors, too many for a palette: its shrink is lossy, at
- * quality 75 (2.5 kB), and its WebP copy at that quality a little bigger (about 30 bytes), as for the
- * example's diagram as AVIF at --target 75, each in under a second.
- */
+// Dim 2 × 2 tiles. At automatic quality their lossy PNG scores below
+// 80, and WebP beats the original by a little less than the PNG does.
 export function mosaic() {
   const fields = Buffer.alloc(13);
-  fields.writeUInt32BE(128, 0);
-  fields.writeUInt32BE(128, 4);
+  fields.writeUInt32BE(80, 0);
+  fields.writeUInt32BE(80, 4);
   fields.set([8, 2], 8);
-  // a fixed sequence, as in tight(), so it is the same file on every run
   let state = 7;
-  const cells = Array.from({ length: 32 * 32 }, () => (state = (Math.imul(state, 1103515245) + 12345) & 0x7fffffff) % 1000);
-  const raw = Buffer.alloc(385 * 128);
-  for (let y = 0; y < 128; y++) {
-    for (let x = 0; x < 128; x++) {
-      const color = cells[(y >> 2) * 32 + (x >> 2)];
-      raw.set([(color % 16) * 16, ((color >> 4) % 16) * 16, (color >> 8) * 32], y * 385 + 1 + x * 3);
+  const cells = Array.from({ length: 40 * 40 }, () => (state = (Math.imul(state, 1103515245) + 12345) & 0x7fffffff) % 400);
+  const raw = Buffer.alloc(241 * 80);
+  for (let y = 0; y < 80; y++) {
+    for (let x = 0; x < 80; x++) {
+      const color = cells[(y >> 1) * 40 + (x >> 1)];
+      raw.set([(color % 16) * 2, ((color >> 4) % 16) * 2, (color >> 8) * 4], y * 241 + 1 + x * 3);
     }
   }
   return Buffer.concat([SIGNATURE, chunk("IHDR", fields), chunk("IDAT", deflateSync(raw, { level: 9 })), chunk("IEND", Buffer.alloc(0))]);
@@ -322,7 +341,7 @@ function plot(type, depth, size, write) {
   return Buffer.concat([SIGNATURE, chunk("IHDR", header), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
 }
 
-/** A soft black shadow, whose shrink keeps every pixel though the engine gives it the score of a lossy file. */
+/** A soft black shadow, with antialiased edges and a lossless palette at target 100. */
 export function shadow() {
   return plot(6, 8, 4, (raw, at, x, y) => (raw[at + 3] = Math.round(255 * Math.exp(-((x - 80) ** 2 + (y - 60) ** 2) / 1200))));
 }

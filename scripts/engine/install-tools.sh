@@ -21,11 +21,10 @@ install_rust rust-std-1.99.1-x86_64-unknown-linux-gnu 109b074225bf5b9ea382089087
 install_rust rust-std-1.99.1-wasm32-unknown-unknown 5f628f857dd00a8aa3fcac2e275665d2782066a5795274ed124c5b560f46423c
 
 curl --fail --location --retry 3 --proto '=https' --tlsv1.2 \
-  https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.129/wasm-bindgen-0.2.129-x86_64-unknown-linux-musl.tar.gz -o bindgen.tar.gz
-echo '82d12bb940e2d4e72e0d5605387fc1b8ca179044e012b620f0ce4e7440e8320e  bindgen.tar.gz' | sha256sum -c -
-mkdir -p /opt/bindgen
-tar -xf bindgen.tar.gz
-cp wasm-bindgen-0.2.129-x86_64-unknown-linux-musl/wasm-bindgen /opt/bindgen/
+  "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/blood-$BLOOD_VERSION-linux-x86_64.tar.gz" -o blood.tar.gz
+echo "$BLOOD_SHA256  blood.tar.gz" | sha256sum -c -
+mkdir -p /opt/blood
+tar -xzf blood.tar.gz -C /opt/blood
 # clang and llvm-ar that target wasm32, for the C code (libdeflate, libwebp, mozjpeg, libaom): the
 # LLVM 23 that slimdeer's own build uses (web/vercel-build.sh). Upstream says Amazon Linux's clang 15
 # builds libaom's SIMD into code that writes other AVIF files.
@@ -34,5 +33,5 @@ curl --fail --location --retry 3 --proto '=https' --tlsv1.2 \
 echo 'b761e3a0721dbae9c09a0059e5fdb2bf917d1b4a8a7b430fb3b5aafb0984b2c4  wasi-sdk.tar.gz' | sha256sum -c -
 tar -xzf wasi-sdk.tar.gz -C /opt
 /opt/rust/bin/rustc --version
-/opt/bindgen/wasm-bindgen --version
+/opt/blood/blood --version
 /opt/wasi-sdk-34.0-x86_64-linux/bin/clang --version

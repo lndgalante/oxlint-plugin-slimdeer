@@ -38,8 +38,7 @@ const COPIES_STYLE = readFileSync(new URL("./review-page-copies.css", import.met
  * shown), before, after (URLs from the page's folder), width, height, alpha, original, compressed,
  * outcome, score (of one copy), target, total: { original, compressed } (of all copies) }; with the
  * command pieces for `platform`'s shell. `cwd` is where the command runs; `declined`, `missed` (each
- * with its target), `known` ({ path, reason }: what a known bug of the engine keeps from being
- * measured) and `errors` (as measureAll() gives them) are what isn't shown, and `settings` the
+ * with its target) and `errors` (as measureAll() gives them) are what isn't shown, and `settings` the
  * options to check them again. A card or missed image without a target of its own has `target`.
  *
  * With `format` ("webp", "avif"), each "after" is the image's copy in that format, and its card has
@@ -48,7 +47,7 @@ const COPIES_STYLE = readFileSync(new URL("./review-page-copies.css", import.met
  * shown. Without one, `hint` ({ text, shell }) is the command that reviews the images as WebP, if the
  * page offers it. `cautions(show)` is what to keep in mind first (check.js cautionsOf()).
  */
-export function page({ cwd, date, target, cards, declined = [], missed = [], known = [], errors = [], settings = {}, format, notWorthIt = [], leftOut = [], existing = [], cautions = () => [], hint = null, serve = null, bundle = false, demo = bundle }, platform = process.platform) {
+export function page({ cwd, date, target, cards, declined = [], missed = [], errors = [], settings = {}, format, notWorthIt = [], leftOut = [], existing = [], cautions = () => [], hint = null, serve = null, bundle = false, demo = bundle }, platform = process.platform) {
   const targetOf = (item) => (Object.hasOwn(item, "target") ? item.target : target);
   // a lint's list may name images at several targets: each card says its own, and each gets a command
   const targets = [...new Set(cards.map(targetOf))];
@@ -107,7 +106,7 @@ ${cautioned(cautions)}</div>
 <p>Quality is SSIMULACRA2, out of 100: 90+ looks identical, 80+ the same side by side, 70+ close, with differences you might spot side by side, below 70 visibly different.</p>
 ${!demo && images[0]?.proofs ? "<p>Keep <code>--reviewed</code> in the command. It checks each path, original, target and preview before writing. Run review again if any changed.</p>\n" : ""}<p>${bundle ? "This bundle shows copies of the files at review time. Run <code>npx oxlint-plugin-slimdeer --review --open</code> in the source checkout to review current files before writing." : demo ? "These examples come from the Slimdeer repository. Try the same comparison in your project with <code>npx oxlint-plugin-slimdeer --review --open</code>. Your images stay on your computer." : as ? about(as, files) : `Each “after” is the file the command writes, byte for byte. ${serve ? `<span id="changes">${changes(data)}</span>` : changes(data)}`}</p>
 ${hint ? `<p>As WebP or AVIF? <code>${escape(hint.text)}</code>${hint.shell ? ", run in PowerShell," : ""} compares each image as WebP at the same quality as the file above. A new format means a new file name, so the code that uses the image has to change.</p>\n` : ""}</details>
-${demo ? "" : unlisted({ declined, missed, known, errors, notWorthIt, leftOut, existing, as, cwd, targetOf, settings }, platform)}
+${demo ? "" : unlisted({ declined, missed, errors, notWorthIt, leftOut, existing, as, cwd, targetOf, settings }, platform)}
 </div>
 </header>
 <main id="main">
@@ -345,10 +344,10 @@ function choice(name, legend, options, more = "") {
  * (`as`), copies that wouldn't save enough beyond their image's own shrink (with the command that
  * shrinks those worth it, as --check gives), images with a file where their copy would go, and images
  * left out; those the automatic target turned down (with the command that tries them lower), those
- * that didn't reach the target, those a known bug of the engine keeps from being measured, and those
+ * that didn't reach the target and those
  * that couldn't be checked or previewed.
  */
-function unlisted({ declined, missed, known, errors, notWorthIt, leftOut, existing, as, cwd, targetOf, settings }, platform) {
+function unlisted({ declined, missed, errors, notWorthIt, leftOut, existing, as, cwd, targetOf, settings }, platform) {
   const item = (path, text) => `<li><code>${escape(path)}</code>: ${escape(text)}</li>`;
   // rounded down, as --check says it: a miss's best is below its target
   const best = ({ path, score }) => item(path, `best quality ${Math.floor(score)}/100`);
@@ -388,10 +387,6 @@ function unlisted({ declined, missed, known, errors, notWorthIt, leftOut, existi
     // at several targets, each says which it missed
     const each = targets.size > 1 ? (image) => item(image.path, `best quality ${Math.floor(image.score)}/100, short of ${wanted(targetOf(image))}`) : best;
     parts.push([`${count(missed.length, "image")} ${missed.length === 1 ? "isn't" : "aren't"} here: no smaller file reaches ${targets.size > 1 ? "its target" : wanted([...targets][0])}.`, `<ul>${biggest(missed).map(each).join("")}</ul>`]);
-  }
-  if (known.length) {
-    const one = known.length === 1;
-    parts.push([`${count(known.length, "image")} ${one ? "isn't" : "aren't"} here, for a known bug of slimdeer's engine.`, `<ul>${known.map(({ path, reason }) => item(path, reason)).join("")}</ul>`]);
   }
   if (errors.length) {
     const which = errors.length === 1 ? "1 image or folder" : `${errors.length} images or folders`;

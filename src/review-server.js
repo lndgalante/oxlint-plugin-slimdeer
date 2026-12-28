@@ -9,7 +9,6 @@ import { convertKey, key, read, saves, valid, write } from "./cache.js";
 import { baseOf, equalTarget, FORMATS, sameText } from "./convert.js";
 import { copyOf } from "./copies.js";
 import { restorable } from "./git.js";
-import { knownLine } from "./known.js";
 import { capital } from "./markdown.js";
 import { marked } from "./marker.js";
 import { physical, within } from "./paths.js";
@@ -269,7 +268,7 @@ export function createReviewHandler({ folder, root, cards, format, pageModel, wo
       let ownEntry = read(local, ownKey, { original: bytes.length });
       if (!ownEntry || ownEntry.skipped || !valid(ownEntry, bytes.length) || ownEntry.outcome === "output") {
         const reply = await renderPreview({ file, target }, ownKey);
-        if (reply.error) throw new Error(reply.known ? knownLine(reply.known, target) : reply.error);
+        if (reply.error) throw new Error(reply.error);
         ownEntry = { original: reply.original, compressed: reply.compressed, outcome: reply.outcome, score: reply.score };
         if (!read(local, ownKey, { original: bytes.length })) write(local, ownKey, ownEntry);
       }
@@ -288,7 +287,7 @@ export function createReviewHandler({ folder, root, cards, format, pageModel, wo
       }
       if (!result) {
         const reply = await renderPreview({ file, target: equal, format, out: previewPath }, ck);
-        if (reply.outcome === undefined) throw new Error(reply.known ? knownLine(reply.known, equal, { format }) : reply.error);
+        if (reply.outcome === undefined) throw new Error(reply.error);
         write(local, ck, { format, original: bytes.length, compressed: reply.compressed, outcome: reply.outcome, score: reply.score, target: reply.target, previewHash: reply.previewHash });
         if (reply.outcome !== "hit") throw new Error(`No ${FORMATS[format].name} file reaches quality ${Math.round(equal)}/100`);
         if (reply.error) throw new Error(reply.error);
@@ -307,7 +306,7 @@ export function createReviewHandler({ folder, root, cards, format, pageModel, wo
       }
       if (!result) {
         const reply = await renderPreview({ file, target, preview: { dir: folder, minSavedBytes: 0, minSavedPercent: 0 } }, k);
-        if (reply.error) throw new Error(reply.known ? knownLine(reply.known, target) : reply.error);
+        if (reply.error) throw new Error(reply.error);
         write(local, k, { original: reply.original, compressed: reply.compressed, outcome: reply.outcome, score: reply.score, previewHash: reply.previewHash });
         if (!saves(reply.outcome)) throw missError(reply.score);
         if (reply.compressed >= bytes.length) throw new Error("Compressed output is not smaller than the original");
@@ -392,7 +391,7 @@ export function createReviewHandler({ folder, root, cards, format, pageModel, wo
       answered.add(job);
       const result = results.get(job.index);
       if (reply.error) {
-        const message = reply.known && !format ? knownLine(reply.known, job.message.target, { writes: true }) : reply.error;
+        const message = reply.error;
         result.failures.push(`${job.path}: ${message}`);
         return;
       }

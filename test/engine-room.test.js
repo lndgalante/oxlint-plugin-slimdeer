@@ -11,9 +11,9 @@ import { convertKey, key, read } from "../src/cache.js";
 import { convertImage } from "../src/convert.js";
 import { compress, convert, trapped } from "../src/engine.js";
 import { shrink } from "../src/shrink.js";
-import { animate, chunk, fade, gradient, project } from "./helpers.js";
+import { animate, chunk, fade, gradient, noisy, project } from "./helpers.js";
 
-/** A 320 × 240 RGB gradient as a PNG: its automatic result looks visibly different (62), and target 70 reaches 72. */
+/** A 320 × 240 RGB gradient as a PNG: can use a very small lossless Sub-filtered file. */
 function wide() {
   const [width, height] = [320, 240];
   const raw = Buffer.alloc((width * 3 + 1) * height);
@@ -28,13 +28,16 @@ function wide() {
   return Buffer.concat([signature, chunk("IHDR", header), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
 }
 
-test("the automatic target settles for no less than 70: below, it compresses again at 70", () => {
+test("automatic mode can use a lossless truecolor PNG, and still enforces the floor on a miss", () => {
   const bytes = wide();
   const automatic = compress(bytes);
-  assert.equal(automatic.outcome, "hit");
-  assert.ok(Math.round(automatic.score) >= 70, `scored ${automatic.score}`);
-  // the very file target 70 gives, so the warning, --check and the command agree
+  assert.equal(automatic.outcome, "lossless");
+  assert.equal(automatic.score, 100);
   assert.deepEqual(automatic.output, compress(bytes, 70).output);
+  const miss = compress(noisy());
+  assert.equal(miss.outcome, "miss");
+  assert.ok(miss.score < 70);
+  assert.deepEqual(miss.output, compress(noisy(), 70).output);
 });
 
 test("an image that changes while it's shrunk in place is left as is", async () => {
@@ -77,7 +80,7 @@ test("--flagged shrinks only the bytes the lint measured, checked again when an 
   assert.deepEqual(readFileSync(file), other);
   // the bytes it measured are shrunk
   writeFileSync(file, measured);
-  assert.match(shrink(file, file, undefined, lint).text, /^35 kB → 11 kB /);
+  assert.match(shrink(file, file, undefined, lint).text, /^35 kB → 8\.9 kB /);
 });
 
 test("an engine measures an image as WebP or AVIF, and writes a hit where it's asked to", async () => {
@@ -87,8 +90,8 @@ test("an engine measures an image as WebP or AVIF, and writes a hit where it's a
   const preview = join(dir, "missing", "hit.webp");
   const messages = [
     { file, target: 50, format: "webp", out: join(dir, "hit.webp") },
-    // the gradient reaches 50 as WebP, not 80
-    { file, target: 80, format: "webp", out: join(dir, "miss.webp") },
+    // The gradient is lossless as WebP. AVIF cannot reach 100.
+    { file, target: 100, format: "avif", out: join(dir, "miss.avif") },
     { file, target: 80, format: "avif" },
     { file, target: 50, format: "webp", out: preview },
     { file: join(dir, "moving.png"), target: 80, format: "avif" },
@@ -103,9 +106,9 @@ test("an engine measures an image as WebP or AVIF, and writes a hit where it's a
   const previewHash = createHash("sha256").update(readFileSync(join(dir, "hit.webp"))).digest("hex");
   assert.deepEqual(replies.get(messages[0]), { ...measured(50, "webp"), previewHash });
   assert.deepEqual(readFileSync(join(dir, "hit.webp")), Buffer.from(convert(png, "webp", 50).output));
-  assert.deepEqual(replies.get(messages[1]), measured(80, "webp"));
+  assert.deepEqual(replies.get(messages[1]), measured(100, "avif"));
   assert.equal(replies.get(messages[1]).outcome, "miss");
-  assert.equal(existsSync(join(dir, "miss.webp")), false);
+  assert.equal(existsSync(join(dir, "miss.avif")), false);
   assert.deepEqual(replies.get(messages[2]), measured(80, "avif"));
   // the measurement stands when its preview can't be written, with why
   assert.deepEqual(replies.get(messages[3]), { ...measured(50, "webp"), error: `can't write ${preview}: its folder doesn't exist` });
@@ -128,34 +131,32 @@ test("an engine writes an image as WebP or AVIF as the command does", async () =
   assert.deepEqual(readFileSync(join(dir, "tiny.webp")), readFileSync(join(dir, "here.webp")));
   assert.deepEqual(await write({ file, target: 50, format: "webp", out: join(dir, "tiny.webp"), mode: "sibling" }), { status: "already" });
   assert.equal((await write({ file, target: 50, format: "webp", out: join(dir, "tiny.webp"), mode: "named" })).status, "written");
-  // at the automatic target, slimdeer's best PNG of the gradient looks visibly different
+  // The noise cannot meet the automatic quality floor.
+  writeFileSync(file, noisy());
   assert.match((await write({ file, format: "avif", out: join(dir, "tiny.avif"), mode: "sibling" })).reason, /^shrunk as PNG it doesn't reach quality 70, so there is no quality to match; /);
   assert.deepEqual(await write({ file: join(dir, "gone.png"), target: 50, format: "webp", out: join(dir, "gone.webp"), mode: "sibling" }), { error: "no such file or folder" });
-  assert.deepEqual(readFileSync(file), png);
+  assert.deepEqual(readFileSync(file), noisy());
 });
 
-// fade() makes the engine panic at target 70 (a bug upstream), so these come last: a panic leaves
-// this thread's engine holding memory it can't free.
-
 test("an image the automatic target can't make close enough is left alone by the command", () => {
-  const dir = project({ images: [], files: { "fade.png": fade() } });
-  const file = join(dir, "fade.png");
+  const dir = project({ images: [], files: { "noise.png": noisy() } });
+  const file = join(dir, "noise.png");
   const before = readFileSync(file);
   const { text } = shrink(file, file);
   assert.match(text, /^slimdeer can't make it smaller without a visible difference \(the best reaches quality \d+\/100\); left as is$/);
   assert.deepEqual(readFileSync(file), before);
 });
 
-test("the automatic target's second try can fail: the image is a miss, and the engine says it panicked", () => {
+test("the automatic target handles a transparent fade and the worker stays healthy", () => {
   const result = compress(fade());
-  assert.equal(result.outcome, "miss");
-  assert.ok(Math.round(result.score) < 70);
-  assert.equal(trapped(), true);
+  assert.equal(result.outcome, "lossless");
+  assert.equal(result.score, 100);
+  assert.equal(trapped(), false);
 });
 
 test("a batch caches such an image as a miss, not as a failure", async () => {
-  const dir = project({ images: [], files: { "fade.png": fade() } });
-  const file = join(dir, "fade.png");
+  const dir = project({ images: [], files: { "noise.png": noisy() } });
+  const file = join(dir, "noise.png");
   const result = await fill({ dir: join(dir, "cache"), files: [file] });
   assert.deepEqual([result.computed, result.failed], [1, 0]);
   const entry = read(join(dir, "cache"), key(readFileSync(file)));

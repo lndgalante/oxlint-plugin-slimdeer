@@ -18,7 +18,10 @@ npm ci
 | `node --test test/lsp.test.js` | oxlint's language server, started as the Oxc extensions start it | about a second |
 | `npm run lint` | oxlint on the repo's own code, failing on any warning | under a second |
 | `npm run check:package` | packs the package and runs it in a fresh app with oxlint and ESLint | about 20 s |
-| `node scripts/check-engine.js` | checks the engine files against `engine/provenance.json` | instant |
+| `node scripts/check-engine.js` | checks the engine files and runtime against `engine/provenance.json` | instant |
+| `npm run check:codecs` | decodes the final PNG, APNG, JPEG, WebP and AVIF files with FFmpeg and checks color and transparency | optional, about 10 s with FFmpeg 9.1 |
+| `npm run bench:blood -- --size small --runs 1` | compares Blood with the previous engine in memory and under Oxlint | depends on corpus and hardware |
+| `npm run bench:engines` | [three-way benchmark](bench/engines/README.md) including the FTLC pilot after `npm run build:engines` | depends on corpus and hardware |
 | `npm run bench` | the benchmark in `bench/README.md` | about a minute, after a 20 MB image download on the first run; peaks at about 3 GB of memory |
 | `python3 bench/pr.py` | elapsed time and peak memory for three changed-image PR scenarios on two Linux CPUs | about 5 minutes for nine cold checks, after fetching the fixtures |
 
@@ -32,7 +35,9 @@ When behavior or options change, update README.md, docs/rules/compressible-image
 
 ## The engine
 
-Don't edit `engine/` by hand. It is [slimdeer](https://github.com/heydeer/slimdeer)'s WebAssembly build with AVIF output, rebuilt from pinned source: see [engine/README.md](engine/README.md). An engine that writes other PNG, JPEG, WebP or AVIF files needs a new cache identity, and every image is then measured again ([the cache's identity](engine/README.md#the-caches-identity)). Note any engine change in the release notes. An error that says "the engine stopped on this image (out of memory or a bug)" again after a run with more memory, or with `--jobs 1`, is reported to [slimdeer](https://github.com/heydeer/slimdeer/issues); fixes to the rule or the command come here. `src/known.js` names the bugs already reported, which the lines then say plainly instead: with a new engine, `test/known.test.js` fails until you try its images again and drop the bugs the engine fixes.
+Edit the search in `scripts/engine/blood/` or the codec adapter in `scripts/engine/codecs/`. The [engine guide](engine/README.md) describes their interface. Run `node scripts/build-engine.js --install` to build twice, compare the results and generate the files in `engine/` and the [cache identity](engine/README.md#the-caches-identity). Review changes to the output fixtures and benchmark results before updating the snapshots. Note the one-time cache refill in the release notes.
+
+Please file repeatable engine problems here. Include the image, target, format, package version, Node version, and whether the failure persists with `--jobs 1`. Share only images you have permission to publish. Use the [private reporting process](SECURITY.md) for sensitive reports.
 
 ## Releasing
 

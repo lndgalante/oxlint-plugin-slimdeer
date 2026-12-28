@@ -348,13 +348,14 @@ test("ESLint --concurrency: what each thread measured adds up in one line", { sk
   assert.doesNotMatch(eslintSummary(dir, "--concurrency", "2", "src"), VERDICT);
 });
 
-test("ESLint --concurrency: a known bug of the engine is named once a run, however many threads name the image", { skip: major < 9 || (major === 9 && minor < 34) }, () => {
+test("ESLint --concurrency shares one flat-color JPEG measurement across threads", { skip: major < 9 || (major === 9 && minor < 34) }, () => {
   const files = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`src/F${i}.jsx`, 'export const flat = "/flat.jpg";\n']));
   const dir = project({ files: { ...files, "public/flat.jpg": flatJpeg() }, images: [] });
-  const line = `slimdeer: public/flat.jpg: slimdeer 0.3.1 can't measure a flat-color JPEG (a known bug, reported with a fix: https://github.com/heydeer/slimdeer/pull/10). To stop seeing this, add "public/flat.jpg" to the rule's "exclude" option`;
-  for (const run of ["measured", "read from the cache"]) {
-    const stderr = eslintSummary(dir, "--concurrency", "4", "src");
-    assert.equal(stderr.split("\n").filter((each) => each === line).length, 1, `${run}\n${stderr}`);
+  for (const cold of [true, false]) {
+    const { found, stderr } = eslint(dir, "--concurrency", "4", "src");
+    assert.equal(found.length, 8);
+    assert.equal((stderr.match(/measured 1 image in/g) ?? []).length, cold ? 1 : 0, stderr);
+    assert.doesNotMatch(stderr, /known bug|engine stopped/);
   }
 });
 

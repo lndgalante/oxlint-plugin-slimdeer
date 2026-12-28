@@ -8,7 +8,6 @@ import { eachImage } from "./batch.js";
 import { scoreOf } from "./cache.js";
 import { readFlagged } from "./flagged.js";
 import { restorable } from "./git.js";
-import { knownLine } from "./known.js";
 import { physical } from "./paths.js";
 import { offerRule } from "./setup.js";
 import { count, pathFrom, plain, printable, restoreCommand, size } from "./text.js";
@@ -49,10 +48,10 @@ export async function shrinkImages(jobs, { output, workers, fromLint, status = 0
   let compressed = 0;
   let shrunk = 0;
   let answered; // -o's result, for --json
-  const done = ({ input, target }, result) => {
+  const done = ({ input }, result) => {
     const step = several ? `[${++finished}/${jobs.length}] ${input}` : input;
     if (result.error) {
-      const why = failure(result, target, several || output === undefined ? "left as is" : "nothing written");
+      const why = result.error;
       console.error(printable(`${step}: ${why}`));
       answered = { input, error: why };
       status = 1;
@@ -128,17 +127,4 @@ function asJson({ input, error, outcome, score, original, written, copied }, out
     kept: kept ?? null,
     error: failed ? error : null,
   };
-}
-
-/**
- * Why an image wasn't shrunk at `target`, from a worker's { error, known }: a known bug of the engine
- * said plainly, with what was done instead (`left`), else as the error says it. Either way the
- * command exits 1, as for an image slimdeer turns down (a CMYK JPEG): it was asked to shrink that
- * image and couldn't, though nothing is wrong with it. --format, whose work includes the images it
- * leaves out for a reason it names (no copy reaching the quality, say), takes a known bug as one of
- * those (convert.js), so there only -o's file makes it exit 1.
- */
-function failure({ error, known }, target, left) {
-  if (known) return knownLine(known, target, { instead: left, writes: true });
-  return error;
 }

@@ -9,16 +9,9 @@ We're also testing whether teams keep the check enabled after their first cleanu
 ## What 1.0.0 waits on
 
 1. **oxlint JS plugins reaching stability:** oxlint's `jsPlugins` API is currently alpha and not covered by semver. `1.0.0` tracks a stable `jsPlugins` contract (and tracks upstream memory improvements such as [oxc#20331](https://github.com/oxc-project/oxc/issues/20331)).
-2. **Upstream `heydeer/slimdeer` fixes:** once upstream releases fixes for:
-   - flat-color JPEGs ([slimdeer#10](https://github.com/heydeer/slimdeer/pull/10)),
-   - PNG fades to transparent at explicit targets ([slimdeer#9](https://github.com/heydeer/slimdeer/pull/9)),
-   - PNG eXIf orientation preservation ([slimdeer#11](https://github.com/heydeer/slimdeer/issues/11)),
-   - grayscale PNGs with color profiles ([slimdeer#12](https://github.com/heydeer/slimdeer/issues/12)),
-   - and native output recognition / idempotence so recompression never degrades an already-compressed image,
-
-   we can update `engine/`, drop `src/known.js` workarounds, and simplify the warning/check output.
-3. **Retiring `0.5.0` migration shims:** drop the old-name compatibility layer (`src/compat.js` and legacy `0.5.0` cache carryover) cleanly at `1.0.0`.
-4. **WASM size optimization:** reduce the vendored WASM footprint (e.g., `wasm-opt`, stripping name sections, and deduplicating mozjpeg's `jpeg_nbits_table` upstream) once upstream build flags allow reproducible builds.
+2. **Engine compatibility.** Continue testing Blood against the reference engine and public image sets. The flat JPEG and transparent fade regressions are covered. Outstanding format work includes grayscale PNGs with color profiles and converting PNGs with eXIf rotation.
+3. **Retiring migration shims.** Review the old package name compatibility layer in `src/compat.js` for 1.0.0.
+4. **WebAssembly size.** Track both compiled modules and the packed plugin. Any smaller build must pass the same reproducibility, image and quality checks.
 
 ## Stability guarantees today
 

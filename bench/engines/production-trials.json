@@ -1,0 +1,4503 @@
+{
+  "date": "2026-12-28T19:45:34.815Z",
+  "size": "trials",
+  "runs": 3,
+  "jobs": 8,
+  "cpu": "Apple M3 Max",
+  "cores": 16,
+  "memory": 51539607552,
+  "os": "darwin 25.6.0 arm64",
+  "node": "v26.15.1",
+  "oxlint": "1.98.0",
+  "plugin": "0.7.1",
+  "reference": "42eac0c5b6eaada24c0137b6fa180d4c8dc53752dee01c3faef745c00f16a0a9",
+  "build": {
+    "blood": {
+      "version": "0.0.25",
+      "sha256": "0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84"
+    },
+    "slimdeer": {
+      "repository": "https://github.com/heydeer/slimdeer",
+      "revision": "38ce560d4ac3016118799db8499487433bfd5d9b",
+      "tag": "v0.3.1",
+      "sha256": "303370ce54eabc7cf0c219014b4663a5b1855d5b0e7193b4829b63d87711d76c",
+      "cargoLockSha256": "a1677c50177002121d238f5e5ec48e576a93aa4282994bbf890d5e619955c57e"
+    },
+    "build": {
+      "platform": "linux/amd64",
+      "target": "wasm32-unknown-unknown",
+      "cleanBuilds": 2
+    },
+    "sources": {
+      "Dockerfile": "0eccda30942a15e56a70ebe91fddce07bffb915a3684fb9be7bb710f9ab99f68",
+      "install-tools.sh": "39b6eb01320a46b952c63d7464532f90ccb6e804928216e6a9dfaf944ade366e",
+      "build.sh": "518eac9b0df71f8f6cb3b518bb1d9d08b76504a31c28746b034d0c98b88f654a",
+      "pins.json": "6297c5c92c83b653dbcb5304c7ad98a04cce69c03399c209efe6378930620043",
+      "blood/package.blood": "0034b6b75ff9aea7c3b26cc9a66dfa9d8f5f9a1dc7dc380df487a7a2ea1bcff1",
+      "blood/palette.blood": "2d1f064ff15d02d83e2939e75defd1094bb506f5506f260e34b42b565514678c",
+      "blood/quality.blood": "43fac4f27845addd5a856a6387719ec7f5733a9d9ef644d7dd78c3da881af554",
+      "blood/remap.blood": "1e1b45a0e55fc01f3a9b84a7b685e9e16d09f9704e8349dcc0310b6d2444bc04",
+      "blood/search.blood": "76b65cf3200a499e238ba089320e97be4d8eee6bed056e1ab064ad0269cb2842",
+      "codecs/apng.patch": "b31a0beb8c3d7b3db70ee6d8b21f0d24eb1c13dd78c53cf6cd5f63decd104378",
+      "codecs/avif.rs": "fd6da4da312414729224b561671f9854a98cc73af27238137aa9b1d011e8e9c0",
+      "codecs/codecs.rs": "49fdced75730affc4b62359e1613375d2d61c7b6f96060b348506b4c528620df",
+      "codecs/webp.rs": "ed839bf0cb77d54c856023037773d71fc37b2b245189d58d5d919080e7d1cbc5"
+    },
+    "runtime": {
+      "src/blood.js": "0b6badc922baf100e0cccf7c009bd8e0ca78f7fa5591c613c6a4be21c30fb70c",
+      "src/engine.js": "215576e6fe285d8f3f45e02ba746a2acdb974de0e30b630d871e4a31791ab89e"
+    },
+    "files": {
+      "blood.wasm": "09fa8f23eb83d214532528ec4c79e5ffc0c74e413f9b6ca414a54c3fa639fa7f",
+      "codecs.wasm": "387af72547fa3f15afc28edbc1497a79eda5a4ffa42787be942acae65523fdcf",
+      "BLOOD_LICENSE.txt": "cf6649ba12f6f6dab4c2c666b911a712b9e1cbc428f1a4284df9fc1dae05bb12",
+      "THIRD_PARTY_LICENSES.txt": "c87ddc19882afc2246fded2d13cdb27565079635f8787b46a0b1b7bea7aec8be"
+    },
+    "outputIdentity": "d716efde8757e05b",
+    "pilot": {
+      "tools": {
+        "blood": "0.0.25",
+        "ftlc": "0.4.28",
+        "ftlcSource": "17864652475cad8da4daf2b5b71571fd75eecd27",
+        "slimdeer": "38ce560d4ac3016118799db8499487433bfd5d9b",
+        "rust": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "clang": "Apple clang version 21.0.0 (clang-2100.5.3.3)"
+      },
+      "sources": {
+        "build.js": "f8f5dbb6c1232af61ca57b2661c43e95afa1a00afbc39fd779de587fad60239d",
+        "codecs.rs": "66d2ed5f08ece2e01752291356cd0dbb26e68a13427c68b94e2588dca6280409",
+        "webp.rs": "a6c027d92c9c6d9ec7ac05efcad7eb11cc800c523e41d30d1915a935a889a523",
+        "avif.rs": "f9efceb84f60c1ce1e9080ded87d3637c9b6499386ee89fa812e63deb4a5d687",
+        "adapter.js": "6f8f8ad07539a6b99fb9239d6064df643c4208aef927567f48bbd12c8c6e5a4d",
+        "ftlc.c": "11e927b8b12dd8eb7741d26c25b73bbd3a544adca3ada855ba5444894a5a1159",
+        "blood/package.blood": "0034b6b75ff9aea7c3b26cc9a66dfa9d8f5f9a1dc7dc380df487a7a2ea1bcff1",
+        "blood/palette.blood": "ac13a9d5e6ea924b443314866dd60107cea14b3f9b69e8fa84829243830d3025",
+        "blood/remap.blood": "1e1b45a0e55fc01f3a9b84a7b685e9e16d09f9704e8349dcc0310b6d2444bc04",
+        "blood/search.blood": "41903d725dffe994f98653d07f0b4683f1c2d45ca5cb7a90150c3e31edfc5c37"
+      },
+      "modules": {
+        "blood.wasm": "0dff4e175e2ebdf16e0adc2de9f0aaef67dedbb42836a5a2ffa3cac4bfcf3787",
+        "ftlc.wasm": "07e16fdb4e6fe48f8523ec2ad6be1968d93bd760530ad928c5a25eade578fab2",
+        "codecs.wasm": "fb2ee76b28de65b5e4727473ca6c4054da6fea3c969497d20f4411e58d2c39d8"
+      }
+    }
+  },
+  "production": true,
+  "ftlc": true,
+  "pluginSource": "f3c05c22d8ace080d6bc57d77d90d0b6361409d4ebffae7c2ad19a005d270a54",
+  "harness": {
+    "../app.js": "99a8d5f68fa1ac4d5fe1d36bcf86a50cd6f6ea66c6e2630daad1ec48236ab2e9",
+    "compare.js": "e43d89093d53a3aac1850c8e66371af8fee9a4b738034417b5ed6299195b4f5d",
+    "standalone.js": "c7152516ec2c446ac159ed182a4cc83a2b4df7ecb49567ebfefb7213a594224e",
+    "lab.js": "4e5a18ef4e7182b7a8321ccfda373a988b1f23e7e54b4ccedfeec33c94d19e8a",
+    "trials.js": "273c5e7cdbf9737a038f58ccfebb82d8d3096065b405b6396060ef2f7bdb1362",
+    "legacy.js": "ef9bc8e3355e6ec95de7c09979bb32c6c301e7006b5d6158cdeac2d220c39d09",
+    "verify.js": "77739151549231de5ab453a4ab65fea6aaa075987760e9e4edbfd6175bb3e50d"
+  },
+  "targets": [
+    "auto",
+    80
+  ],
+  "baselineMs": [
+    57.315,
+    57.061,
+    56.427
+  ],
+  "images": [
+    "vue/src/guide/best-practices/images/AccessibilityChromeDeveloperTools.png",
+    "vue/src/guide/best-practices/images/AccessibleARIAdescribedby.png",
+    "vue/src/guide/best-practices/images/AccessibleARIAlabelDevTools.png",
+    "vue/src/guide/best-practices/images/AccessibleARIAlabelledbyDevTools.png",
+    "vue/src/guide/best-practices/images/AccessibleLabelChromeDevTools.png",
+    "vue/src/guide/best-practices/images/AccessiblePlaceholder.png",
+    "starlight/docs/src/assets/testimonials/BowTiedWebReapr.jpg",
+    "starlight/docs/src/assets/testimonials/J_Everhart383.jpg",
+    "starlight/docs/src/assets/testimonials/RmeetsH.jpg",
+    "starlight/docs/src/assets/testimonials/SylwiaVargas.jpg",
+    "starlight/docs/src/assets/testimonials/beaussan.jpg",
+    "vue/src/guide/essentials/images/components.png",
+    "vue/src/guide/extras/images/composition-api-after.png",
+    "vue/src/guide/scaling-up/images/devtools.png",
+    "vue/src/guide/essentials/images/directive.png",
+    "docusaurus/examples/classic/docs/tutorial-extras/img/docsVersionDropdown.png",
+    "docusaurus/examples/classic/blog/2021-08-26-welcome/docusaurus-plushie-banner.jpeg",
+    "docusaurus/examples/classic/static/img/docusaurus-social-card.jpg",
+    "docusaurus/examples/classic/static/img/docusaurus.png",
+    "starlight/docs/src/assets/testimonials/flaviocopes.jpg",
+    "starlight/docs/src/assets/testimonials/jhooks.jpg",
+    "vue/src/guide/essentials/images/lifecycle.png",
+    "docusaurus/examples/classic/docs/tutorial-extras/img/localeDropdown.png",
+    "starlight/docs/src/assets/testimonials/loucyx.jpg",
+    "vue/src/guide/components/images/named-slots.png",
+    "vue/src/guide/extras/images/options-api.png",
+    "vue/src/guide/components/images/prop-drilling.png",
+    "vue/src/guide/components/images/provide-inject.png",
+    "starlight/docs/src/assets/testimonials/rachelnabors.jpg",
+    "vue/src/guide/extras/images/render-pipeline.png",
+    "starlight/docs/src/assets/testimonials/rick_viscomi.jpg",
+    "vue/src/guide/components/images/slots.png",
+    "starlight/docs/src/assets/testimonials/solelychloe.jpg",
+    "vue/src/guide/scaling-up/images/state-flow.png",
+    "starlight/docs/src/assets/testimonials/sulco.jpg",
+    "vue/src/guide/built-ins/images/transition-classes.png"
+  ],
+  "results": [
+    {
+      "name": "slimdeer",
+      "target": "auto",
+      "warnings": 25,
+      "eligible": 25,
+      "pluginSaved": 1022841,
+      "rawUsable": 35,
+      "rawSaved": 1057086,
+      "misses": 0,
+      "medianQuality": 90.034,
+      "samples": [
+        {
+          "engineMs": 48534.571,
+          "coreMs": null,
+          "engineRss": 568426496,
+          "coldMs": 7182.02,
+          "warmMs": 147.885,
+          "changedMs": 876.308,
+          "coldRss": 1710505984
+        },
+        {
+          "engineMs": 48461.545,
+          "coreMs": null,
+          "engineRss": 567263232,
+          "coldMs": 7238.683,
+          "warmMs": 150.938,
+          "changedMs": 874.963,
+          "coldRss": 1713356800
+        },
+        {
+          "engineMs": 48494.459,
+          "coreMs": null,
+          "engineRss": 568115200,
+          "coldMs": 7107.435,
+          "warmMs": 150.484,
+          "changedMs": 873.853,
+          "coldRss": 1712226304
+        }
+      ],
+      "data": [
+        {
+          "bytes": 14241,
+          "sha256": "44ce1b1986c3f382de450665c41ca3c75c4cdea41c2bbf60033f48a9936a840f",
+          "outcome": "hit",
+          "target": 90,
+          "score": 90.296,
+          "evaluations": 24,
+          "plugin": {
+            "compressed": 14296,
+            "outcome": "hit",
+            "score": 90.296,
+            "previewHash": "d24246b4843c11c3909c402d9cb43c938a5c974c739f7703a002ac0e6fa5886b"
+          },
+          "times": [
+            678.613,
+            682.576,
+            688.154
+          ]
+        },
+        {
+          "bytes": 13797,
+          "sha256": "b0908104d9419c0f134f7c64aec752f82a26c9fcd74b84fcb77f05c4d1aa7335",
+          "outcome": "hit",
+          "target": 90,
+          "score": 90.064,
+          "evaluations": 26,
+          "plugin": {
+            "compressed": 13831,
+            "outcome": "hit",
+            "score": 90.064,
+            "previewHash": "6205fc8dbacfd3ae359eb7d3ff934d9b2990281fd158fc23f8fa95d8e1c75af6"
+          },
+          "times": [
+            1195.687,
+            1196.312,
+            1200.82
+          ]
+        },
+        {
+          "bytes": 11589,
+          "sha256": "4df62049c00e2477601db614630b49b437f634b404e06537016abf94997f94c5",
+          "outcome": "hit",
+          "target": 90,
+          "score": 90.27,
+          "evaluations": 23,
+          "plugin": {
+            "compressed": 11623,
+            "outcome": "hit",
+            "score": 90.27,
+            "previewHash": "ea8c7dce046cef98d86d97ec3c88cdbc407208b49a82472103d9793b695c3b90"
+          },
+          "times": [
+            777.39,
+            775.823,
+            778.386
+          ]
+        },
+        {
+          "bytes": 11489,
+          "sha256": "ce197650e3b373ac760b5b5113e2eb025ec61229c8ff80f25c94e0e8dae48a75",
+          "outcome": "hit",
+          "target": 90,
+          "score": 90.034,
+          "evaluations": 23,
+          "plugin": {
+            "compressed": 11523,
+            "outcome": "hit",
+            "score": 90.034,
+            "previewHash": "d07a95fffdfacab89e45c36fed7357e015ca0d606146fcad087f459e232184b2"
+          },
+          "times": [
+            900.896,
+            897.403,
+            899.493
+          ]
+        },
+        {
+          "bytes": 9165,
+          "sha256": "9c0f2dad5516ceaabc34c39adaa483957b278dbfb83f1deed171dad4a47a76b6",
+          "outcome": "hit",
+          "target": 90,
+          "score": 90.086,
+          "evaluations": 23,
+          "plugin": {
+            "compressed": 9198,
+            "outcome": "hit",
+            "score": 90.086,
+            "previewHash": "137119560baf2d143d459430d7891a06ad607394af9723a3eea62aa60fce99d6"
+          },
+          "times": [
+            716.138,
+            718.91,
+            715.958
+          ]
+        },
+        {
+          "bytes": 9502,
+          "sha256": "4e85fbc661008fe7545ca5e0d86c1039fb0a9e06a3d522b4c5bb072d1b21df8d",
+          "outcome": "hit",
+          "target": 90,
+          "score": 90.798,
+          "evaluations": 22,
+          "plugin": {
+            "compressed": 9556,
+            "outcome": "hit",
+            "score": 90.798,
+            "previewHash": "1781760c0d5220a02a0bd8d3c4248f255097663c85b85775e5e05f0d5a7b789e"
+          },
+          "times": [
+            1133.441,
+            1132.079,
+            1134.552
+          ]
+        },
+        {
+          "bytes": 13863,
+          "sha256": "d83e98b40775f78b354ab05cee3934faa1dd72e997609590b5d888b2acca37e0",
+          "outcome": "hit",
+          "target": 78.16,
+          "score": 78.477,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 13880,
+            "outcome": "hit",
+            "score": 78.477
+          },
+          "times": [
+            218.953,
+            219.323,
+            219.653
+          ]
+        },
+        {
+          "bytes": 11596,
+          "sha256": "f0d3c74d3774f0f46e4b2cfc369b757e894757208b00dc727f8a84da1096371a",
+          "outcome": "hit",
+          "target": 78.16,
+          "score": 78.655,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 11613,
+            "outcome": "hit",
+            "score": 78.655
+          },
+          "times": [
+            213.735,
+            213.812,
+            215.851
+          ]
+        },
+        {
+          "bytes": 8822,
+          "sha256": "b9edbab1ad92344309431e27a35ae85944046052449a169db8373152be826b70",
+          "outcome": "hit",
+          "target": 78.16,
+          "score": 78.31,
+          "evaluations": 9,
+          "plugin": {
+            "compressed": 8838,
+            "outcome": "hit",
+            "score": 78.31,
+            "previewHash": "6479a2dbe0fdc1950f6cb91de353d6b769f94d86ed8de86c6b4217c93427b2ca"
+          },
+          "times": [
+            292.32,
+            291.933,
+            291.785
+          ]
+        },
+        {
+          "bytes": 20157,
+          "sha256": "b08c28a248d11e854e82f2bf83d930fc9a9a37f75c0e846dc1152f8606102c8d",
+          "outcome": "hit",
+          "target": 78.16,
+          "score": 78.318,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 20174,
+            "outcome": "hit",
+            "score": 78.318
+          },
+          "times": [
+            243.577,
+            244.235,
+            245.003
+          ]
+        },
+        {
+          "bytes": 21662,
+          "sha256": "c71ad6f0d130bb862c0d8f9d69f252404b58226ccaf426e30bc0a0e339b79fbe",
+          "outcome": "hit",
+          "target": 78.16,
+          "score": 78.456,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 21679,
+            "outcome": "hit",
+            "score": 78.456
+          },
+          "times": [
+            245.079,
+            244.798,
+            244.674
+          ]
+        },
+        {
+          "bytes": 5520,
+          "sha256": "ba1a114cc2dc2b9a70e9628dfd7ad63dce1205d488889e01c31d7af3453427d9",
+          "outcome": "hit",
+          "target": 90,
+          "score": 91.943,
+          "evaluations": 22,
+          "plugin": {
+            "compressed": 5603,
+            "outcome": "hit",
+            "score": 91.943,
+            "previewHash": "9cd8b5c98a35e828a3465f7e575ab002909d053f9ac1f46fe552b52023390e7b"
+          },
+          "times": [
+            1966.348,
+            1957.195,
+            1963.137
+          ]
+        },
+        {
+          "bytes": 52406,
+          "sha256": "c19807aa5057a2f774dff0408c3e18d26cf16824e427b4fcf2162752215d9eea",
+          "outcome": "hit",
+          "target": 89.03,
+          "score": 89.57,
+          "evaluations": 31,
+          "plugin": {
+            "compressed": 52440,
+            "outcome": "hit",
+            "score": 89.57,
+            "previewHash": "ea65a7dd7cdec5b7c847adc7d57b7258d5ea16abce10f93440124df9f39b016f"
+          },
+          "times": [
+            2892.292,
+            2892.781,
+            2889.845
+          ]
+        },
+        {
+          "bytes": 41061,
+          "sha256": "12631fd62e8fa71e39e5363a71632d44f2e1f2b52ad17bb2927e00d59f23494c",
+          "outcome": "hit",
+          "target": 90,
+          "score": 90.372,
+          "evaluations": 38,
+          "plugin": {
+            "compressed": 41129,
+            "outcome": "hit",
+            "score": 90.372,
+            "previewHash": "8b6b0d05eb6405ff679595d38eb7573149d90864bea3a512f9f37d126f2ba8ba"
+          },
+          "times": [
+            2698.32,
+            2687.52,
+            2696.303
+          ]
+        },
+        {
+          "bytes": 13920,
+          "sha256": "e1a6cbdcba66b1fa0734f7500adfaab5890370851766af15550abe293787231d",
+          "outcome": "hit",
+          "target": 90,
+          "score": 92.554,
+          "evaluations": 32,
+          "plugin": {
+            "compressed": 14004,
+            "outcome": "hit",
+            "score": 92.554,
+            "previewHash": "17917de49df62388cb44adbdfc878ed7e9cf44bc9dd71a36dda06578a418234c"
+          },
+          "times": [
+            2514.874,
+            2510.031,
+            2517.036
+          ]
+        },
+        {
+          "bytes": 8162,
+          "sha256": "306b72deabcdca9b89702ed448c90573b1f48649197a9a057ede5fe2eeed9029",
+          "outcome": "hit",
+          "target": 89.67,
+          "score": 90.664,
+          "evaluations": 23,
+          "plugin": {
+            "compressed": 8224,
+            "outcome": "hit",
+            "score": 90.664,
+            "previewHash": "53b5d23a80b7109d1328439172b95c0950a8e2b08c74c1826e61432267b0278b"
+          },
+          "times": [
+            781.625,
+            782.619,
+            788.04
+          ]
+        },
+        {
+          "bytes": 45822,
+          "sha256": "d03b2e4560cade7fa4c4c5ff4b985f75145d46eb733d113d61ab8708301c9893",
+          "outcome": "hit",
+          "target": 73.22,
+          "score": 73.276,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 45839,
+            "outcome": "hit",
+            "score": 73.276,
+            "previewHash": "1d4c057f81b739d455ddbc1f179c183210b6bca7a9636bf2986c4f21cac6b25a"
+          },
+          "times": [
+            972.285,
+            963.943,
+            964.646
+          ]
+        },
+        {
+          "bytes": 29945,
+          "sha256": "458c0b8dffa6823d9d6722b63b503ae66c9f0365f39f95459b42ed4282ee88de",
+          "outcome": "hit",
+          "target": 72.97,
+          "score": 73.091,
+          "evaluations": 9,
+          "plugin": {
+            "compressed": 29962,
+            "outcome": "hit",
+            "score": 73.091,
+            "previewHash": "ee8f4c433739a35df36deb2dad11a8d2f294ab829b3815dde7c1b94d97b71881"
+          },
+          "times": [
+            1300.127,
+            1293.639,
+            1289.048
+          ]
+        },
+        {
+          "bytes": 1783,
+          "sha256": "04baaa7b6d8e2179b34c2e3d3b8575074ea72df11ee00c1646873b649d81b7b9",
+          "outcome": "hit",
+          "target": 90,
+          "score": 90.329,
+          "evaluations": 18,
+          "plugin": {
+            "compressed": 1816,
+            "outcome": "hit",
+            "score": 90.329
+          },
+          "times": [
+            735.598,
+            735.287,
+            735.864
+          ]
+        },
+        {
+          "bytes": 11322,
+          "sha256": "af44308750251e9149cfdc71c3ed180df623e0b065352d9501013c0d43caffbc",
+          "outcome": "hit",
+          "target": 78.16,
+          "score": 78.615,
+          "evaluations": 9,
+          "plugin": {
+            "compressed": 11339,
+            "outcome": "hit",
+            "score": 78.615
+          },
+          "times": [
+            292.466,
+            299.308,
+            292.909
+          ]
+        },
+        {
+          "bytes": 13983,
+          "sha256": "bba2f5172e5a8f7c50d94370ecf75d6ca305e2ffb862b2a463318d931ec43773",
+          "outcome": "hit",
+          "target": 78.16,
+          "score": 78.184,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 14000,
+            "outcome": "hit",
+            "score": 78.184,
+            "previewHash": "60516a3d66ab3a45e93023d62dcfde344335753b72e5165eba5647d42313c6d1"
+          },
+          "times": [
+            219.904,
+            220.012,
+            220.547
+          ]
+        },
+        {
+          "bytes": 36214,
+          "sha256": "3f250fe999896e3f49ebbbe1c9df47e012de5b783bb7978a902a9c1dcd901ba1",
+          "outcome": "hit",
+          "target": 88.82,
+          "score": 89.018,
+          "evaluations": 28,
+          "plugin": {
+            "compressed": 36261,
+            "outcome": "hit",
+            "score": 89.018,
+            "previewHash": "6e243bc7b448834117dcf5930abf91d54025606107ecec2d51a26253a681ee4f"
+          },
+          "times": [
+            6587.608,
+            6586.874,
+            6604.99
+          ]
+        },
+        {
+          "bytes": 10334,
+          "sha256": "bda7330dfbb38c46eeab849a573f0d64db77b49bae7780c86e8bd97d7c7c9670",
+          "outcome": "hit",
+          "target": 90,
+          "score": 90.175,
+          "evaluations": 23,
+          "plugin": {
+            "compressed": 10397,
+            "outcome": "hit",
+            "score": 90.175,
+            "previewHash": "7ccd1ead6eacde371746b12702093fe8524fde76589145d93a4c9281841dc3f2"
+          },
+          "times": [
+            798.097,
+            781.484,
+            784.136
+          ]
+        },
+        {
+          "bytes": 9672,
+          "sha256": "10acaca438f78d11bb8fb32226a607483fd06a6bca684c969676b0e2f84299f5",
+          "outcome": "original",
+          "target": 81.43,
+          "score": 100,
+          "evaluations": 9,
+          "plugin": {
+            "compressed": 9672,
+            "outcome": "original",
+            "score": 100
+          },
+          "times": [
+            372.288,
+            371.682,
+            372.018
+          ]
+        },
+        {
+          "bytes": 16106,
+          "sha256": "5897638878c248e720c476d69d8b1521068d40bacde191f73b5d1f01ac1fc5eb",
+          "outcome": "hit",
+          "target": 90,
+          "score": 90.008,
+          "evaluations": 30,
+          "plugin": {
+            "compressed": 16190,
+            "outcome": "hit",
+            "score": 90.008,
+            "previewHash": "0ef9566eb5754775e9d1a346632e9fb3ea6767c27340de6e101cc4aa46bf4ed1"
+          },
+          "times": [
+            3342.91,
+            3342.426,
+            3338.406
+          ]
+        },
+        {
+          "bytes": 29419,
+          "sha256": "b170183cb9405815fab7a71addb3f299aadd1b1675ea48c55a58c576d42536b4",
+          "outcome": "hit",
+          "target": 89.28,
+          "score": 89.425,
+          "evaluations": 18,
+          "plugin": {
+            "compressed": 29453,
+            "outcome": "hit",
+            "score": 89.425,
+            "previewHash": "55927fdabffe45caf3ac79de61b9382b7a2d744fcfd0b3ffc879544e990ee91a"
+          },
+          "times": [
+            1522.828,
+            1524.123,
+            1523.162
+          ]
+        },
+        {
+          "bytes": 5191,
+          "sha256": "56c94ace6f66ec06657bf70108c4318f2e89acfb66ed5b459ef86656192428d3",
+          "outcome": "hit",
+          "target": 90,
+          "score": 91.254,
+          "evaluations": 23,
+          "plugin": {
+            "compressed": 5274,
+            "outcome": "hit",
+            "score": 91.254,
+            "previewHash": "05c3925fe3c18827164d3ca3edccedee0ddda856b208dd057fa67e6a23d2c3d1"
+          },
+          "times": [
+            2357.436,
+            2356.564,
+            2356.065
+          ]
+        },
+        {
+          "bytes": 6254,
+          "sha256": "c49b4d5bfe156b5cd2d46ae027207f5c70d190a711ed3342f105c968a0c9c678",
+          "outcome": "hit",
+          "target": 90,
+          "score": 91.663,
+          "evaluations": 21,
+          "plugin": {
+            "compressed": 6337,
+            "outcome": "hit",
+            "score": 91.663,
+            "previewHash": "163ed2e7bbdd86761fc131f696d966e2c22b004d549e589db6d1f3429b2f3c4f"
+          },
+          "times": [
+            2128.439,
+            2133.524,
+            2120.753
+          ]
+        },
+        {
+          "bytes": 10208,
+          "sha256": "a257fbf9e0a938e69d1383d9165e010ba786c1aa9d030dbab71fac79a91974e8",
+          "outcome": "hit",
+          "target": 78.16,
+          "score": 78.369,
+          "evaluations": 9,
+          "plugin": {
+            "compressed": 10225,
+            "outcome": "hit",
+            "score": 78.369
+          },
+          "times": [
+            290.921,
+            290.367,
+            291.789
+          ]
+        },
+        {
+          "bytes": 12333,
+          "sha256": "b0fb8e4b43c7765cab6d8e53b634d1f25a20be58ca4440b31c31c1c2a689517f",
+          "outcome": "hit",
+          "target": 90,
+          "score": 90.556,
+          "evaluations": 29,
+          "plugin": {
+            "compressed": 12417,
+            "outcome": "hit",
+            "score": 90.556,
+            "previewHash": "20b64988be706323d40d9196efbe1b40edbd945c26c7138509aecef703e9c069"
+          },
+          "times": [
+            2337.704,
+            2336.366,
+            2330.752
+          ]
+        },
+        {
+          "bytes": 16327,
+          "sha256": "0a4c568e1189d8a8e6e78fa8e59d76fb644ff18e23e847fd8707db092905849e",
+          "outcome": "hit",
+          "target": 78.16,
+          "score": 78.551,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 16344,
+            "outcome": "hit",
+            "score": 78.551
+          },
+          "times": [
+            238.035,
+            236.311,
+            236.364
+          ]
+        },
+        {
+          "bytes": 10399,
+          "sha256": "fe30989a43ba9144b041658d8e22935ef48dd9c5bf7f4041e4ed8ed9e057f8da",
+          "outcome": "hit",
+          "target": 90,
+          "score": 90.618,
+          "evaluations": 29,
+          "plugin": {
+            "compressed": 10483,
+            "outcome": "hit",
+            "score": 90.618,
+            "previewHash": "b50f0fe6bcbdd686c7d34f455cbadece184ebe92b624f0b4735ce611ae2627b6"
+          },
+          "times": [
+            2573.292,
+            2561.846,
+            2566.598
+          ]
+        },
+        {
+          "bytes": 15156,
+          "sha256": "0a7d7be3ebb8ca3cbeb3e789cbf7ea2987f0fd6df9f3e87f4b6ff518930d232e",
+          "outcome": "hit",
+          "target": 78.16,
+          "score": 79.736,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 15173,
+            "outcome": "hit",
+            "score": 79.736
+          },
+          "times": [
+            220.825,
+            219.114,
+            221.234
+          ]
+        },
+        {
+          "bytes": 5250,
+          "sha256": "b74324080d62d96a59228c1e164fd9d9bfb332fbc0e191da12ce6fb6f921e379",
+          "outcome": "hit",
+          "target": 90,
+          "score": 90.22,
+          "evaluations": 18,
+          "plugin": {
+            "compressed": 5333,
+            "outcome": "hit",
+            "score": 90.22,
+            "previewHash": "bc91d2e9b3308d4abfc521ec46de7748aecc03730c499d0c37edc846ed2f1f8a"
+          },
+          "times": [
+            1358.97,
+            1351.297,
+            1350.491
+          ]
+        },
+        {
+          "bytes": 12309,
+          "sha256": "48e47b82c81a8d767ada026d184fbd16ba5d03e52c769e2193d25b961e91a80d",
+          "outcome": "hit",
+          "target": 78.16,
+          "score": 78.863,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 12326,
+            "outcome": "hit",
+            "score": 78.863
+          },
+          "times": [
+            216.578,
+            216.993,
+            216.731
+          ]
+        },
+        {
+          "bytes": 11097,
+          "sha256": "053e0dff5aafc21a73b7dcae307b1a5519161f0a70456b442c5e69e3c52deb3a",
+          "outcome": "hit",
+          "target": 90,
+          "score": 91.319,
+          "evaluations": 29,
+          "plugin": {
+            "compressed": 11181,
+            "outcome": "hit",
+            "score": 91.319,
+            "previewHash": "6e910312b2967ed98e565bd308adbcd09977ee8c1806439bc2155e4e09383a47"
+          },
+          "times": [
+            3198.972,
+            3193.035,
+            3189.266
+          ]
+        }
+      ]
+    },
+    {
+      "name": "blood",
+      "target": "auto",
+      "warnings": 25,
+      "eligible": 25,
+      "pluginSaved": 1006598,
+      "rawUsable": 35,
+      "rawSaved": 1040529,
+      "misses": 0,
+      "medianQuality": 90.154,
+      "samples": [
+        {
+          "engineMs": 20692.717,
+          "coreMs": null,
+          "engineRss": 527171584,
+          "coldMs": 3388.821,
+          "warmMs": 140.752,
+          "changedMs": 378.004,
+          "coldRss": 1591558144
+        },
+        {
+          "engineMs": 20708.94,
+          "coreMs": null,
+          "engineRss": 526434304,
+          "coldMs": 3388.152,
+          "warmMs": 149.899,
+          "changedMs": 378.779,
+          "coldRss": 1590722560
+        },
+        {
+          "engineMs": 20675.318,
+          "coreMs": null,
+          "engineRss": 525385728,
+          "coldMs": 3391.328,
+          "warmMs": 150.641,
+          "changedMs": 383.81,
+          "coldRss": 1592754176
+        }
+      ],
+      "data": [
+        {
+          "bytes": 15074,
+          "sha256": "9aa43a92ef6cbfde72eb6618795e05b73af21e8a905f92ab77149c1e320f20a1",
+          "outcome": "hit",
+          "target": 90,
+          "score": 90.154,
+          "plugin": {
+            "compressed": 15129,
+            "outcome": "hit",
+            "score": 90.154,
+            "previewHash": "efafab33d14b9666b0bdb268abc3e883ee712bc6465f77863e5e3ebccf19af0a"
+          },
+          "times": [
+            108.654,
+            110.235,
+            107.833
+          ]
+        },
+        {
+          "bytes": 15942,
+          "sha256": "9f79509fcb0076ea9ebb049c7fae1df0922904029c4b4547bf8e9fdb0f36eaea",
+          "outcome": "hit",
+          "target": 90,
+          "score": 91.55,
+          "plugin": {
+            "compressed": 15976,
+            "outcome": "hit",
+            "score": 91.55,
+            "previewHash": "0c283d74c24796b12ed12785cd4f07c5ef7d7007b115653f6dbaa72f0116118c"
+          },
+          "times": [
+            214.924,
+            215.417,
+            216.446
+          ]
+        },
+        {
+          "bytes": 12200,
+          "sha256": "bba0665fb23456e491379a7a45bfbc057be9c830037190ff52ff281375ac8b43",
+          "outcome": "hit",
+          "target": 90,
+          "score": 90.094,
+          "plugin": {
+            "compressed": 12234,
+            "outcome": "hit",
+            "score": 90.094,
+            "previewHash": "7ec759d597ee011a8df75627124f098aa37d06ffd3f7e11514ab289002467392"
+          },
+          "times": [
+            162.03,
+            162.022,
+            161.448
+          ]
+        },
+        {
+          "bytes": 12036,
+          "sha256": "7039304115b26ee7828532d63f6cb875a8789c36f10056be627abe8e6919e9fe",
+          "outcome": "hit",
+          "target": 90,
+          "score": 90.222,
+          "plugin": {
+            "compressed": 12070,
+            "outcome": "hit",
+            "score": 90.222,
+            "previewHash": "4899d00b6e19172e0e2dda5be4ad9a90f38b276a7cdd924ee26455bc49021d88"
+          },
+          "times": [
+            189.361,
+            189.145,
+            190.352
+          ]
+        },
+        {
+          "bytes": 9449,
+          "sha256": "dd6c035d11b430249d8152346622eddf606f39573b80cb54b980d0b9d5cf70bf",
+          "outcome": "hit",
+          "target": 90,
+          "score": 90.499,
+          "plugin": {
+            "compressed": 9482,
+            "outcome": "hit",
+            "score": 90.499,
+            "previewHash": "4823a213ac9f037e8d1f867bc1daeafaf6213b769cdbc23c302e8fb70b8ac970"
+          },
+          "times": [
+            150.283,
+            150.263,
+            149.713
+          ]
+        },
+        {
+          "bytes": 9330,
+          "sha256": "a44aff561026980b117cfbcfc4b978ec1e06838922e7f0fbd2905cbc848b85a2",
+          "outcome": "hit",
+          "target": 90,
+          "score": 90.585,
+          "plugin": {
+            "compressed": 9384,
+            "outcome": "hit",
+            "score": 90.585,
+            "previewHash": "73e0d8da0b98575c0a9777b59a1e37688cf0362f7cbbe6e82d7d820168c5eeae"
+          },
+          "times": [
+            600.205,
+            600.428,
+            602.015
+          ]
+        },
+        {
+          "bytes": 13863,
+          "sha256": "d83e98b40775f78b354ab05cee3934faa1dd72e997609590b5d888b2acca37e0",
+          "outcome": "hit",
+          "target": 78.16,
+          "score": 78.477,
+          "plugin": {
+            "compressed": 13880,
+            "outcome": "hit",
+            "score": 78.477
+          },
+          "times": [
+            185.6,
+            185.775,
+            186.199
+          ]
+        },
+        {
+          "bytes": 11596,
+          "sha256": "f0d3c74d3774f0f46e4b2cfc369b757e894757208b00dc727f8a84da1096371a",
+          "outcome": "hit",
+          "target": 78.16,
+          "score": 78.655,
+          "plugin": {
+            "compressed": 11613,
+            "outcome": "hit",
+            "score": 78.655
+          },
+          "times": [
+            181.152,
+            180.796,
+            181.616
+          ]
+        },
+        {
+          "bytes": 8822,
+          "sha256": "b9edbab1ad92344309431e27a35ae85944046052449a169db8373152be826b70",
+          "outcome": "hit",
+          "target": 78.16,
+          "score": 78.31,
+          "plugin": {
+            "compressed": 8838,
+            "outcome": "hit",
+            "score": 78.31,
+            "previewHash": "6479a2dbe0fdc1950f6cb91de353d6b769f94d86ed8de86c6b4217c93427b2ca"
+          },
+          "times": [
+            199.78,
+            201.276,
+            200.943
+          ]
+        },
+        {
+          "bytes": 20157,
+          "sha256": "b08c28a248d11e854e82f2bf83d930fc9a9a37f75c0e846dc1152f8606102c8d",
+          "outcome": "hit",
+          "target": 78.16,
+          "score": 78.318,
+          "plugin": {
+            "compressed": 20174,
+            "outcome": "hit",
+            "score": 78.318
+          },
+          "times": [
+            207.425,
+            209.045,
+            207.502
+          ]
+        },
+        {
+          "bytes": 21662,
+          "sha256": "c71ad6f0d130bb862c0d8f9d69f252404b58226ccaf426e30bc0a0e339b79fbe",
+          "outcome": "hit",
+          "target": 78.16,
+          "score": 78.456,
+          "plugin": {
+            "compressed": 21679,
+            "outcome": "hit",
+            "score": 78.456
+          },
+          "times": [
+            207.691,
+            208.507,
+            207.666
+          ]
+        },
+        {
+          "bytes": 6072,
+          "sha256": "4a81829f9403cf122184490569d54423bc55661884b6cfc160827106c1e98dc3",
+          "outcome": "hit",
+          "target": 90,
+          "score": 92.812,
+          "plugin": {
+            "compressed": 6155,
+            "outcome": "hit",
+            "score": 92.812,
+            "previewHash": "6d1d3c8a546eeb2d70ee6f58ebd4f7d2ab4ee16267a321f49b88540afe2fa371"
+          },
+          "times": [
+            1251.705,
+            1245.812,
+            1256.403
+          ]
+        },
+        {
+          "bytes": 58363,
+          "sha256": "4a0a4298732f9fc90f8225e3ef0721f09d15bbba1c021e54a8cbbe4ea9488210",
+          "outcome": "hit",
+          "target": 89.8,
+          "score": 89.876,
+          "plugin": {
+            "compressed": 58397,
+            "outcome": "hit",
+            "score": 89.876,
+            "previewHash": "6e3b22c98aa2e76386005d30d968fd74e319123216cb0411854314fec610a8c3"
+          },
+          "times": [
+            1131.104,
+            1131.603,
+            1120.539
+          ]
+        },
+        {
+          "bytes": 40330,
+          "sha256": "3f04c31fa9e3e28d4c822984304de2d73f5c1b062a060a61f18fcc17c34b5acd",
+          "outcome": "hit",
+          "target": 90,
+          "score": 92.74,
+          "plugin": {
+            "compressed": 40398,
+            "outcome": "hit",
+            "score": 92.74,
+            "previewHash": "95f9f3d931ca33b90f73ef61b5290ecef72bc6c3cb3f32861896e82127464440"
+          },
+          "times": [
+            748.136,
+            745.557,
+            747.924
+          ]
+        },
+        {
+          "bytes": 14788,
+          "sha256": "0603b25f772c73e4e4265ffd9c515ba6595b2410bc193cdea02ae8bd6906abb1",
+          "outcome": "hit",
+          "target": 90,
+          "score": 92.119,
+          "plugin": {
+            "compressed": 14872,
+            "outcome": "hit",
+            "score": 92.119,
+            "previewHash": "9202dcd28ff3b40f1b1b703edf3fa9774deceab0f83733376524d0eed44e54ad"
+          },
+          "times": [
+            1048.383,
+            1049.289,
+            1047.43
+          ]
+        },
+        {
+          "bytes": 7897,
+          "sha256": "4006ca0648a7da2c28ff9995f11af82ec50db6a9e5c75e562e7ff9d67d019c49",
+          "outcome": "hit",
+          "target": 90,
+          "score": 90.41,
+          "plugin": {
+            "compressed": 7959,
+            "outcome": "hit",
+            "score": 90.41,
+            "previewHash": "32980b73f89ada83564a9c2d4a07b230d7231c1c11bb0e955e429e955fe093ff"
+          },
+          "times": [
+            177.206,
+            176.725,
+            176.759
+          ]
+        },
+        {
+          "bytes": 45822,
+          "sha256": "d03b2e4560cade7fa4c4c5ff4b985f75145d46eb733d113d61ab8708301c9893",
+          "outcome": "hit",
+          "target": 73.22,
+          "score": 73.276,
+          "plugin": {
+            "compressed": 45839,
+            "outcome": "hit",
+            "score": 73.276,
+            "previewHash": "1d4c057f81b739d455ddbc1f179c183210b6bca7a9636bf2986c4f21cac6b25a"
+          },
+          "times": [
+            524.67,
+            522.338,
+            522.356
+          ]
+        },
+        {
+          "bytes": 29945,
+          "sha256": "458c0b8dffa6823d9d6722b63b503ae66c9f0365f39f95459b42ed4282ee88de",
+          "outcome": "hit",
+          "target": 72.97,
+          "score": 73.091,
+          "plugin": {
+            "compressed": 29962,
+            "outcome": "hit",
+            "score": 73.091,
+            "previewHash": "ee8f4c433739a35df36deb2dad11a8d2f294ab829b3815dde7c1b94d97b71881"
+          },
+          "times": [
+            1690.447,
+            1693.364,
+            1685.529
+          ]
+        },
+        {
+          "bytes": 2096,
+          "sha256": "4c0fb8dfd9cb616d933566b2f08d0d5efba9f156f3726dceadf3198c68563ecd",
+          "outcome": "hit",
+          "target": 90,
+          "score": 92.693,
+          "plugin": {
+            "compressed": 2129,
+            "outcome": "hit",
+            "score": 92.693
+          },
+          "times": [
+            216.472,
+            217.108,
+            215.376
+          ]
+        },
+        {
+          "bytes": 11322,
+          "sha256": "af44308750251e9149cfdc71c3ed180df623e0b065352d9501013c0d43caffbc",
+          "outcome": "hit",
+          "target": 78.16,
+          "score": 78.615,
+          "plugin": {
+            "compressed": 11339,
+            "outcome": "hit",
+            "score": 78.615
+          },
+          "times": [
+            379.053,
+            379.986,
+            379.222
+          ]
+        },
+        {
+          "bytes": 13983,
+          "sha256": "bba2f5172e5a8f7c50d94370ecf75d6ca305e2ffb862b2a463318d931ec43773",
+          "outcome": "hit",
+          "target": 78.16,
+          "score": 78.184,
+          "plugin": {
+            "compressed": 14000,
+            "outcome": "hit",
+            "score": 78.184,
+            "previewHash": "60516a3d66ab3a45e93023d62dcfde344335753b72e5165eba5647d42313c6d1"
+          },
+          "times": [
+            191.873,
+            191.148,
+            191.425
+          ]
+        },
+        {
+          "bytes": 39151,
+          "sha256": "e93012951c346991ef86a27d7e8a0dd73b8f1bdb56ee9c730a1e51a3c8d440aa",
+          "outcome": "hit",
+          "target": 89.63,
+          "score": 89.647,
+          "plugin": {
+            "compressed": 39198,
+            "outcome": "hit",
+            "score": 89.647,
+            "previewHash": "ed62e235f549a276e2b228969021e7153332f7f08a14d3a81f130d8ea06965c2"
+          },
+          "times": [
+            2029.19,
+            2042.613,
+            2026.549
+          ]
+        },
+        {
+          "bytes": 8740,
+          "sha256": "6e97ee5356b90d9b7f5a81f5fd14bcd7874e5fb32abb1474682783d172ac68d3",
+          "outcome": "hit",
+          "target": 90,
+          "score": 91.713,
+          "plugin": {
+            "compressed": 8802,
+            "outcome": "hit",
+            "score": 91.713,
+            "previewHash": "80812634a508b7d9743a7374b4a5bdfbb46718673510928d73ecc276dd918247"
+          },
+          "times": [
+            180.636,
+            180.363,
+            181.312
+          ]
+        },
+        {
+          "bytes": 9672,
+          "sha256": "10acaca438f78d11bb8fb32226a607483fd06a6bca684c969676b0e2f84299f5",
+          "outcome": "original",
+          "target": 81.43,
+          "score": 100,
+          "plugin": {
+            "compressed": 9672,
+            "outcome": "original",
+            "score": 100
+          },
+          "times": [
+            57.682,
+            57.466,
+            57.803
+          ]
+        },
+        {
+          "bytes": 16530,
+          "sha256": "c36f19eddf464d7e627ca1e873e7433f052986234f6710cd8819965c8f077314",
+          "outcome": "hit",
+          "target": 90,
+          "score": 90.566,
+          "plugin": {
+            "compressed": 16614,
+            "outcome": "hit",
+            "score": 90.566,
+            "previewHash": "7312842439984a8990e4b078dad19ba1479ba4fb0c10b2ba5ed2fe96aee50d98"
+          },
+          "times": [
+            1298.611,
+            1300.371,
+            1297.636
+          ]
+        },
+        {
+          "bytes": 32255,
+          "sha256": "906fbe73db4ec79ebd404c0116ea526eb23152b8928654afb04eccf160145b5a",
+          "outcome": "hit",
+          "target": 90,
+          "score": 90.165,
+          "plugin": {
+            "compressed": 32289,
+            "outcome": "hit",
+            "score": 90.165,
+            "previewHash": "80b49f5a71a880e395824e987530ebf695d871f90dff8850fa31c75474cc4e77"
+          },
+          "times": [
+            325.385,
+            326.728,
+            326.472
+          ]
+        },
+        {
+          "bytes": 5160,
+          "sha256": "c255cc54c0c1ad26a4e86fe7d23057164f231d30f3623283abcc53feb7f13ae3",
+          "outcome": "hit",
+          "target": 90,
+          "score": 90.078,
+          "plugin": {
+            "compressed": 5243,
+            "outcome": "hit",
+            "score": 90.078,
+            "previewHash": "187d3077308c21365ee38e7a2cef080aefaa844c107918be0830ed0c9588d96f"
+          },
+          "times": [
+            1120.404,
+            1120.558,
+            1120.062
+          ]
+        },
+        {
+          "bytes": 6577,
+          "sha256": "71ecf5ba29d79edd75f9275d60aa95e0d9c75b67dc40849ecd361fa3072fe606",
+          "outcome": "hit",
+          "target": 90,
+          "score": 91.538,
+          "plugin": {
+            "compressed": 6660,
+            "outcome": "hit",
+            "score": 91.538,
+            "previewHash": "aabef62d7c490c00283368a289bd7819ebf40cafc166323350c436dff41df30c"
+          },
+          "times": [
+            1337.638,
+            1337.575,
+            1337.483
+          ]
+        },
+        {
+          "bytes": 10208,
+          "sha256": "a257fbf9e0a938e69d1383d9165e010ba786c1aa9d030dbab71fac79a91974e8",
+          "outcome": "hit",
+          "target": 78.16,
+          "score": 78.369,
+          "plugin": {
+            "compressed": 10225,
+            "outcome": "hit",
+            "score": 78.369
+          },
+          "times": [
+            201.279,
+            201.578,
+            201.744
+          ]
+        },
+        {
+          "bytes": 12856,
+          "sha256": "ab7e19a2038794daca457be9a0d7cdd72fabae7d9f56fbec904937d641fea6bb",
+          "outcome": "hit",
+          "target": 90,
+          "score": 90.334,
+          "plugin": {
+            "compressed": 12940,
+            "outcome": "hit",
+            "score": 90.334,
+            "previewHash": "f17fe059b1f5970a8e8f4a5b896818a099a86840fc276694354e860d78552e61"
+          },
+          "times": [
+            1036.69,
+            1038.817,
+            1037.046
+          ]
+        },
+        {
+          "bytes": 16327,
+          "sha256": "0a4c568e1189d8a8e6e78fa8e59d76fb644ff18e23e847fd8707db092905849e",
+          "outcome": "hit",
+          "target": 78.16,
+          "score": 78.551,
+          "plugin": {
+            "compressed": 16344,
+            "outcome": "hit",
+            "score": 78.551
+          },
+          "times": [
+            200.896,
+            197.22,
+            198.528
+          ]
+        },
+        {
+          "bytes": 10898,
+          "sha256": "bacc0be67c3afa38397cac70237bde949fd61408289eb1514f5843b1b7f44628",
+          "outcome": "hit",
+          "target": 90,
+          "score": 90.215,
+          "plugin": {
+            "compressed": 10982,
+            "outcome": "hit",
+            "score": 90.215,
+            "previewHash": "74b0f8b6b9ee6a0578269f1f046256f9f6aa34abb0ee25f8928aefd129c03965"
+          },
+          "times": [
+            1238.971,
+            1236.05,
+            1233.892
+          ]
+        },
+        {
+          "bytes": 15156,
+          "sha256": "0a7d7be3ebb8ca3cbeb3e789cbf7ea2987f0fd6df9f3e87f4b6ff518930d232e",
+          "outcome": "hit",
+          "target": 78.16,
+          "score": 79.736,
+          "plugin": {
+            "compressed": 15173,
+            "outcome": "hit",
+            "score": 79.736
+          },
+          "times": [
+            184.836,
+            185.239,
+            185.515
+          ]
+        },
+        {
+          "bytes": 5420,
+          "sha256": "b7f0a3c6e6666e2105ce462dd5c0a7cff75f8684fc0119029cb210e054195663",
+          "outcome": "hit",
+          "target": 90,
+          "score": 90.996,
+          "plugin": {
+            "compressed": 5503,
+            "outcome": "hit",
+            "score": 90.996,
+            "previewHash": "11c022bb358c9d5e854e6c9fd8671289571f39afc453ac2aff80089eadab6c64"
+          },
+          "times": [
+            380.903,
+            383.791,
+            383.418
+          ]
+        },
+        {
+          "bytes": 12309,
+          "sha256": "48e47b82c81a8d767ada026d184fbd16ba5d03e52c769e2193d25b961e91a80d",
+          "outcome": "hit",
+          "target": 78.16,
+          "score": 78.863,
+          "plugin": {
+            "compressed": 12326,
+            "outcome": "hit",
+            "score": 78.863
+          },
+          "times": [
+            184.642,
+            183.129,
+            184.164
+          ]
+        },
+        {
+          "bytes": 10625,
+          "sha256": "858b741fc4361e837b7d0e2e5394c36a110cdf914b3ba75577f12a7774e08ea0",
+          "outcome": "hit",
+          "target": 90,
+          "score": 90.189,
+          "plugin": {
+            "compressed": 10709,
+            "outcome": "hit",
+            "score": 90.189,
+            "previewHash": "183bfd1ce0fba060d341e351bb8dbff076a649f6d03ea161ff0e799df647f34a"
+          },
+          "times": [
+            1148.8,
+            1151.603,
+            1148.998
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ftlc",
+      "target": "auto",
+      "warnings": 23,
+      "eligible": 23,
+      "pluginSaved": 953178,
+      "rawUsable": 35,
+      "rawSaved": 990637,
+      "misses": 0,
+      "medianQuality": 90.322,
+      "samples": [
+        {
+          "engineMs": 23759.754,
+          "coreMs": 381.834,
+          "engineRss": 545865728,
+          "coldMs": 4878.141,
+          "warmMs": 150.171,
+          "changedMs": 438.433,
+          "coldRss": 1705967616
+        },
+        {
+          "engineMs": 23724.272,
+          "coreMs": 379.401,
+          "engineRss": 545275904,
+          "coldMs": 4868.489,
+          "warmMs": 150.999,
+          "changedMs": 439.129,
+          "coldRss": 1708851200
+        },
+        {
+          "engineMs": 23726.907,
+          "coreMs": 380.941,
+          "engineRss": 544243712,
+          "coldMs": 4863.444,
+          "warmMs": 151.36,
+          "changedMs": 434.715,
+          "coldRss": 1708867584
+        }
+      ],
+      "data": [
+        {
+          "bytes": 15728,
+          "sha256": "8585c12deac0dea6256057cceb519c772f6e5f65db1a0684dafc5a2d7e79a1c7",
+          "outcome": "hit",
+          "target": 90,
+          "score": 91.453,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 15783,
+            "outcome": "hit",
+            "score": 91.453,
+            "previewHash": "4c069991a63bd7109db2d9e7180961344b428987933c6517bded076e0fc70ef8"
+          },
+          "times": [
+            135.277,
+            132.904,
+            133.776
+          ]
+        },
+        {
+          "bytes": 16458,
+          "sha256": "5f4bc0b58de36dd249fd9062edd19cf4b20b000bc7b874ec41545f047a8e93fe",
+          "outcome": "hit",
+          "target": 90,
+          "score": 91.807,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 16492,
+            "outcome": "hit",
+            "score": 91.807,
+            "previewHash": "c4a86e839ef67d390f6010f585d60385e91899c13d1f3c01ef13a2e71d6b34b7"
+          },
+          "times": [
+            266.646,
+            262.043,
+            261.981
+          ]
+        },
+        {
+          "bytes": 12708,
+          "sha256": "1336cb467eae159f23c2cdc942e52b9edfbe0d9163d7b8e19a33d1c03863bd8e",
+          "outcome": "hit",
+          "target": 90,
+          "score": 91.91,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 12742,
+            "outcome": "hit",
+            "score": 91.91,
+            "previewHash": "1c0d24fd7b9e0f2b0f93ce6d25c35ff0be70c88e9ba8ea4972a6bf2fdfa52bfe"
+          },
+          "times": [
+            191.887,
+            191.156,
+            192.521
+          ]
+        },
+        {
+          "bytes": 13158,
+          "sha256": "0c2be221a23155c968f7d7c78afc3d0136c2eb4ff43e7586273b29454f1962b5",
+          "outcome": "hit",
+          "target": 90,
+          "score": 91.499,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 13192,
+            "outcome": "hit",
+            "score": 91.499,
+            "previewHash": "b180d29cacca1d42a5cfdaab3fc78680b66dc172743fe4030b47f629ef11a2cd"
+          },
+          "times": [
+            226.957,
+            225.623,
+            225.498
+          ]
+        },
+        {
+          "bytes": 10403,
+          "sha256": "fe04c224756cff797fe3b651dbcf3ea54953297f804be8aabc11df035a815e13",
+          "outcome": "hit",
+          "target": 90,
+          "score": 92.062,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 10437,
+            "outcome": "hit",
+            "score": 92.062,
+            "previewHash": "0bc4804f391010fbcac6bddb4be7d05b147aec61e369fee7ee6297ee4e05db6c"
+          },
+          "times": [
+            179.673,
+            178.504,
+            180.558
+          ]
+        },
+        {
+          "bytes": 10377,
+          "sha256": "6da709badd3f37e722cff87286e8666a662fd64f8539304ff40cd0bb6dbb5034",
+          "outcome": "hit",
+          "target": 90,
+          "score": 92.329,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 10432,
+            "outcome": "hit",
+            "score": 92.329,
+            "previewHash": "f01f8013eef48f4257d40e5d9385499d3720c01ea5a4c4f8d306bb74f134eaf1"
+          },
+          "times": [
+            602.384,
+            603.04,
+            603.743
+          ]
+        },
+        {
+          "bytes": 13863,
+          "sha256": "d83e98b40775f78b354ab05cee3934faa1dd72e997609590b5d888b2acca37e0",
+          "outcome": "hit",
+          "target": 78.16,
+          "score": 78.477,
+          "evaluations": 5,
+          "plugin": {
+            "compressed": 13880,
+            "outcome": "hit",
+            "score": 78.477
+          },
+          "times": [
+            184.427,
+            184.848,
+            184.08
+          ]
+        },
+        {
+          "bytes": 11596,
+          "sha256": "f0d3c74d3774f0f46e4b2cfc369b757e894757208b00dc727f8a84da1096371a",
+          "outcome": "hit",
+          "target": 78.16,
+          "score": 78.655,
+          "evaluations": 5,
+          "plugin": {
+            "compressed": 11613,
+            "outcome": "hit",
+            "score": 78.655
+          },
+          "times": [
+            180.138,
+            180.896,
+            178.358
+          ]
+        },
+        {
+          "bytes": 8822,
+          "sha256": "b9edbab1ad92344309431e27a35ae85944046052449a169db8373152be826b70",
+          "outcome": "hit",
+          "target": 78.16,
+          "score": 78.31,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 8838,
+            "outcome": "hit",
+            "score": 78.31,
+            "previewHash": "6479a2dbe0fdc1950f6cb91de353d6b769f94d86ed8de86c6b4217c93427b2ca"
+          },
+          "times": [
+            198.376,
+            198.724,
+            198.245
+          ]
+        },
+        {
+          "bytes": 20157,
+          "sha256": "b08c28a248d11e854e82f2bf83d930fc9a9a37f75c0e846dc1152f8606102c8d",
+          "outcome": "hit",
+          "target": 78.16,
+          "score": 78.318,
+          "evaluations": 5,
+          "plugin": {
+            "compressed": 20174,
+            "outcome": "hit",
+            "score": 78.318
+          },
+          "times": [
+            207.168,
+            207.656,
+            207.601
+          ]
+        },
+        {
+          "bytes": 21662,
+          "sha256": "c71ad6f0d130bb862c0d8f9d69f252404b58226ccaf426e30bc0a0e339b79fbe",
+          "outcome": "hit",
+          "target": 78.16,
+          "score": 78.456,
+          "evaluations": 5,
+          "plugin": {
+            "compressed": 21679,
+            "outcome": "hit",
+            "score": 78.456
+          },
+          "times": [
+            207.388,
+            207.283,
+            207.713
+          ]
+        },
+        {
+          "bytes": 5743,
+          "sha256": "7a092033f26606d20095726cee26ecfb7e1a90a59b01fddacac369feb5f37af6",
+          "outcome": "hit",
+          "target": 90,
+          "score": 90.549,
+          "evaluations": 5,
+          "plugin": {
+            "compressed": 5826,
+            "outcome": "hit",
+            "score": 90.549,
+            "previewHash": "90ee86a2bffb6469a31a5d7706ad602dcfb1ada39f2b21ce5f65ccde9fd16154"
+          },
+          "times": [
+            1032.821,
+            1033.656,
+            1034.396
+          ]
+        },
+        {
+          "bytes": 60131,
+          "sha256": "350fb51a8575f4e55141151a979517542a6a5aadf9468d49bab4ab8f49b8e8e1",
+          "outcome": "hit",
+          "target": 89.86,
+          "score": 90.014,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 60165,
+            "outcome": "hit",
+            "score": 90.014,
+            "previewHash": "21d56be529a46ec6b6d22a0da02b7d1a2a0f424a9dbe8270a74c077205e38ef0"
+          },
+          "times": [
+            1627.855,
+            1621.965,
+            1618.171
+          ]
+        },
+        {
+          "bytes": 40335,
+          "sha256": "06cbed3c9e2cd34c8022571c48c5a6a2dd326fa5841101852d09497c3206eb8d",
+          "outcome": "hit",
+          "target": 90,
+          "score": 90.825,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 40403,
+            "outcome": "hit",
+            "score": 90.825,
+            "previewHash": "34e099a3b4f07ff42f515772e0efbb35b3ed336e328d54bdf4e89990f4a2d6ca"
+          },
+          "times": [
+            831.208,
+            827.501,
+            832.831
+          ]
+        },
+        {
+          "bytes": 17759,
+          "sha256": "857a2209ee0507cbaaa9722c52753d019d98fc14e22a521aba660058bd93cce5",
+          "outcome": "exact",
+          "target": 90,
+          "score": 100,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 17843,
+            "outcome": "exact",
+            "score": 100,
+            "previewHash": "7cf39a2851008f98dc2929e966d35312467bfaa32817e4b23b951d1daa75357b"
+          },
+          "times": [
+            1019.903,
+            1017.494,
+            1020.312
+          ]
+        },
+        {
+          "bytes": 23318,
+          "sha256": "d98494422ffbbc35e3c067afc6fb9f9796a2a03b54bfeac010da4f9581b5241d",
+          "outcome": "exact",
+          "target": 90,
+          "score": 100,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 23381,
+            "outcome": "exact",
+            "score": 100
+          },
+          "times": [
+            124.95,
+            125.148,
+            124.949
+          ]
+        },
+        {
+          "bytes": 45822,
+          "sha256": "d03b2e4560cade7fa4c4c5ff4b985f75145d46eb733d113d61ab8708301c9893",
+          "outcome": "hit",
+          "target": 73.22,
+          "score": 73.276,
+          "evaluations": 3,
+          "plugin": {
+            "compressed": 45839,
+            "outcome": "hit",
+            "score": 73.276,
+            "previewHash": "1d4c057f81b739d455ddbc1f179c183210b6bca7a9636bf2986c4f21cac6b25a"
+          },
+          "times": [
+            519.596,
+            516.819,
+            520.428
+          ]
+        },
+        {
+          "bytes": 29945,
+          "sha256": "458c0b8dffa6823d9d6722b63b503ae66c9f0365f39f95459b42ed4282ee88de",
+          "outcome": "hit",
+          "target": 72.97,
+          "score": 73.091,
+          "evaluations": 7,
+          "plugin": {
+            "compressed": 29962,
+            "outcome": "hit",
+            "score": 73.091,
+            "previewHash": "ee8f4c433739a35df36deb2dad11a8d2f294ab829b3815dde7c1b94d97b71881"
+          },
+          "times": [
+            1003.551,
+            1002.498,
+            1003.812
+          ]
+        },
+        {
+          "bytes": 1940,
+          "sha256": "ce329f94d11223b3c755a96e346efb1985e77ceeac200737e3d2904e036d427a",
+          "outcome": "hit",
+          "target": 90,
+          "score": 91.614,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 1973,
+            "outcome": "hit",
+            "score": 91.614
+          },
+          "times": [
+            249.717,
+            246.259,
+            247.101
+          ]
+        },
+        {
+          "bytes": 11322,
+          "sha256": "af44308750251e9149cfdc71c3ed180df623e0b065352d9501013c0d43caffbc",
+          "outcome": "hit",
+          "target": 78.16,
+          "score": 78.615,
+          "evaluations": 7,
+          "plugin": {
+            "compressed": 11339,
+            "outcome": "hit",
+            "score": 78.615
+          },
+          "times": [
+            229.378,
+            229.882,
+            228.749
+          ]
+        },
+        {
+          "bytes": 13983,
+          "sha256": "bba2f5172e5a8f7c50d94370ecf75d6ca305e2ffb862b2a463318d931ec43773",
+          "outcome": "hit",
+          "target": 78.16,
+          "score": 78.184,
+          "evaluations": 5,
+          "plugin": {
+            "compressed": 14000,
+            "outcome": "hit",
+            "score": 78.184,
+            "previewHash": "60516a3d66ab3a45e93023d62dcfde344335753b72e5165eba5647d42313c6d1"
+          },
+          "times": [
+            190.903,
+            191.178,
+            191.979
+          ]
+        },
+        {
+          "bytes": 41962,
+          "sha256": "7699a5759c9cd914a7787d4b3700a7b6f2e5f2418836da84c6a3bf7780ce6f6c",
+          "outcome": "hit",
+          "target": 89.73,
+          "score": 90.113,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 42009,
+            "outcome": "hit",
+            "score": 90.113,
+            "previewHash": "aceda28d4f3ed01e56da5d64ad21d2261312fa92f151b97e6120e2c7642b444e"
+          },
+          "times": [
+            4407.13,
+            4406.996,
+            4413.096
+          ]
+        },
+        {
+          "bytes": 26456,
+          "sha256": "20edaee7b231fbd38e7d715973679360011406d4f9b40776d80b2f9d83f63631",
+          "outcome": "exact",
+          "target": 90,
+          "score": 100,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 26519,
+            "outcome": "exact",
+            "score": 100
+          },
+          "times": [
+            126.728,
+            131.991,
+            127.222
+          ]
+        },
+        {
+          "bytes": 9672,
+          "sha256": "10acaca438f78d11bb8fb32226a607483fd06a6bca684c969676b0e2f84299f5",
+          "outcome": "original",
+          "target": 81.43,
+          "score": 100,
+          "evaluations": 1,
+          "plugin": {
+            "compressed": 9672,
+            "outcome": "original",
+            "score": 100
+          },
+          "times": [
+            56.355,
+            58.35,
+            56.226
+          ]
+        },
+        {
+          "bytes": 18023,
+          "sha256": "994d06c4eab1f2a0d894b2165b3c328fe3aa2ade9de8d9dc5b5cf05c09e2e109",
+          "outcome": "hit",
+          "target": 90,
+          "score": 91.987,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 18107,
+            "outcome": "hit",
+            "score": 91.987,
+            "previewHash": "318c33ccaff688cc6ee512bd6760c2c972538f2fa156ae4240747a4c3da7f2a9"
+          },
+          "times": [
+            1530.896,
+            1530.577,
+            1530.952
+          ]
+        },
+        {
+          "bytes": 33412,
+          "sha256": "3a16d56ddb2eee0479de719a81a5444217d30769f2686e3e28e269f77e1d1842",
+          "outcome": "hit",
+          "target": 90,
+          "score": 90.064,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 33446,
+            "outcome": "hit",
+            "score": 90.064,
+            "previewHash": "7e3979bcc5c415e74904d4efef90a58825e85da7ca10cd56edc4dcf3f8070fd9"
+          },
+          "times": [
+            396.182,
+            397.486,
+            394.225
+          ]
+        },
+        {
+          "bytes": 5157,
+          "sha256": "e19bb7613c66ba904209114985fd280809828e10b74e2e88421e5068c5200783",
+          "outcome": "hit",
+          "target": 90,
+          "score": 90.213,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 5240,
+            "outcome": "hit",
+            "score": 90.213,
+            "previewHash": "3ed34436f51a5b927c06703ead0318eae310eff55ea2419a94e726e74e1dff6a"
+          },
+          "times": [
+            1278.716,
+            1277.498,
+            1277.042
+          ]
+        },
+        {
+          "bytes": 6123,
+          "sha256": "2dfbea8ecc4b04a4076dd48a17b4f8fbbe8dca38470a28bfd17333a3be61feb4",
+          "outcome": "hit",
+          "target": 90,
+          "score": 90.322,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 6206,
+            "outcome": "hit",
+            "score": 90.322,
+            "previewHash": "18acc4a76df2897c7164c4d7e9baaf631b33afc7e39c09908da37893fa077260"
+          },
+          "times": [
+            1304.657,
+            1305.1,
+            1305.53
+          ]
+        },
+        {
+          "bytes": 10208,
+          "sha256": "a257fbf9e0a938e69d1383d9165e010ba786c1aa9d030dbab71fac79a91974e8",
+          "outcome": "hit",
+          "target": 78.16,
+          "score": 78.369,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 10225,
+            "outcome": "hit",
+            "score": 78.369
+          },
+          "times": [
+            208.146,
+            202.278,
+            200.209
+          ]
+        },
+        {
+          "bytes": 13515,
+          "sha256": "d964524821e94493c61e5374ae7460a5358caa87ec4aeff0c0c0edf18c5e5511",
+          "outcome": "hit",
+          "target": 90,
+          "score": 90.632,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 13599,
+            "outcome": "hit",
+            "score": 90.632,
+            "previewHash": "3b851d3d2c89ecfe9421f4f40a3bcd0fa00f7f5d1246d5d5f81037030843af5f"
+          },
+          "times": [
+            1198.021,
+            1197.763,
+            1195.094
+          ]
+        },
+        {
+          "bytes": 16327,
+          "sha256": "0a4c568e1189d8a8e6e78fa8e59d76fb644ff18e23e847fd8707db092905849e",
+          "outcome": "hit",
+          "target": 78.16,
+          "score": 78.551,
+          "evaluations": 5,
+          "plugin": {
+            "compressed": 16344,
+            "outcome": "hit",
+            "score": 78.551
+          },
+          "times": [
+            199.822,
+            198.313,
+            199.575
+          ]
+        },
+        {
+          "bytes": 10810,
+          "sha256": "f9dce2515b6bf733dcc642c2313ea148aac5e17484a4fcb9b4b3af2eb416e2e5",
+          "outcome": "hit",
+          "target": 90,
+          "score": 90.58,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 10894,
+            "outcome": "hit",
+            "score": 90.58,
+            "previewHash": "1637697f4d8922320bf00e3b0c5c14ecc81bf4d964107bdfa531efc76a446d91"
+          },
+          "times": [
+            1220.836,
+            1215.806,
+            1219.574
+          ]
+        },
+        {
+          "bytes": 15156,
+          "sha256": "0a7d7be3ebb8ca3cbeb3e789cbf7ea2987f0fd6df9f3e87f4b6ff518930d232e",
+          "outcome": "hit",
+          "target": 78.16,
+          "score": 79.736,
+          "evaluations": 5,
+          "plugin": {
+            "compressed": 15173,
+            "outcome": "hit",
+            "score": 79.736
+          },
+          "times": [
+            185.865,
+            186.252,
+            185.325
+          ]
+        },
+        {
+          "bytes": 5887,
+          "sha256": "ec0aa5e89b5a85bd091d1e97ba07fa6b940ce932f74406f3f363f5a0112c26ee",
+          "outcome": "hit",
+          "target": 90,
+          "score": 91.729,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 5970,
+            "outcome": "hit",
+            "score": 91.729,
+            "previewHash": "029cede3972db447c4dcea72e3ad50e930f7e827dba1beadb972923455489f32"
+          },
+          "times": [
+            442.398,
+            439.777,
+            439.143
+          ]
+        },
+        {
+          "bytes": 12309,
+          "sha256": "48e47b82c81a8d767ada026d184fbd16ba5d03e52c769e2193d25b961e91a80d",
+          "outcome": "hit",
+          "target": 78.16,
+          "score": 78.863,
+          "evaluations": 5,
+          "plugin": {
+            "compressed": 12326,
+            "outcome": "hit",
+            "score": 78.863
+          },
+          "times": [
+            184.739,
+            183.676,
+            183.723
+          ]
+        },
+        {
+          "bytes": 12278,
+          "sha256": "9972aaa76cabec399b7475651b6dc3d596ed4fdeab08d96b46448e159108d158",
+          "outcome": "hit",
+          "target": 90,
+          "score": 91.749,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 12362,
+            "outcome": "hit",
+            "score": 91.749,
+            "previewHash": "e1b3a321ef8cd118727b91358e5a5771b7044546fe2d59c0f62b4c5fe295618b"
+          },
+          "times": [
+            1609.06,
+            1607.332,
+            1603.169
+          ]
+        }
+      ]
+    },
+    {
+      "name": "slimdeer",
+      "target": 80,
+      "warnings": 24,
+      "eligible": 24,
+      "pluginSaved": 1079942,
+      "rawUsable": 35,
+      "rawSaved": 1112213,
+      "misses": 0,
+      "medianQuality": 81.259,
+      "samples": [
+        {
+          "engineMs": 40320.184,
+          "coreMs": null,
+          "engineRss": 562118656,
+          "coldMs": 5870.264,
+          "warmMs": 143.606,
+          "changedMs": 997.354,
+          "coldRss": 1723662336
+        },
+        {
+          "engineMs": 40370.4,
+          "coreMs": null,
+          "engineRss": 562659328,
+          "coldMs": 5863.218,
+          "warmMs": 153.7,
+          "changedMs": 994.902,
+          "coldRss": 1721516032
+        },
+        {
+          "engineMs": 40388.783,
+          "coreMs": null,
+          "engineRss": 561905664,
+          "coldMs": 5848.685,
+          "warmMs": 148.383,
+          "changedMs": 1001.852,
+          "coldRss": 1760509952
+        }
+      ],
+      "data": [
+        {
+          "bytes": 11096,
+          "sha256": "a9df2ae9f070b15435ebc41eda89deabf9be0549f6f745a9b47ef56c356c4218",
+          "outcome": "hit",
+          "target": 80,
+          "score": 83.1,
+          "evaluations": 21,
+          "plugin": {
+            "compressed": 11151,
+            "outcome": "hit",
+            "score": 83.1,
+            "previewHash": "8e868f0729f127a369148807748b60242963c74e90d6dc8bedfd27c9631f6221"
+          },
+          "times": [
+            493.388,
+            532.129,
+            531.229
+          ]
+        },
+        {
+          "bytes": 10949,
+          "sha256": "5317704b872be7491888e88ab44f20fa1184755a64687df053dbd58fbab810fb",
+          "outcome": "hit",
+          "target": 80,
+          "score": 82.378,
+          "evaluations": 18,
+          "plugin": {
+            "compressed": 10983,
+            "outcome": "hit",
+            "score": 82.378,
+            "previewHash": "82252eef33acac81b04a165b9d59e45d9d102bdb82f3a9ed3677643aec0842f3"
+          },
+          "times": [
+            776.044,
+            773.972,
+            775.172
+          ]
+        },
+        {
+          "bytes": 9125,
+          "sha256": "802a5b9d21ca4bb640b6fd8294f6ccb8c400d2712eb7aa82f05ca9581a7e89f5",
+          "outcome": "hit",
+          "target": 80,
+          "score": 81.457,
+          "evaluations": 18,
+          "plugin": {
+            "compressed": 9158,
+            "outcome": "hit",
+            "score": 81.457,
+            "previewHash": "38c62381d0d3d96b78a5996f08dae90d1f24780c0b570752485deba3109b5487"
+          },
+          "times": [
+            565.147,
+            559.345,
+            563.16
+          ]
+        },
+        {
+          "bytes": 9518,
+          "sha256": "dcc3c1c34274b25f95d8135544b9d935bdc49732dd6c26dc4e0710768bcfc1a4",
+          "outcome": "hit",
+          "target": 80,
+          "score": 82.054,
+          "evaluations": 18,
+          "plugin": {
+            "compressed": 9551,
+            "outcome": "hit",
+            "score": 82.054,
+            "previewHash": "44b963a04b665bc3018dec1bad945ee82965a2e7a7a04dfd12a94595f6d82c7b"
+          },
+          "times": [
+            662.655,
+            661.957,
+            665.42
+          ]
+        },
+        {
+          "bytes": 7653,
+          "sha256": "a50889bd08d0a1b24aefa433471110bd826d446442310dc01657c8b7a4fbef0f",
+          "outcome": "hit",
+          "target": 80,
+          "score": 82.891,
+          "evaluations": 18,
+          "plugin": {
+            "compressed": 7686,
+            "outcome": "hit",
+            "score": 82.891,
+            "previewHash": "149a8604b1bfe0c6a402ad5f082e31f33c136d31ec84de000f1e7aa2306a0c1d"
+          },
+          "times": [
+            526.993,
+            528.256,
+            531.358
+          ]
+        },
+        {
+          "bytes": 8824,
+          "sha256": "10d78549563d7e8adf6e75d4224a46c0a7d5275347c822821e3217c0d3b4b44a",
+          "outcome": "hit",
+          "target": 80,
+          "score": 89.161,
+          "evaluations": 21,
+          "plugin": {
+            "compressed": 8878,
+            "outcome": "hit",
+            "score": 89.161,
+            "previewHash": "df6f6d941e1278ff11522e17173fcc5d225fbcea7deaa71377e7cb1434c67a65"
+          },
+          "times": [
+            1070.673,
+            1069.469,
+            1070.148
+          ]
+        },
+        {
+          "bytes": 14469,
+          "sha256": "992fb66da3e1364187ce6faa8acff4d2960473a90bf40a731c829f82423ea0a2",
+          "outcome": "hit",
+          "target": 80,
+          "score": 81.243,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 14486,
+            "outcome": "hit",
+            "score": 81.243
+          },
+          "times": [
+            217.071,
+            216.075,
+            217.972
+          ]
+        },
+        {
+          "bytes": 12496,
+          "sha256": "397a84496c874ee1848185762d4e3c7817b7ec281d670455bebe9d3933538fe3",
+          "outcome": "hit",
+          "target": 80,
+          "score": 81.046,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 12513,
+            "outcome": "hit",
+            "score": 81.046
+          },
+          "times": [
+            213.497,
+            213.754,
+            215.449
+          ]
+        },
+        {
+          "bytes": 9503,
+          "sha256": "0b721ab32f6c8ea45b14c32d0f4cfb97e5a2335a06ccad08e95a4432e43f1898",
+          "outcome": "hit",
+          "target": 80,
+          "score": 80.509,
+          "evaluations": 9,
+          "plugin": {
+            "compressed": 9519,
+            "outcome": "hit",
+            "score": 80.509
+          },
+          "times": [
+            293.291,
+            293.073,
+            295.458
+          ]
+        },
+        {
+          "bytes": 20742,
+          "sha256": "ff67aa5846f3bb96aaa8e266d75becefbd65141281c14123bf8486e2ee5232a2",
+          "outcome": "hit",
+          "target": 80,
+          "score": 80.448,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 20759,
+            "outcome": "hit",
+            "score": 80.448
+          },
+          "times": [
+            245.484,
+            243.401,
+            244.785
+          ]
+        },
+        {
+          "bytes": 22421,
+          "sha256": "2b64176c1d691de7694a5e825b712cd78cdc1fa77f6ffcc5f3b4791ebd367ee8",
+          "outcome": "hit",
+          "target": 80,
+          "score": 80.371,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 22438,
+            "outcome": "hit",
+            "score": 80.371
+          },
+          "times": [
+            246.695,
+            245.753,
+            245.597
+          ]
+        },
+        {
+          "bytes": 4493,
+          "sha256": "dd064ee48d0a035fa29e1fed5fe7cbe2cb074b38ef85fa13cea121d76f7e82ff",
+          "outcome": "hit",
+          "target": 80,
+          "score": 81.797,
+          "evaluations": 15,
+          "plugin": {
+            "compressed": 4576,
+            "outcome": "hit",
+            "score": 81.797,
+            "previewHash": "dbbc3e0ca8dd53dcc0ccba3e96bf66d96838838a41d4350eb14af0b53e2f8c97"
+          },
+          "times": [
+            1285.681,
+            1288.096,
+            1287.207
+          ]
+        },
+        {
+          "bytes": 31358,
+          "sha256": "ae696784081bcd70aa169e4caa07a7716fbe441fa3c48fa5684968c51ae175e3",
+          "outcome": "hit",
+          "target": 80,
+          "score": 80.701,
+          "evaluations": 32,
+          "plugin": {
+            "compressed": 31392,
+            "outcome": "hit",
+            "score": 80.701,
+            "previewHash": "1ca5a6d62c7a0764409990412e33dcc7a9a7d4b2c2b6aa4ed54a1a34c2c4fa9c"
+          },
+          "times": [
+            2373.566,
+            2379.538,
+            2386.955
+          ]
+        },
+        {
+          "bytes": 32462,
+          "sha256": "beb9d14a302002b41cf1eb187b2dde26944fa2c61eaf9938ce1f8311cde1c7ce",
+          "outcome": "hit",
+          "target": 80,
+          "score": 81.259,
+          "evaluations": 43,
+          "plugin": {
+            "compressed": 32530,
+            "outcome": "hit",
+            "score": 81.259,
+            "previewHash": "d633bd55b0eef3453466170809f24bd32ffbca36c5dedf55d8c6b4b361825b54"
+          },
+          "times": [
+            2780.521,
+            2780.447,
+            2783.461
+          ]
+        },
+        {
+          "bytes": 11406,
+          "sha256": "d9541d3c1d5ae1c4f021f1f4633c1a9fbaa19d0b7a579271e9a24976d099a196",
+          "outcome": "hit",
+          "target": 80,
+          "score": 85.911,
+          "evaluations": 30,
+          "plugin": {
+            "compressed": 11490,
+            "outcome": "hit",
+            "score": 85.911,
+            "previewHash": "417f72ac10ab6d5ab31e35fa5da9d8777cf51c0fd33cd8415f1e4989a299254b"
+          },
+          "times": [
+            1932.95,
+            1926.033,
+            1927.394
+          ]
+        },
+        {
+          "bytes": 3577,
+          "sha256": "6cbd391fe07d4d88c9499dcf9117ed67fa9efd88bc9b922b16dfea33add68f11",
+          "outcome": "hit",
+          "target": 80,
+          "score": 80.52,
+          "evaluations": 23,
+          "plugin": {
+            "compressed": 3639,
+            "outcome": "hit",
+            "score": 80.52,
+            "previewHash": "8423a97768ee66655d9d780ecdb1afcbe97bd5e7147e1099a92cd3514c0907eb"
+          },
+          "times": [
+            670.979,
+            674.12,
+            674.016
+          ]
+        },
+        {
+          "bytes": 61068,
+          "sha256": "74416aedd519cb9e77a3a42055b7df7c15cf5f064f489d6e559a17390dc835ae",
+          "outcome": "hit",
+          "target": 80,
+          "score": 80.195,
+          "evaluations": 9,
+          "plugin": {
+            "compressed": 61085,
+            "outcome": "hit",
+            "score": 80.195,
+            "previewHash": "22512163be3910ab404c09db8fba48d2084c441e5580a12669ded4c72c4fc7dd"
+          },
+          "times": [
+            1476.192,
+            1471.293,
+            1474.489
+          ]
+        },
+        {
+          "bytes": 42537,
+          "sha256": "47231633d53f6d0ca3123da90ea7bf341b1588ce7439e82dc22dc3ead61142cc",
+          "outcome": "hit",
+          "target": 80,
+          "score": 80.078,
+          "evaluations": 9,
+          "plugin": {
+            "compressed": 42554,
+            "outcome": "hit",
+            "score": 80.078,
+            "previewHash": "a78bcf49b7550dbd6d9b8bdb1d96a225437f4c54a56705ae82636e98d548d69f"
+          },
+          "times": [
+            1327.933,
+            1322.289,
+            1318.45
+          ]
+        },
+        {
+          "bytes": 1421,
+          "sha256": "a4bb0dad75e61b8550ed94793de4fa6afa1e1d29cf7dfda5aa4d2abb444f0ed0",
+          "outcome": "hit",
+          "target": 80,
+          "score": 81.879,
+          "evaluations": 16,
+          "plugin": {
+            "compressed": 1454,
+            "outcome": "hit",
+            "score": 81.879
+          },
+          "times": [
+            642.989,
+            639.37,
+            637.849
+          ]
+        },
+        {
+          "bytes": 12133,
+          "sha256": "f9b9f8c115839b1b47944538cf89241cf173fb16fe227cd901af133fd2bf6342",
+          "outcome": "hit",
+          "target": 80,
+          "score": 80.238,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 12150,
+            "outcome": "hit",
+            "score": 80.238
+          },
+          "times": [
+            202.437,
+            201.449,
+            202.066
+          ]
+        },
+        {
+          "bytes": 15516,
+          "sha256": "91ee39f5e75d7cc038012b53876fe01fe929dea6648d0fc6f75f3cab78bef9d9",
+          "outcome": "hit",
+          "target": 80,
+          "score": 80.589,
+          "evaluations": 9,
+          "plugin": {
+            "compressed": 15533,
+            "outcome": "hit",
+            "score": 80.589,
+            "previewHash": "f449b0fe42a7a2b251d368275b4bd2a9c6cc41800dd8dcd2705673f9cfd68d6d"
+          },
+          "times": [
+            327.95,
+            327.085,
+            326.389
+          ]
+        },
+        {
+          "bytes": 27971,
+          "sha256": "0ca15e53ca43293fcccad01325cbfe9634c847896e360e2ee0f2ce9a206b0428",
+          "outcome": "hit",
+          "target": 80,
+          "score": 83.998,
+          "evaluations": 29,
+          "plugin": {
+            "compressed": 28018,
+            "outcome": "hit",
+            "score": 83.998,
+            "previewHash": "55fca33a46616faad7a223ecf211a65cb5e8ba7a2cbb75de2dfb444f7be12bb2"
+          },
+          "times": [
+            5276.804,
+            5300.015,
+            5289.553
+          ]
+        },
+        {
+          "bytes": 4883,
+          "sha256": "d3fd589dbad5892d0d774880509dbe9cff37e4317ab48c9717ba74518fc30729",
+          "outcome": "hit",
+          "target": 80,
+          "score": 81.94,
+          "evaluations": 24,
+          "plugin": {
+            "compressed": 4945,
+            "outcome": "hit",
+            "score": 81.94,
+            "previewHash": "0ad86986ef37f761780f1d914c16d84cae348be9f220a548bcf844d980c00fc6"
+          },
+          "times": [
+            721.999,
+            725.069,
+            720.858
+          ]
+        },
+        {
+          "bytes": 9672,
+          "sha256": "10acaca438f78d11bb8fb32226a607483fd06a6bca684c969676b0e2f84299f5",
+          "outcome": "original",
+          "target": 80,
+          "score": 100,
+          "evaluations": 9,
+          "plugin": {
+            "compressed": 9672,
+            "outcome": "original",
+            "score": 100
+          },
+          "times": [
+            371.894,
+            377.185,
+            371.503
+          ]
+        },
+        {
+          "bytes": 11963,
+          "sha256": "2a00cf3f2f8627aea87e68146852a9de4809ca1c6c1f5c94b8d7d08d69fb7909",
+          "outcome": "hit",
+          "target": 80,
+          "score": 82.656,
+          "evaluations": 26,
+          "plugin": {
+            "compressed": 12047,
+            "outcome": "hit",
+            "score": 82.656,
+            "previewHash": "c3e300c860c1c7b885af62c80e73107438a4e35c7c53145a9f11fe5cbdea52e3"
+          },
+          "times": [
+            2773.161,
+            2773.528,
+            2777.492
+          ]
+        },
+        {
+          "bytes": 18192,
+          "sha256": "c644e72d09172930dfa875e6121e80fe87e4ebafac4fe585cc6c186facc9c778",
+          "outcome": "hit",
+          "target": 80,
+          "score": 80.229,
+          "evaluations": 22,
+          "plugin": {
+            "compressed": 18226,
+            "outcome": "hit",
+            "score": 80.229,
+            "previewHash": "11c76d4e41cedc1e3feba9ddf30fbc2c631bb34e862ae33020a5c4a47e1cdcfa"
+          },
+          "times": [
+            1619.072,
+            1628.46,
+            1626.873
+          ]
+        },
+        {
+          "bytes": 4728,
+          "sha256": "39b6bd1dade73c9f74f3a2b238d93d23352f1285dfa4f04c1ceb79269d885ad5",
+          "outcome": "hit",
+          "target": 80,
+          "score": 84.966,
+          "evaluations": 16,
+          "plugin": {
+            "compressed": 4811,
+            "outcome": "hit",
+            "score": 84.966,
+            "previewHash": "dda95187562786133d62befbdc202c15a42a0a345d2d009e33ff3f1c0690aea2"
+          },
+          "times": [
+            1435.794,
+            1438.696,
+            1440.024
+          ]
+        },
+        {
+          "bytes": 5219,
+          "sha256": "cd37dd50933d901bdedcccca2be0b06856461b9fc8016b712370d13217d3ba50",
+          "outcome": "hit",
+          "target": 80,
+          "score": 86.282,
+          "evaluations": 17,
+          "plugin": {
+            "compressed": 5302,
+            "outcome": "hit",
+            "score": 86.282,
+            "previewHash": "c9452e47e5c673d89a0c3b35b7d73a054ab605fbcb149fa11dea0a96b3591489"
+          },
+          "times": [
+            1513.988,
+            1512.793,
+            1511.236
+          ]
+        },
+        {
+          "bytes": 10936,
+          "sha256": "f38ad8795305468d4ca15b3dd96d27158ea885ea2232beee8f5059a8ef5a1028",
+          "outcome": "hit",
+          "target": 80,
+          "score": 80.061,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 10953,
+            "outcome": "hit",
+            "score": 80.061
+          },
+          "times": [
+            201.22,
+            202.055,
+            200.891
+          ]
+        },
+        {
+          "bytes": 9956,
+          "sha256": "04a1304095538e66a79c641bdb1e1f84b3f9616ae42bec5d6c9fe3b8a3e588ae",
+          "outcome": "hit",
+          "target": 80,
+          "score": 81.49,
+          "evaluations": 27,
+          "plugin": {
+            "compressed": 10040,
+            "outcome": "hit",
+            "score": 81.49,
+            "previewHash": "bd306dfcc866c58aded4122dc0e431d05dde1a61afe081878c0b7e986aea5a28"
+          },
+          "times": [
+            2031.023,
+            2026.189,
+            2029.188
+          ]
+        },
+        {
+          "bytes": 17025,
+          "sha256": "6e480225efd0668c5e90be0bc9f668f356c80264f44ca684eb9de90007be2bfe",
+          "outcome": "hit",
+          "target": 80,
+          "score": 80.21,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 17042,
+            "outcome": "hit",
+            "score": 80.21
+          },
+          "times": [
+            236.139,
+            234.944,
+            235.212
+          ]
+        },
+        {
+          "bytes": 7910,
+          "sha256": "cf19ddba62d4af6e7d2b7e73894e27492c1e8e4b92636f106daf3c665ce62a55",
+          "outcome": "hit",
+          "target": 80,
+          "score": 83.695,
+          "evaluations": 18,
+          "plugin": {
+            "compressed": 7993,
+            "outcome": "hit",
+            "score": 83.695,
+            "previewHash": "dd5ccbc3ad6f170540a04fb61455fdb83a0147fcef6f60dda5f1ecb2aeea74ae"
+          },
+          "times": [
+            1482.782,
+            1479.38,
+            1481.891
+          ]
+        },
+        {
+          "bytes": 15347,
+          "sha256": "4d9adc053515011a862d846c79461437cdfcfe2aa2f83be8a0aceb280c89265e",
+          "outcome": "hit",
+          "target": 80,
+          "score": 80.611,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 15364,
+            "outcome": "hit",
+            "score": 80.611
+          },
+          "times": [
+            220.614,
+            221.37,
+            221.553
+          ]
+        },
+        {
+          "bytes": 3860,
+          "sha256": "8432589ffa91c6285c1f865f05fec1fd0c6766a5feffde487e6debc2e53431f4",
+          "outcome": "hit",
+          "target": 80,
+          "score": 82.818,
+          "evaluations": 14,
+          "plugin": {
+            "compressed": 3943,
+            "outcome": "hit",
+            "score": 82.818,
+            "previewHash": "559267bbc9af34b4593b70db268134909c5c33b241fbfbdb7500d6dce7745de2"
+          },
+          "times": [
+            999.508,
+            1001.607,
+            1003.619
+          ]
+        },
+        {
+          "bytes": 12859,
+          "sha256": "7b6224bf0b899f62d9c033949fd16ccfc653c4b4a826de718b53ef7327dc705a",
+          "outcome": "hit",
+          "target": 80,
+          "score": 80.338,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 12876,
+            "outcome": "hit",
+            "score": 80.338
+          },
+          "times": [
+            216.624,
+            218.6,
+            216.691
+          ]
+        },
+        {
+          "bytes": 7661,
+          "sha256": "51dcdc4d899475f9f89512c811c6bad48fbd3e0e927b973d5a1370cfe66049be",
+          "outcome": "hit",
+          "target": 80,
+          "score": 80.918,
+          "evaluations": 27,
+          "plugin": {
+            "compressed": 7744,
+            "outcome": "hit",
+            "score": 80.918,
+            "previewHash": "8f4a3c5460e69f50bf7d89b0e0d55a485333c0804e448780de2af18641d9fbaf"
+          },
+          "times": [
+            2887.426,
+            2883.605,
+            2888.175
+          ]
+        }
+      ]
+    },
+    {
+      "name": "blood",
+      "target": 80,
+      "warnings": 24,
+      "eligible": 24,
+      "pluginSaved": 1060772,
+      "rawUsable": 35,
+      "rawSaved": 1092900,
+      "misses": 0,
+      "medianQuality": 81.475,
+      "samples": [
+        {
+          "engineMs": 21710.924,
+          "coreMs": null,
+          "engineRss": 526893056,
+          "coldMs": 4252.876,
+          "warmMs": 142.791,
+          "changedMs": 370.757,
+          "coldRss": 1578876928
+        },
+        {
+          "engineMs": 21717.111,
+          "coreMs": null,
+          "engineRss": 526499840,
+          "coldMs": 4274.605,
+          "warmMs": 146.25,
+          "changedMs": 366.887,
+          "coldRss": 1577566208
+        },
+        {
+          "engineMs": 21754.716,
+          "coreMs": null,
+          "engineRss": 526745600,
+          "coldMs": 4241.331,
+          "warmMs": 138.973,
+          "changedMs": 364.125,
+          "coldRss": 1576894464
+        }
+      ],
+      "data": [
+        {
+          "bytes": 11603,
+          "sha256": "9311957726ad5cf6ca52dcb61664749a099833e73f6ca1d44350380a90e4fc83",
+          "outcome": "hit",
+          "target": 80,
+          "score": 83.451,
+          "plugin": {
+            "compressed": 11658,
+            "outcome": "hit",
+            "score": 83.451,
+            "previewHash": "d91f47762fc289318216af626f23adb96cf44a84b11bb272bbcddda484c76690"
+          },
+          "times": [
+            101.343,
+            100.127,
+            102.116
+          ]
+        },
+        {
+          "bytes": 12747,
+          "sha256": "3b55b050fa12f3708b656fa1720b8aa8bf1bead4618766f42ab7063f55b41bd7",
+          "outcome": "hit",
+          "target": 80,
+          "score": 87.152,
+          "plugin": {
+            "compressed": 12781,
+            "outcome": "hit",
+            "score": 87.152,
+            "previewHash": "ace21474c847c89407cd811db8d16adc44d28c125eca3c3876d1f5ea439fe4ec"
+          },
+          "times": [
+            220.908,
+            224.08,
+            223.41
+          ]
+        },
+        {
+          "bytes": 9993,
+          "sha256": "f94e47c03925dfe432551ea59d9d1a97b1e1dafaee61d5ed0e92df71875f2c2d",
+          "outcome": "hit",
+          "target": 80,
+          "score": 85.041,
+          "plugin": {
+            "compressed": 10026,
+            "outcome": "hit",
+            "score": 85.041,
+            "previewHash": "4515e20ac7ef0f9e966d2f985e7f7973532812ecc0d116774f3ac5d9481a783e"
+          },
+          "times": [
+            152.868,
+            153.483,
+            153.812
+          ]
+        },
+        {
+          "bytes": 10673,
+          "sha256": "c3943c9c54df0fe2f69ac6329f9294dc4cd850f54adc069c26511ae637288ad2",
+          "outcome": "hit",
+          "target": 80,
+          "score": 86.269,
+          "plugin": {
+            "compressed": 10707,
+            "outcome": "hit",
+            "score": 86.269,
+            "previewHash": "ce5c69b470eb859077fe4131272874083ff882e7282aa794d83cd375119a1961"
+          },
+          "times": [
+            181.324,
+            180.813,
+            180.767
+          ]
+        },
+        {
+          "bytes": 8414,
+          "sha256": "973552104af33fc0f6cb99551e367277fb4e3a900959d971050c6c8d206aab00",
+          "outcome": "hit",
+          "target": 80,
+          "score": 80.744,
+          "plugin": {
+            "compressed": 8447,
+            "outcome": "hit",
+            "score": 80.744,
+            "previewHash": "686f7f8d99d2e80bcc2ad8f5ce25269edbd15addb1d42e04b932903bd0496321"
+          },
+          "times": [
+            145.748,
+            145.245,
+            146.155
+          ]
+        },
+        {
+          "bytes": 9131,
+          "sha256": "126f4bb8977c491225370e9bf973db0d27c61fd7d5d2e71ebbdc7c11e6b61b1e",
+          "outcome": "hit",
+          "target": 80,
+          "score": 90.399,
+          "plugin": {
+            "compressed": 9185,
+            "outcome": "hit",
+            "score": 90.399,
+            "previewHash": "5de99c4734f2caeac5946b1a3064e402b2f6479784c4da6f93cd764cf331afb7"
+          },
+          "times": [
+            586.949,
+            581.759,
+            584.108
+          ]
+        },
+        {
+          "bytes": 14469,
+          "sha256": "992fb66da3e1364187ce6faa8acff4d2960473a90bf40a731c829f82423ea0a2",
+          "outcome": "hit",
+          "target": 80,
+          "score": 81.243,
+          "plugin": {
+            "compressed": 14486,
+            "outcome": "hit",
+            "score": 81.243
+          },
+          "times": [
+            186.595,
+            186.666,
+            187.308
+          ]
+        },
+        {
+          "bytes": 12496,
+          "sha256": "397a84496c874ee1848185762d4e3c7817b7ec281d670455bebe9d3933538fe3",
+          "outcome": "hit",
+          "target": 80,
+          "score": 81.046,
+          "plugin": {
+            "compressed": 12513,
+            "outcome": "hit",
+            "score": 81.046
+          },
+          "times": [
+            181.493,
+            182.072,
+            182.603
+          ]
+        },
+        {
+          "bytes": 9503,
+          "sha256": "0b721ab32f6c8ea45b14c32d0f4cfb97e5a2335a06ccad08e95a4432e43f1898",
+          "outcome": "hit",
+          "target": 80,
+          "score": 80.509,
+          "plugin": {
+            "compressed": 9519,
+            "outcome": "hit",
+            "score": 80.509
+          },
+          "times": [
+            172.064,
+            171.5,
+            171.656
+          ]
+        },
+        {
+          "bytes": 20742,
+          "sha256": "ff67aa5846f3bb96aaa8e266d75becefbd65141281c14123bf8486e2ee5232a2",
+          "outcome": "hit",
+          "target": 80,
+          "score": 80.448,
+          "plugin": {
+            "compressed": 20759,
+            "outcome": "hit",
+            "score": 80.448
+          },
+          "times": [
+            248.856,
+            247.082,
+            247.59
+          ]
+        },
+        {
+          "bytes": 22421,
+          "sha256": "2b64176c1d691de7694a5e825b712cd78cdc1fa77f6ffcc5f3b4791ebd367ee8",
+          "outcome": "hit",
+          "target": 80,
+          "score": 80.371,
+          "plugin": {
+            "compressed": 22438,
+            "outcome": "hit",
+            "score": 80.371
+          },
+          "times": [
+            208.752,
+            209.321,
+            208.763
+          ]
+        },
+        {
+          "bytes": 4608,
+          "sha256": "c97678255c073c0d333710aefc1b3370dc482f72aca1a53e91995a4df7f2e66f",
+          "outcome": "hit",
+          "target": 80,
+          "score": 80.976,
+          "plugin": {
+            "compressed": 4691,
+            "outcome": "hit",
+            "score": 80.976,
+            "previewHash": "bbc8c8fb096cdf5c6baef89c75a184e71b1a47fc212186278578a9e8f83c614f"
+          },
+          "times": [
+            1212.251,
+            1211.408,
+            1211.132
+          ]
+        },
+        {
+          "bytes": 33084,
+          "sha256": "b07a0f6cb7078ac9d6b71644cff895fe62cee87bea1bec6338da295f0252e938",
+          "outcome": "hit",
+          "target": 80,
+          "score": 81.807,
+          "plugin": {
+            "compressed": 33118,
+            "outcome": "hit",
+            "score": 81.807,
+            "previewHash": "6d2b0cee4a789055ccfd6938cec3bcae30d8945bf4bdb3fd09a6cc2e61c1488b"
+          },
+          "times": [
+            1363.35,
+            1362.831,
+            1357.568
+          ]
+        },
+        {
+          "bytes": 32574,
+          "sha256": "1a272bb133dab28272dfb4e8a2a717a1a8c86b043c35a41bb9cbe2022a5b0612",
+          "outcome": "hit",
+          "target": 80,
+          "score": 81.62,
+          "plugin": {
+            "compressed": 32642,
+            "outcome": "hit",
+            "score": 81.62,
+            "previewHash": "e627a149c0355172c5cb6a644c8600dcb0cf2b1776553a8245ec6a5f15f7e399"
+          },
+          "times": [
+            762.603,
+            766.512,
+            767.112
+          ]
+        },
+        {
+          "bytes": 13707,
+          "sha256": "18eb576c32a6a5ab6dd454f94236b5bff90a92b257df6363a0448400152ff7ba",
+          "outcome": "hit",
+          "target": 80,
+          "score": 86.842,
+          "plugin": {
+            "compressed": 13791,
+            "outcome": "hit",
+            "score": 86.842,
+            "previewHash": "49f3c8e05c05791c70145409decd716e66eb259de6fbed1b64ca27db7c512e92"
+          },
+          "times": [
+            1057.895,
+            1055.746,
+            1058.831
+          ]
+        },
+        {
+          "bytes": 5418,
+          "sha256": "503d724a5fa0c6826dcd21b55999098733cd66e0cd7c7ac20df28b2995ea32cc",
+          "outcome": "hit",
+          "target": 80,
+          "score": 82.848,
+          "plugin": {
+            "compressed": 5480,
+            "outcome": "hit",
+            "score": 82.848,
+            "previewHash": "3da1f59e6572d170e35c36fa06d055b4d9ac3f5103e56fa24e3fbcb9c114f684"
+          },
+          "times": [
+            170.715,
+            171.121,
+            170.306
+          ]
+        },
+        {
+          "bytes": 61068,
+          "sha256": "74416aedd519cb9e77a3a42055b7df7c15cf5f064f489d6e559a17390dc835ae",
+          "outcome": "hit",
+          "target": 80,
+          "score": 80.195,
+          "plugin": {
+            "compressed": 61085,
+            "outcome": "hit",
+            "score": 80.195,
+            "previewHash": "22512163be3910ab404c09db8fba48d2084c441e5580a12669ded4c72c4fc7dd"
+          },
+          "times": [
+            551.611,
+            551.86,
+            560.639
+          ]
+        },
+        {
+          "bytes": 42537,
+          "sha256": "47231633d53f6d0ca3123da90ea7bf341b1588ce7439e82dc22dc3ead61142cc",
+          "outcome": "hit",
+          "target": 80,
+          "score": 80.078,
+          "plugin": {
+            "compressed": 42554,
+            "outcome": "hit",
+            "score": 80.078,
+            "previewHash": "a78bcf49b7550dbd6d9b8bdb1d96a225437f4c54a56705ae82636e98d548d69f"
+          },
+          "times": [
+            629.603,
+            629.334,
+            631.041
+          ]
+        },
+        {
+          "bytes": 1565,
+          "sha256": "ca828ac24d0fe036cdb280ded6cc29a4737ca030352e46c9faa9c4beec9c3d03",
+          "outcome": "hit",
+          "target": 80,
+          "score": 83.552,
+          "plugin": {
+            "compressed": 1598,
+            "outcome": "hit",
+            "score": 83.552
+          },
+          "times": [
+            215.96,
+            217.577,
+            217.475
+          ]
+        },
+        {
+          "bytes": 12133,
+          "sha256": "f9b9f8c115839b1b47944538cf89241cf173fb16fe227cd901af133fd2bf6342",
+          "outcome": "hit",
+          "target": 80,
+          "score": 80.238,
+          "plugin": {
+            "compressed": 12150,
+            "outcome": "hit",
+            "score": 80.238
+          },
+          "times": [
+            172.706,
+            171.321,
+            171.095
+          ]
+        },
+        {
+          "bytes": 15516,
+          "sha256": "91ee39f5e75d7cc038012b53876fe01fe929dea6648d0fc6f75f3cab78bef9d9",
+          "outcome": "hit",
+          "target": 80,
+          "score": 80.589,
+          "plugin": {
+            "compressed": 15533,
+            "outcome": "hit",
+            "score": 80.589,
+            "previewHash": "f449b0fe42a7a2b251d368275b4bd2a9c6cc41800dd8dcd2705673f9cfd68d6d"
+          },
+          "times": [
+            193.537,
+            193.14,
+            193.171
+          ]
+        },
+        {
+          "bytes": 26589,
+          "sha256": "e1c6350c257e6721cd725bf4674bf79d508dd765c84dd7a933ca3091c2b7a233",
+          "outcome": "hit",
+          "target": 80,
+          "score": 80.198,
+          "plugin": {
+            "compressed": 26636,
+            "outcome": "hit",
+            "score": 80.198,
+            "previewHash": "5a64b22d1311eff8e1674cd05c85456d09570f037b6a9e2fcb849bfb97c71836"
+          },
+          "times": [
+            3817.852,
+            3818.896,
+            3837.693
+          ]
+        },
+        {
+          "bytes": 6715,
+          "sha256": "e51bbec2ba3ba9edee3900c0465e0e2278799146cf5455d988b3d741e18b2dd3",
+          "outcome": "hit",
+          "target": 80,
+          "score": 81.475,
+          "plugin": {
+            "compressed": 6777,
+            "outcome": "hit",
+            "score": 81.475,
+            "previewHash": "f32a4b496a98275837f90cf4b9f43608996d58f1dea27ddf0f21b4721de61980"
+          },
+          "times": [
+            174.444,
+            174.584,
+            176.015
+          ]
+        },
+        {
+          "bytes": 9672,
+          "sha256": "10acaca438f78d11bb8fb32226a607483fd06a6bca684c969676b0e2f84299f5",
+          "outcome": "original",
+          "target": 80,
+          "score": 100,
+          "plugin": {
+            "compressed": 9672,
+            "outcome": "original",
+            "score": 100
+          },
+          "times": [
+            57.899,
+            57.945,
+            58.404
+          ]
+        },
+        {
+          "bytes": 12421,
+          "sha256": "9c1588e90e267a2a5ae431d1662268a230df18f4c28d071f7c01dadf2aed4a88",
+          "outcome": "hit",
+          "target": 80,
+          "score": 82.163,
+          "plugin": {
+            "compressed": 12505,
+            "outcome": "hit",
+            "score": 82.163,
+            "previewHash": "f8f94a245d32989c9e107ccefc739af70ca52e7b926d49da7a5eb6d133df9809"
+          },
+          "times": [
+            1281.07,
+            1280.295,
+            1285.049
+          ]
+        },
+        {
+          "bytes": 21462,
+          "sha256": "d426b4df0c32a0bbadb4ae676326afc43b77b1bb157b025359919a8f50e3332e",
+          "outcome": "hit",
+          "target": 80,
+          "score": 81.294,
+          "plugin": {
+            "compressed": 21496,
+            "outcome": "hit",
+            "score": 81.294,
+            "previewHash": "17f3b7afce3f8742e8d323e42d64e656a088dc8c14391e1b9a866b08767b0215"
+          },
+          "times": [
+            322.591,
+            324.645,
+            320.454
+          ]
+        },
+        {
+          "bytes": 4431,
+          "sha256": "236527228a6bf8e766e87cf152373b841797de494340f74961a0e82dd8ccfe89",
+          "outcome": "hit",
+          "target": 80,
+          "score": 86.915,
+          "plugin": {
+            "compressed": 4514,
+            "outcome": "hit",
+            "score": 86.915,
+            "previewHash": "1947e81345f03d947319a68f0aeeeafd18846d9e5fd1e7f163e536158d052677"
+          },
+          "times": [
+            1291.23,
+            1291.528,
+            1301.862
+          ]
+        },
+        {
+          "bytes": 4951,
+          "sha256": "e743ddf7418d0aeb1122ee7a4b1d7cc929cbc842486a0bee7d36b7260fc76dba",
+          "outcome": "hit",
+          "target": 80,
+          "score": 86.253,
+          "plugin": {
+            "compressed": 5034,
+            "outcome": "hit",
+            "score": 86.253,
+            "previewHash": "0573e770d80f3558768606e0078155ce29d887b82bf6574defa33b997ad6eca8"
+          },
+          "times": [
+            1301.076,
+            1309.907,
+            1302.679
+          ]
+        },
+        {
+          "bytes": 10936,
+          "sha256": "f38ad8795305468d4ca15b3dd96d27158ea885ea2232beee8f5059a8ef5a1028",
+          "outcome": "hit",
+          "target": 80,
+          "score": 80.061,
+          "plugin": {
+            "compressed": 10953,
+            "outcome": "hit",
+            "score": 80.061
+          },
+          "times": [
+            139.928,
+            139.762,
+            139.882
+          ]
+        },
+        {
+          "bytes": 11283,
+          "sha256": "f572099605096b77e2df1d9907030793cd292c75b92b321226af187087e30e75",
+          "outcome": "hit",
+          "target": 80,
+          "score": 86.777,
+          "plugin": {
+            "compressed": 11367,
+            "outcome": "hit",
+            "score": 86.777,
+            "previewHash": "d937c1586437a7feae752e2a0e4568eb4bf97ef040445eed23580da14642f119"
+          },
+          "times": [
+            1017.582,
+            1018.923,
+            1016.77
+          ]
+        },
+        {
+          "bytes": 17025,
+          "sha256": "6e480225efd0668c5e90be0bc9f668f356c80264f44ca684eb9de90007be2bfe",
+          "outcome": "hit",
+          "target": 80,
+          "score": 80.21,
+          "plugin": {
+            "compressed": 17042,
+            "outcome": "hit",
+            "score": 80.21
+          },
+          "times": [
+            238.074,
+            240.359,
+            239.726
+          ]
+        },
+        {
+          "bytes": 8720,
+          "sha256": "0dcb10210b3011eb8be3c7555f9f3c0344ceb7fa352a323632498c1a2fbcee3d",
+          "outcome": "hit",
+          "target": 80,
+          "score": 83.642,
+          "plugin": {
+            "compressed": 8803,
+            "outcome": "hit",
+            "score": 83.642,
+            "previewHash": "16f073275ec7f764e484c9747457801338bb25d17e5be659740d86b066b8501b"
+          },
+          "times": [
+            1199.808,
+            1194.039,
+            1197.704
+          ]
+        },
+        {
+          "bytes": 15347,
+          "sha256": "4d9adc053515011a862d846c79461437cdfcfe2aa2f83be8a0aceb280c89265e",
+          "outcome": "hit",
+          "target": 80,
+          "score": 80.611,
+          "plugin": {
+            "compressed": 15364,
+            "outcome": "hit",
+            "score": 80.611
+          },
+          "times": [
+            222.023,
+            221.376,
+            221.572
+          ]
+        },
+        {
+          "bytes": 4388,
+          "sha256": "d842b9a9bc7b2fdf2a30f2ec1a91a6c6f205b8d20c75132a22e49e08c4f1eef3",
+          "outcome": "hit",
+          "target": 80,
+          "score": 82.557,
+          "plugin": {
+            "compressed": 4471,
+            "outcome": "hit",
+            "score": 82.557,
+            "previewHash": "c31a868fdcb40aca64666f6612dbb46271219dd899227568b361ce1c0968eac0"
+          },
+          "times": [
+            356.057,
+            358.232,
+            357.962
+          ]
+        },
+        {
+          "bytes": 12859,
+          "sha256": "7b6224bf0b899f62d9c033949fd16ccfc653c4b4a826de718b53ef7327dc705a",
+          "outcome": "hit",
+          "target": 80,
+          "score": 80.338,
+          "plugin": {
+            "compressed": 12876,
+            "outcome": "hit",
+            "score": 80.338
+          },
+          "times": [
+            185.355,
+            185.043,
+            185.581
+          ]
+        },
+        {
+          "bytes": 9061,
+          "sha256": "c036ed524ae58140fa3edb008a7dec215727966cadc4788fda32be0c57ef6fec",
+          "outcome": "hit",
+          "target": 80,
+          "score": 83.974,
+          "plugin": {
+            "compressed": 9144,
+            "outcome": "hit",
+            "score": 83.974,
+            "previewHash": "e7855167c59e4f32f5a29055772985b9ce188a93b1c897f862d54cd861ad003c"
+          },
+          "times": [
+            1388.804,
+            1388.579,
+            1386.705
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ftlc",
+      "target": 80,
+      "warnings": 24,
+      "eligible": 24,
+      "pluginSaved": 1052633,
+      "rawUsable": 35,
+      "rawSaved": 1084901,
+      "misses": 0,
+      "medianQuality": 81.396,
+      "samples": [
+        {
+          "engineMs": 23185.798,
+          "coreMs": 348.801,
+          "engineRss": 543965184,
+          "coldMs": 4830.584,
+          "warmMs": 148.922,
+          "changedMs": 409.78,
+          "coldRss": 1708687360
+        },
+        {
+          "engineMs": 23174.486,
+          "coreMs": 349.821,
+          "engineRss": 545161216,
+          "coldMs": 4828.164,
+          "warmMs": 147.512,
+          "changedMs": 406.74,
+          "coldRss": 1707163648
+        },
+        {
+          "engineMs": 23167.701,
+          "coreMs": 347.547,
+          "engineRss": 544129024,
+          "coldMs": 4827.878,
+          "warmMs": 152.166,
+          "changedMs": 406.026,
+          "coldRss": 1708228608
+        }
+      ],
+      "data": [
+        {
+          "bytes": 11602,
+          "sha256": "59cb513f76fb4cda2e0d4f3a2972bd102b04354cd250d3fa9dfac4ff3ae02e3e",
+          "outcome": "hit",
+          "target": 80,
+          "score": 82.957,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 11657,
+            "outcome": "hit",
+            "score": 82.957,
+            "previewHash": "f53ae671c4771aae252fd830bc1617d85d867c6413414386293ec808989ac834"
+          },
+          "times": [
+            124.365,
+            124.779,
+            125.492
+          ]
+        },
+        {
+          "bytes": 11807,
+          "sha256": "8adbb3756786cd083dedee72b92f9307d9bfac8cd54233c0ef6543576feb6097",
+          "outcome": "hit",
+          "target": 80,
+          "score": 81.459,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 11841,
+            "outcome": "hit",
+            "score": 81.459,
+            "previewHash": "377f4fe02a72bfed9637389d96a2a347f0853edb4f90f771e0fab1338ae1a8e3"
+          },
+          "times": [
+            251.14,
+            248.826,
+            249.04
+          ]
+        },
+        {
+          "bytes": 9697,
+          "sha256": "de61ef1091ebaa420f67c7fce0b05e9ee580f5bb9d1b7c2af7f170f13338ac29",
+          "outcome": "hit",
+          "target": 80,
+          "score": 81.05,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 9730,
+            "outcome": "hit",
+            "score": 81.05,
+            "previewHash": "3a82a375177f6aae8125ee9546c41428f847eec90a45f6eb56f1e5d209f4c69a"
+          },
+          "times": [
+            183.381,
+            181.903,
+            182.642
+          ]
+        },
+        {
+          "bytes": 10297,
+          "sha256": "cc06a1ef6444ee83f96bd401a80d2a44fe4d2e7b90b067b30109e50771787e87",
+          "outcome": "hit",
+          "target": 80,
+          "score": 83.229,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 10331,
+            "outcome": "hit",
+            "score": 83.229,
+            "previewHash": "4900637ec07ef930a320b196b20985b24a1ab7f1a4261397f3b9f1a68bf31d7e"
+          },
+          "times": [
+            214.908,
+            216.342,
+            212.437
+          ]
+        },
+        {
+          "bytes": 8108,
+          "sha256": "de41cfc7f02279d98b4d6470a185d8b663d3eee6e8ed9c1647dff60a6378b618",
+          "outcome": "hit",
+          "target": 80,
+          "score": 83.339,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 8141,
+            "outcome": "hit",
+            "score": 83.339,
+            "previewHash": "0aae04c2a053a838bf7aae8c4dc0bfd4c0beb685c256bede836cdfc95f79a27e"
+          },
+          "times": [
+            170.148,
+            168.708,
+            168.718
+          ]
+        },
+        {
+          "bytes": 7233,
+          "sha256": "6ba6125cf5ec687c6c6fa16b42db5cc20c9f70631aadd1ea4a03087bfefca8d9",
+          "outcome": "hit",
+          "target": 80,
+          "score": 83.787,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 7287,
+            "outcome": "hit",
+            "score": 83.787,
+            "previewHash": "ccdd1f72a7796337c094845e8f91bc690e043aec85ace0942842eaff70284c4a"
+          },
+          "times": [
+            554.711,
+            557.164,
+            553.769
+          ]
+        },
+        {
+          "bytes": 14469,
+          "sha256": "992fb66da3e1364187ce6faa8acff4d2960473a90bf40a731c829f82423ea0a2",
+          "outcome": "hit",
+          "target": 80,
+          "score": 81.243,
+          "evaluations": 5,
+          "plugin": {
+            "compressed": 14486,
+            "outcome": "hit",
+            "score": 81.243
+          },
+          "times": [
+            185.9,
+            183.764,
+            183.83
+          ]
+        },
+        {
+          "bytes": 12496,
+          "sha256": "397a84496c874ee1848185762d4e3c7817b7ec281d670455bebe9d3933538fe3",
+          "outcome": "hit",
+          "target": 80,
+          "score": 81.046,
+          "evaluations": 5,
+          "plugin": {
+            "compressed": 12513,
+            "outcome": "hit",
+            "score": 81.046
+          },
+          "times": [
+            180.703,
+            180.398,
+            181.828
+          ]
+        },
+        {
+          "bytes": 9503,
+          "sha256": "0b721ab32f6c8ea45b14c32d0f4cfb97e5a2335a06ccad08e95a4432e43f1898",
+          "outcome": "hit",
+          "target": 80,
+          "score": 80.509,
+          "evaluations": 5,
+          "plugin": {
+            "compressed": 9519,
+            "outcome": "hit",
+            "score": 80.509
+          },
+          "times": [
+            171.065,
+            170.793,
+            171.807
+          ]
+        },
+        {
+          "bytes": 20742,
+          "sha256": "ff67aa5846f3bb96aaa8e266d75becefbd65141281c14123bf8486e2ee5232a2",
+          "outcome": "hit",
+          "target": 80,
+          "score": 80.448,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 20759,
+            "outcome": "hit",
+            "score": 80.448
+          },
+          "times": [
+            247.154,
+            247.678,
+            245.741
+          ]
+        },
+        {
+          "bytes": 22421,
+          "sha256": "2b64176c1d691de7694a5e825b712cd78cdc1fa77f6ffcc5f3b4791ebd367ee8",
+          "outcome": "hit",
+          "target": 80,
+          "score": 80.371,
+          "evaluations": 5,
+          "plugin": {
+            "compressed": 22438,
+            "outcome": "hit",
+            "score": 80.371
+          },
+          "times": [
+            208.322,
+            208.177,
+            208.268
+          ]
+        },
+        {
+          "bytes": 4609,
+          "sha256": "b6eda8455dd9f5d6b450a4e59a6ac2c5f7b7e3fbe1ddd6a4841d4b26350f2b86",
+          "outcome": "hit",
+          "target": 80,
+          "score": 81.472,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 4692,
+            "outcome": "hit",
+            "score": 81.472,
+            "previewHash": "cd442ee18822c015a0e34217bc82ca76274a11d928b7b0918bb925664fc8006e"
+          },
+          "times": [
+            1180.279,
+            1177.556,
+            1180.114
+          ]
+        },
+        {
+          "bytes": 39890,
+          "sha256": "9d4db36f263a2a6400c0d7c7e08ac59dfa98af0c2e688ca6478cc6a19122bd12",
+          "outcome": "hit",
+          "target": 80,
+          "score": 82.591,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 39924,
+            "outcome": "hit",
+            "score": 82.591,
+            "previewHash": "59754b176609efce034f2e5644122ec64028059cad7235104d2f698e95a87794"
+          },
+          "times": [
+            1588.701,
+            1602.78,
+            1594.164
+          ]
+        },
+        {
+          "bytes": 32766,
+          "sha256": "36a89c247df32998a9ab664a6a002ba221866fbca93ee411461c39ca9f0bf0bb",
+          "outcome": "hit",
+          "target": 80,
+          "score": 81.283,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 32834,
+            "outcome": "hit",
+            "score": 81.283,
+            "previewHash": "d24b332c1c5b81974e74ff52f59c0af90792aa70a68724d6a3d010add0e7cd40"
+          },
+          "times": [
+            880.139,
+            879.999,
+            878.654
+          ]
+        },
+        {
+          "bytes": 13007,
+          "sha256": "dd88671fd420b977cba39f02446c3335cad3dda40feab0d76510e41142b5ea1f",
+          "outcome": "hit",
+          "target": 80,
+          "score": 85.347,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 13091,
+            "outcome": "hit",
+            "score": 85.347,
+            "previewHash": "7503e5f40fb8f16e3e7c4fd397d99552551277b47661f127529cf97ccbf306d1"
+          },
+          "times": [
+            1007.204,
+            1006.655,
+            1008.633
+          ]
+        },
+        {
+          "bytes": 4323,
+          "sha256": "44395522f68997893a9923c5a6ea80747355ba282bbf9ce61e38d46fcb9c325a",
+          "outcome": "hit",
+          "target": 80,
+          "score": 82.371,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 4385,
+            "outcome": "hit",
+            "score": 82.371,
+            "previewHash": "53a8ae9d0e8b07b05a92b243c59783769c5747e08ad6b5f511680dbd2018012f"
+          },
+          "times": [
+            147.193,
+            146.405,
+            146.664
+          ]
+        },
+        {
+          "bytes": 61068,
+          "sha256": "74416aedd519cb9e77a3a42055b7df7c15cf5f064f489d6e559a17390dc835ae",
+          "outcome": "hit",
+          "target": 80,
+          "score": 80.195,
+          "evaluations": 3,
+          "plugin": {
+            "compressed": 61085,
+            "outcome": "hit",
+            "score": 80.195,
+            "previewHash": "22512163be3910ab404c09db8fba48d2084c441e5580a12669ded4c72c4fc7dd"
+          },
+          "times": [
+            548.595,
+            549.483,
+            550.721
+          ]
+        },
+        {
+          "bytes": 42537,
+          "sha256": "47231633d53f6d0ca3123da90ea7bf341b1588ce7439e82dc22dc3ead61142cc",
+          "outcome": "hit",
+          "target": 80,
+          "score": 80.078,
+          "evaluations": 4,
+          "plugin": {
+            "compressed": 42554,
+            "outcome": "hit",
+            "score": 80.078,
+            "previewHash": "a78bcf49b7550dbd6d9b8bdb1d96a225437f4c54a56705ae82636e98d548d69f"
+          },
+          "times": [
+            618.752,
+            616.762,
+            617.572
+          ]
+        },
+        {
+          "bytes": 1425,
+          "sha256": "6f06224c546f7520230c2f17f1febed182f2abebeb81ff21b20f10f4e56f2540",
+          "outcome": "hit",
+          "target": 80,
+          "score": 80.001,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 1458,
+            "outcome": "hit",
+            "score": 80.001
+          },
+          "times": [
+            240.664,
+            241.33,
+            240.764
+          ]
+        },
+        {
+          "bytes": 12133,
+          "sha256": "f9b9f8c115839b1b47944538cf89241cf173fb16fe227cd901af133fd2bf6342",
+          "outcome": "hit",
+          "target": 80,
+          "score": 80.238,
+          "evaluations": 5,
+          "plugin": {
+            "compressed": 12150,
+            "outcome": "hit",
+            "score": 80.238
+          },
+          "times": [
+            168.997,
+            168.474,
+            169.031
+          ]
+        },
+        {
+          "bytes": 15516,
+          "sha256": "91ee39f5e75d7cc038012b53876fe01fe929dea6648d0fc6f75f3cab78bef9d9",
+          "outcome": "hit",
+          "target": 80,
+          "score": 80.589,
+          "evaluations": 5,
+          "plugin": {
+            "compressed": 15533,
+            "outcome": "hit",
+            "score": 80.589,
+            "previewHash": "f449b0fe42a7a2b251d368275b4bd2a9c6cc41800dd8dcd2705673f9cfd68d6d"
+          },
+          "times": [
+            193.795,
+            192.541,
+            192.131
+          ]
+        },
+        {
+          "bytes": 31136,
+          "sha256": "fc6a9d196063c2ef63b438cfcf7b08bf60818bc29a4747f28d09880f26f4b953",
+          "outcome": "hit",
+          "target": 80,
+          "score": 84.136,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 31183,
+            "outcome": "hit",
+            "score": 84.136,
+            "previewHash": "44492f5cddc0007747751dfec8cbe7cec3b6837dd503819b3d314330e1f1c5e7"
+          },
+          "times": [
+            4408.586,
+            4404.075,
+            4389.997
+          ]
+        },
+        {
+          "bytes": 5730,
+          "sha256": "5d9325ae3b15135a617861b7249da361772f17010f5741ef33909e9d645f6f30",
+          "outcome": "hit",
+          "target": 80,
+          "score": 83.674,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 5792,
+            "outcome": "hit",
+            "score": 83.674,
+            "previewHash": "0f7bf46f25b29b50b465be3197b6355690cfb096ae835d87d21cab81dffc7a0e"
+          },
+          "times": [
+            141.531,
+            143.001,
+            143.329
+          ]
+        },
+        {
+          "bytes": 9672,
+          "sha256": "10acaca438f78d11bb8fb32226a607483fd06a6bca684c969676b0e2f84299f5",
+          "outcome": "original",
+          "target": 80,
+          "score": 100,
+          "evaluations": 1,
+          "plugin": {
+            "compressed": 9672,
+            "outcome": "original",
+            "score": 100
+          },
+          "times": [
+            56.463,
+            56.328,
+            56.696
+          ]
+        },
+        {
+          "bytes": 13205,
+          "sha256": "dd0975fd9159381878fc9af191128f971e8e2c47cd19657d39578ab197ee1fd6",
+          "outcome": "hit",
+          "target": 80,
+          "score": 83.7,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 13289,
+            "outcome": "hit",
+            "score": 83.7,
+            "previewHash": "0c151139d259d7f85a3b0d523d7fee484a8791f11c9c7b7153deede5ea788b8b"
+          },
+          "times": [
+            1462.725,
+            1463.893,
+            1464.852
+          ]
+        },
+        {
+          "bytes": 22937,
+          "sha256": "d5d0f4636fc51b2af154296319b295f062e875d1d4c48cabe531ded1ef5cb6ad",
+          "outcome": "hit",
+          "target": 80,
+          "score": 81.115,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 22971,
+            "outcome": "hit",
+            "score": 81.115,
+            "previewHash": "8e9a1ced13ddb19ccf5eb9bfd7a45c8a5c8c3cb1dbec85e4f892503649ecc5a6"
+          },
+          "times": [
+            398.025,
+            395.22,
+            396.949
+          ]
+        },
+        {
+          "bytes": 4431,
+          "sha256": "4b0743cc7c9cec10c89b4ce23c85b48a00bf108972c1ad2d39d0e03d9ad4818e",
+          "outcome": "hit",
+          "target": 80,
+          "score": 86.879,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 4514,
+            "outcome": "hit",
+            "score": 86.879,
+            "previewHash": "a35520e794f54bb022032b1bbda48fd8cae8e4effb798489d2c2723c297cb2cb"
+          },
+          "times": [
+            1266.423,
+            1265.463,
+            1266.555
+          ]
+        },
+        {
+          "bytes": 5661,
+          "sha256": "c917403a2c1ce856f25b7685b4d1484b82f44788cc1248b6691c66fed7de16a7",
+          "outcome": "hit",
+          "target": 80,
+          "score": 86.99,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 5744,
+            "outcome": "hit",
+            "score": 86.99,
+            "previewHash": "7d72988f92bdcd890a88a5032d3d514f5a988193027b61818ab4cf791a0f9750"
+          },
+          "times": [
+            1281.575,
+            1272.558,
+            1274.492
+          ]
+        },
+        {
+          "bytes": 10936,
+          "sha256": "f38ad8795305468d4ca15b3dd96d27158ea885ea2232beee8f5059a8ef5a1028",
+          "outcome": "hit",
+          "target": 80,
+          "score": 80.061,
+          "evaluations": 4,
+          "plugin": {
+            "compressed": 10953,
+            "outcome": "hit",
+            "score": 80.061
+          },
+          "times": [
+            140.877,
+            139.171,
+            139.512
+          ]
+        },
+        {
+          "bytes": 11651,
+          "sha256": "69337d674afb2e4083a18a5cc938dbaceb7daaaf6b11bf9e361e62d2bffb333e",
+          "outcome": "hit",
+          "target": 80,
+          "score": 85.76,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 11735,
+            "outcome": "hit",
+            "score": 85.76,
+            "previewHash": "35184b0724073c3370285af1638e31d63a46c7a4cf250ea7361b3eb458b01d85"
+          },
+          "times": [
+            1160.246,
+            1156.972,
+            1162.063
+          ]
+        },
+        {
+          "bytes": 17025,
+          "sha256": "6e480225efd0668c5e90be0bc9f668f356c80264f44ca684eb9de90007be2bfe",
+          "outcome": "hit",
+          "target": 80,
+          "score": 80.21,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 17042,
+            "outcome": "hit",
+            "score": 80.21
+          },
+          "times": [
+            238.932,
+            239.769,
+            239.384
+          ]
+        },
+        {
+          "bytes": 8604,
+          "sha256": "943ae2ecb918dbab266305521af973de1d005dc027d659a20ed009ccfdb36ce0",
+          "outcome": "hit",
+          "target": 80,
+          "score": 81.396,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 8687,
+            "outcome": "hit",
+            "score": 81.396,
+            "previewHash": "a57585d020131b1eb09fe227a8760fffdcc707e3efe5929f84d2276ae21a4d36"
+          },
+          "times": [
+            1162.358,
+            1164.71,
+            1165.48
+          ]
+        },
+        {
+          "bytes": 15347,
+          "sha256": "4d9adc053515011a862d846c79461437cdfcfe2aa2f83be8a0aceb280c89265e",
+          "outcome": "hit",
+          "target": 80,
+          "score": 80.611,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 15364,
+            "outcome": "hit",
+            "score": 80.611
+          },
+          "times": [
+            221.855,
+            222.608,
+            223.325
+          ]
+        },
+        {
+          "bytes": 4147,
+          "sha256": "fa9105dd97b76e8476ec0b40f8c3803ecec52c172eef053311cb046418cca53e",
+          "outcome": "hit",
+          "target": 80,
+          "score": 82.461,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 4230,
+            "outcome": "hit",
+            "score": 82.461,
+            "previewHash": "dab3e5d44cf161eadb1d80972fcef5852d94290c755e23af82f5ebb170c13375"
+          },
+          "times": [
+            413.891,
+            411.525,
+            413.3
+          ]
+        },
+        {
+          "bytes": 12859,
+          "sha256": "7b6224bf0b899f62d9c033949fd16ccfc653c4b4a826de718b53ef7327dc705a",
+          "outcome": "hit",
+          "target": 80,
+          "score": 80.338,
+          "evaluations": 5,
+          "plugin": {
+            "compressed": 12876,
+            "outcome": "hit",
+            "score": 80.338
+          },
+          "times": [
+            187.555,
+            186.475,
+            185.951
+          ]
+        },
+        {
+          "bytes": 9271,
+          "sha256": "e5d3ca450389374896b8b4f52b322f624ac5e08d12ba3781f0836b63bff30e91",
+          "outcome": "hit",
+          "target": 80,
+          "score": 88.538,
+          "evaluations": 6,
+          "plugin": {
+            "compressed": 9354,
+            "outcome": "hit",
+            "score": 88.538,
+            "previewHash": "82df4f0c905699b4ad9662b5d86ee8368cbc3bcd5af89d0612c5e69ecd3683cb"
+          },
+          "times": [
+            1578.64,
+            1582.201,
+            1583.796
+          ]
+        }
+      ]
+    }
+  ],
+  "components": 36,
+  "inputSizes": [
+    67360,
+    62763,
+    49118,
+    52287,
+    40186,
+    43906,
+    16918,
+    14642,
+    13016,
+    23756,
+    25772,
+    17940,
+    206094,
+    97880,
+    45620,
+    25427,
+    96122,
+    55746,
+    5142,
+    14872,
+    24132,
+    190608,
+    27841,
+    9672,
+    55608,
+    118005,
+    18492,
+    21121,
+    12926,
+    41635,
+    20279,
+    34001,
+    17476,
+    18182,
+    15474,
+    33143
+  ],
+  "inputBytes": 1633162,
+  "inputHash": "67ccc9803d5c5b6b7dddc9a5688289c088f55d8cb1576f61e08a90754096919b",
+  "changed": {
+    "image": "docusaurus/examples/classic/docs/tutorial-extras/img/docsVersionDropdown.png",
+    "replacement": "f42c5484bea4f33f7ba8ee2b5c7e2a51d17a9fcec36f2ba92334f62b7f95eb43"
+  },
+  "complete": true,
+  "summary": [
+    {
+      "engine": "slimdeer",
+      "target": "auto",
+      "standaloneMs": 48494.459,
+      "coreMs": null,
+      "engineRss": 568115200,
+      "coldMs": 7182.02,
+      "cachedMs": 150.484,
+      "changedMs": 874.963,
+      "coldRss": 1712226304,
+      "score": 90.034,
+      "misses": 0,
+      "eligible": 25,
+      "saved": 1022841,
+      "warnings": 25
+    },
+    {
+      "engine": "blood",
+      "target": "auto",
+      "standaloneMs": 20692.717,
+      "coreMs": null,
+      "engineRss": 526434304,
+      "coldMs": 3388.821,
+      "cachedMs": 149.899,
+      "changedMs": 378.779,
+      "coldRss": 1591558144,
+      "score": 90.154,
+      "misses": 0,
+      "eligible": 25,
+      "saved": 1006598,
+      "warnings": 25
+    },
+    {
+      "engine": "ftlc",
+      "target": "auto",
+      "standaloneMs": 23726.907,
+      "coreMs": 380.941,
+      "engineRss": 545275904,
+      "coldMs": 4868.489,
+      "cachedMs": 150.999,
+      "changedMs": 438.433,
+      "coldRss": 1708851200,
+      "score": 90.322,
+      "misses": 0,
+      "eligible": 23,
+      "saved": 953178,
+      "warnings": 23
+    },
+    {
+      "engine": "slimdeer",
+      "target": 80,
+      "standaloneMs": 40370.4,
+      "coreMs": null,
+      "engineRss": 562118656,
+      "coldMs": 5863.218,
+      "cachedMs": 148.383,
+      "changedMs": 997.354,
+      "coldRss": 1723662336,
+      "score": 81.259,
+      "misses": 0,
+      "eligible": 24,
+      "saved": 1079942,
+      "warnings": 24
+    },
+    {
+      "engine": "blood",
+      "target": 80,
+      "standaloneMs": 21717.111,
+      "coreMs": null,
+      "engineRss": 526745600,
+      "coldMs": 4252.876,
+      "cachedMs": 142.791,
+      "changedMs": 366.887,
+      "coldRss": 1577566208,
+      "score": 81.475,
+      "misses": 0,
+      "eligible": 24,
+      "saved": 1060772,
+      "warnings": 24
+    },
+    {
+      "engine": "ftlc",
+      "target": 80,
+      "standaloneMs": 23174.486,
+      "coreMs": 348.801,
+      "engineRss": 544129024,
+      "coldMs": 4828.164,
+      "cachedMs": 148.922,
+      "changedMs": 406.74,
+      "coldRss": 1708228608,
+      "score": 81.396,
+      "misses": 0,
+      "eligible": 24,
+      "saved": 1052633,
+      "warnings": 24
+    }
+  ]
+}

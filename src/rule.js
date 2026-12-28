@@ -2,14 +2,12 @@
 // require, new URL, JSX src and srcSet, CSS url() in styles, plain strings), says how much smaller
 // slimdeer would make it. oxlint never lints image files themselves, so the reference is where the
 // warning goes.
-import { readFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { isatty } from "node:tty";
 import { cacheDir, FLOOR, fileKey, read, readFirst, reportable, write } from "./cache.js";
-import { neverLine, notice, OLD_RULE, oldCacheLines, oldCommentLines, pluginSettings } from "./compat.js";
+import { neverLine, OLD_RULE, oldCacheLines, oldCommentLines, pluginSettings } from "./compat.js";
 import { directives, disabledAt, isESLint } from "./directives.js";
 import { optimizers } from "./frameworks.js";
-import { knownFailure, knownLine } from "./known.js";
 import { EDITOR, MAY_WRAP, NO_INLINE_CONFIG, WRAP } from "./linter.js";
 import { DEFAULTS, RULE, SCHEMA } from "./options.js";
 import { distinct, physical } from "./paths.js";
@@ -284,31 +282,13 @@ const rule = {
       context.report({ node, loc: loc ?? undefined, messageId, data });
     }
 
-    // When the lint waits for measuring, says once per image what the warnings can't: why one is
-    // missing. A known bug of the engine is said plainly, with the rule's option that leaves it out,
-    // once a run however many lint threads name the image (compat.js notice()). Known bugs alone
-    // stay advisory, including with measure "never" outside editors.
+    // Say once per image why it was skipped when the lint waited for a result.
     function tell(file, result) {
-      if (!result?.skipped || (!wait && EDITOR)) return;
+      if (!wait || !result?.skipped) return;
       const path = physical(file);
       if (told.has(path)) return;
-      let bug;
-      try {
-        // an entry 0.6.4 wrote says which in the engine's words alone, read with the image's bytes
-        bug = knownFailure(result, result.failed && !result.known && readFileSync(file), target);
-      } catch {
-        // gone since it was measured: the engine's own words
-      }
       told.add(path);
-      if (!bug) {
-        // with measure "never", a lint that measures nothing leaves the rest to --check
-        if (wait) process.stderr.write(`${printable(`slimdeer: ${result.failed ? "" : "skipped "}${shown(file)}: ${result.skipped}`)}\n`);
-        return;
-      }
-      // "exclude" takes paths from the project's folder: named when the lint shows them from elsewhere
-      const pattern = pathFrom(root, file);
-      const start = pattern === shown(file) ? undefined : pathFrom(context.cwd, root) || ".";
-      notice(`known ${path}`, `slimdeer: ${shown(file)}: ${knownLine(bug, target, { rule: pattern, start })}`);
+      process.stderr.write(`${printable(`slimdeer: ${result.failed ? "" : "skipped "}${shown(file)}: ${result.skipped}`)}\n`);
     }
 
     const scriptVisitors = {
@@ -546,15 +526,14 @@ function resultsFor(root, custom, cwd) {
     return home === root ? [] : [custom ? resolve(home, custom) : cacheDir(home), cacheDir(home)];
   };
   // slimdeer failing on an image is kept in `local` only: the failure may be this machine's alone
-  // (out of memory), and in a committed folder it would stick for the whole team. A known bug of
-  // its engine is the same everywhere (known.js), so it is kept as a result is (batch.js).
+  // (out of memory), and in a committed folder it would stick for the whole team.
   const lookup = (k, file, original) => {
     const shared = read(dir, k, { original });
     if (shared) return shared;
     const entry = readFirst(k, { original }, ...(dir === local ? [] : [local]), ...homes(file));
     // measured before cacheDir was set, or in the image's own package: copy it here, as measuring
     // it now would have
-    if (entry && (!entry.failed || entry.known)) {
+    if (entry && !entry.failed) {
       try {
         write(dir, k, entry);
       } catch {

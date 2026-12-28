@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- The plugin, CLI, API and review page use our [Blood engine](engine/README.md). It searches for PNG and APNG palettes, applies error diffusion, and selects JPEG, WebP and AVIF settings. Two local WebAssembly modules ship in the package. The codec and SSIMULACRA2 routines come from slimdeer 0.3.1.
+- The first run measures images again. [Refill a committed cache](docs/migration.md#upgrading-to-the-blood-engine) and regenerate previews. Existing output markers still protect already shrunk images.
+- Flat-color JPEGs and PNG fades are measured normally. Repeated animation frames retain their delays. A missed quality target or an intermediate file without orientation metadata can no longer mark a different image as already optimized.
+- The [benchmark](bench/engines/README.md) compares the new engine with the previous one both alone and through Oxlint. The FTLC and first Blood prototypes remain in the benchmark directory.
+
 ## 0.7.1 (2026-12-23)
 
 From this release on, the owner approves each oxlint-plugin-slimdeer version on npm with two-factor authentication before anyone can install it. pnpm's `trustPolicy: no-downgrade` refuses 0.6.1 to 0.7.0 for the lack of that approval, which 0.6.0 had. [What the error means](docs/faq.md)

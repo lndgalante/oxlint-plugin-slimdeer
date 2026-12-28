@@ -46,7 +46,7 @@ The JSON:
 
 - `schema`, the first field, is 1: while it is, no field here is removed, renamed or changes type or meaning, though new ones can appear. `looks`, `reason` and `message` are words for people that can change: act on the other fields. A higher number means the command is newer than this skill: say so before relying on a field. None means a version before 0.6.5, which has no `leftOut` without `--format`, and no `bug`.
 - `images[]`, biggest saving first: `file` (path from here), `original`, `compressed`, `saved` (bytes), `percent`, `quality` (null if lossless), `looks` (the score in words), `package`. `totals` adds them up.
-- `leftOut[]` `{file, reason, bug}`: a known bug of slimdeer 0.3.1 (`bug` links its report: a flat-color JPEG, or a PNG's fade to transparent at a `--target`) keeps it from being measured. Not an error, and nothing to report: it stays as it is, and the `--exclude` in `reason` leaves it out of the next check. Without `bug`: a file in slimdeer's cache folder, like a copy of an original the shrink kept (section 3): never shrink, move or delete it.
+- `leftOut[]` gives the `file` and `reason` for each excluded image. Leave files in the tool's cache or kept originals alone. Older reports can include a `bug` link.
 - `declined[]` `{file, original, quality}`: the automatic target never goes below 70, and these didn't reach it. `missed[]`: the same for an explicit `--target`. Both stay as they are (4).
 - `errors[]` `{file, message}`: "a Git LFS pointer, not the image itself": `git lfs pull` first. "not a PNG or JPEG": a misnamed file; `--exclude <path>` leaves it out. These words can change between versions: show any other message as it is.
 - `builds[]` `{folder, images}`: Gatsby's `public/`, left out as build output; name the folder to check it.
@@ -78,7 +78,7 @@ The JSON:
 
 ## 4. Targets and the quality floor
 
-- The default, `auto`, picks a target per image at about TinyPNG's quality, never below 70.
+- The default, `auto`, chooses a target from 70 to 90 for each image.
 - For photos or screenshots with small text, the user may prefer `--target 90`. Pass the same `--target` to `--check`, `--review` and the shrink.
 - Never lower a target on your own. A `declined` or `missed` image stays as it is unless the user asks; then preview it at an explicit target no higher than its `quality` (`npx oxlint-plugin-slimdeer --review public/banner.png --target 59`), say that below 70 looks visibly different, and shrink only on their OK, with that same `--target`.
 
@@ -117,7 +117,7 @@ A copy is a new file next to the original (`public/hero.png` → `public/hero.we
    ```
    Before AVIF, tell the user it is slow: often about a minute per image (on the package's example app, five images took 66 s, against 13 s as WebP). `--check --format` and `--review --format` cache what they measure. The JSON, `schema` as in section 1:
    - `images[]`, the copies worth writing (each saves at least 4096 bytes and 10% more than shrinking in place): `file`, `output` (the copy's path), `original`, `compressed` (the copy's bytes), `quality`, `looks`, `sameFormat` (`compressed`: the bytes of the PNG or JPEG shrink at the same quality; `savedMore`), and `namedIn[]` `{file, line, text}`: the lines that name the image, code first, then Markdown. `totals` adds them up.
-   - `notWorthIt[]` `{file, original, compressed, sameFormat}`: the copy would save too little more than shrinking in place, or none. `leftOut[]` `{file, reason}`: no copy, for that reason (with `bug` for a known engine bug, as in section 1). `existing[]` `{file, output}`: a file already has the copy's name; it is never replaced.
+   - `notWorthIt[]` `{file, original, compressed, sameFormat}`: the copy would save too little more than shrinking in place, or none. `leftOut[]` `{file, reason}`: no copy, for that reason. `existing[]` `{file, output}`: a file already has the copy's name; it is never replaced.
    - If qualifying sources share an output path, each appears in `errors[]` and the run exits 2. Review them individually by path. If the user wants both, write one to a distinct unused filename with `-o`.
    - Exit codes as in section 1, counting only `images[]`: 0 also when every copy is there already. If stderr says `this project depends on …`, apply step 1.
 4. Report as in section 2: for each image in `images[]`, its path, `original` → `compressed` bytes as the copy, `quality` and `looks`, and `sameFormat.compressed`, what shrinking in place would leave instead. Name the `notWorthIt` images (shrinking in place does about as well, or better: offer that as a separate question) and each `leftOut` image with its `reason`. Also name each image in `images[]` that step 2 keeps (by its name, or because the code uses it in `og:image`, `twitter:image`, a manifest or an icon link) or that is a test fixture, and say it stays as it is. Show the page, with the same paths and options:
@@ -139,4 +139,4 @@ A copy is a new file next to the original (`public/hero.png` → `public/hero.we
 - Images in Git LFS: check out with `lfs: true`.
 - Monorepo: one `--check` at the root covers every package, each with its own cache.
 - `waiting for another lint measuring this project`: an editor or another run is measuring; let it finish.
-- Two known slimdeer 0.3.1 bugs (flat-color JPEGs; fades to transparent at an explicit target) put an image in `leftOut[]` with `bug`, not in `errors[]`: name it with its `reason`, offer the `--exclude` it gives (the rule's `exclude` for the lint), and don't retry or report it again.
+- If the engine stops on an image, run the check with `--jobs 1` to reduce peak memory. Report a repeatable failure with the version, target and format. Share an image only with the user's permission.

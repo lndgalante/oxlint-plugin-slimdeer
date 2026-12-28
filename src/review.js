@@ -8,7 +8,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep, win32 } from "node:p
 import { pathToFileURL } from "node:url";
 import { peakOf, pool } from "./batch.js";
 import { cacheDir, convertKey, key, makeDir, read, write } from "./cache.js";
-import { bySaving, cautionsOf, checkCopyNames, knownLines, knownText, listing, notes, print, saving } from "./check.js";
+import { bySaving, cautionsOf, checkCopyNames, listing, notes, print, saving } from "./check.js";
 import { measureAll, shortened } from "./measure.js";
 import { cautions, FORMATS } from "./convert.js";
 import { dimensions, kind, transparent } from "./images.js";
@@ -35,7 +35,7 @@ const SETTLE = 2000;
  * ("webp", "avif"), each preview is the image's copy in that format, as the command writes it next to
  * the image, and the page compares it with the image's own shrink too. Resolves 0 when the page was
  * written or there's nothing to review, 2 when an image couldn't be measured or previewed (the page
- * still shows the rest); an image a known bug of the engine keeps from being measured is neither.
+ * still shows the rest).
  */
 export async function review(inputs, { cwd = process.cwd(), target, minSavedBytes, minSavedPercent, exclude, cacheDir: customCacheDir, open = false, serve = false, flagged, lintId, format, jobs, source, since, filterPaths, index: snapshot, missing } = {}) {
   cwd = resolve(cwd);
@@ -64,17 +64,14 @@ export async function review(inputs, { cwd = process.cwd(), target, minSavedByte
   const all = (part) => lists.flatMap(({ result }) => result[part] ?? []);
   // each image with the target it was measured at, for the page
   const each = (part) => lists.flatMap(({ settings, result }) => (result[part] ?? []).map((image) => ({ ...image, target: settings.target })));
-  const result = { format, rows: all("rows"), declined: all("declined"), missed: each("missed"), notWorthIt: each("notWorthIt"), leftOut: all("leftOut"), existing: all("existing"), known: all("known"), errors: [...changed, ...all("errors")] };
+  const result = { format, rows: all("rows"), declined: all("declined"), missed: each("missed"), notWorthIt: each("notWorthIt"), leftOut: all("leftOut"), existing: all("existing"), errors: [...changed, ...all("errors")] };
   // what the page leaves out, as --check says it (for a lint's list, of each target's images), with
   // --review where a note gives the same run again (a lint's list names each image, so it gets none)
   const unlisted = (review) => lists.flatMap(({ inputs, settings, result }) => notes(inputs, result, settings, { review }));
   // what to keep in mind before converting, or shrinking, as --check says it of the same images
   const beforehand = (show) => cautionsOf(result, { cwd, index: snapshot }, show);
-  // what couldn't be checked, before the previews take their time; then what a known bug of the engine
-  // keeps from being measured, which is no error (for a lint's list, at a target given here)
-  const knownAs = { flagged: Boolean(flagged), typed: target !== undefined };
+  // Report failures before generating previews.
   for (const { path, message } of result.errors) console.error(printable(`${path}: ${shortened(message)}`));
-  for (const line of knownLines(result.known, knownAs)) console.error(printable(line));
   if (result.rows.length === 0) {
     try {
       // a page left from an earlier run would show savings that are gone
@@ -110,9 +107,8 @@ export async function review(inputs, { cwd = process.cwd(), target, minSavedByte
   // the options that check the images left out again
   const settings = flagged ? { cacheDir: customCacheDir, format } : options;
   const rows = cards.flatMap((card) => card.rows);
-  const known = result.known.map((item) => ({ path: item.path, reason: knownText(item, knownAs) }));
   const pageModel = {
-    cwd, date: stamp(new Date()), target, cards, declined: result.declined, missed: result.missed, known, errors, settings, cautions: beforehand,
+    cwd, date: stamp(new Date()), target, cards, declined: result.declined, missed: result.missed, errors, settings, cautions: beforehand,
     ...(format
       ? { format, notWorthIt: result.notWorthIt, leftOut: result.leftOut, existing: result.existing }
       : { hint: hint(inputs, rows, options, flagged, lintId, snapshot) }),

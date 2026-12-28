@@ -1,23 +1,44 @@
 {
-  "source": {
-    "repository": "https://github.com/heydeer/slimdeer.git",
+  "blood": {
+    "version": "0.0.25",
+    "sha256": "0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84"
+  },
+  "slimdeer": {
+    "repository": "https://github.com/heydeer/slimdeer",
     "revision": "38ce560d4ac3016118799db8499487433bfd5d9b",
     "tag": "v0.3.1",
-    "cargoLockSha256": "a1677c50177002121d238f5e5ec48e576a93aa4282994bbf890d5e619955c57e",
-    "note": "heydeer/slimdeer main at eafae5e, which heydeer.ai deploys, compiles the same WebAssembly sources from the same Cargo.lock."
+    "sha256": "303370ce54eabc7cf0c219014b4663a5b1855d5b0e7193b4829b63d87711d76c",
+    "cargoLockSha256": "a1677c50177002121d238f5e5ec48e576a93aa4282994bbf890d5e619955c57e"
   },
-  "build": { "package": "slimdeer-wasm", "features": ["avif"] },
-  "outputIdentity": "ad2351d25459d45c",
-  "verification": { "runUrl": "https://github.com/lndgalante/oxlint-plugin-slimdeer/actions/runs/43168095056", "recipeRevision": "605cd8341a133fd53bc0c944074488774dee3cce", "cleanBuilds": 2, "matchesVendored": true },
-  "observedProducers": {
-    "rustc": "1.99.1 (58cf8f9c3 2026-10-13)",
-    "clang": "23.1.0-wasi-sdk (https://github.com/llvm/llvm-project 895aa2c896ada719451be2e3673c83da8ddf1141)",
-    "walrus": "0.27.2",
-    "wasm-bindgen": "0.2.129 (165586f85)"
+  "build": {
+    "platform": "linux/amd64",
+    "target": "wasm32-unknown-unknown",
+    "cleanBuilds": 2
+  },
+  "sources": {
+    "Dockerfile": "0eccda30942a15e56a70ebe91fddce07bffb915a3684fb9be7bb710f9ab99f68",
+    "install-tools.sh": "39b6eb01320a46b952c63d7464532f90ccb6e804928216e6a9dfaf944ade366e",
+    "build.sh": "518eac9b0df71f8f6cb3b518bb1d9d08b76504a31c28746b034d0c98b88f654a",
+    "pins.json": "6297c5c92c83b653dbcb5304c7ad98a04cce69c03399c209efe6378930620043",
+    "blood/package.blood": "0034b6b75ff9aea7c3b26cc9a66dfa9d8f5f9a1dc7dc380df487a7a2ea1bcff1",
+    "blood/palette.blood": "2d1f064ff15d02d83e2939e75defd1094bb506f5506f260e34b42b565514678c",
+    "blood/quality.blood": "43fac4f27845addd5a856a6387719ec7f5733a9d9ef644d7dd78c3da881af554",
+    "blood/remap.blood": "1e1b45a0e55fc01f3a9b84a7b685e9e16d09f9704e8349dcc0310b6d2444bc04",
+    "blood/search.blood": "76b65cf3200a499e238ba089320e97be4d8eee6bed056e1ab064ad0269cb2842",
+    "codecs/apng.patch": "b31a0beb8c3d7b3db70ee6d8b21f0d24eb1c13dd78c53cf6cd5f63decd104378",
+    "codecs/avif.rs": "fd6da4da312414729224b561671f9854a98cc73af27238137aa9b1d011e8e9c0",
+    "codecs/codecs.rs": "49fdced75730affc4b62359e1613375d2d61c7b6f96060b348506b4c528620df",
+    "codecs/webp.rs": "ed839bf0cb77d54c856023037773d71fc37b2b245189d58d5d919080e7d1cbc5"
+  },
+  "runtime": {
+    "src/blood.js": "0b6badc922baf100e0cccf7c009bd8e0ca78f7fa5591c613c6a4be21c30fb70c",
+    "src/engine.js": "215576e6fe285d8f3f45e02ba746a2acdb974de0e30b630d871e4a31791ab89e"
   },
   "files": {
-    "slimdeer_wasm_bg.wasm": "42eac0c5b6eaada24c0137b6fa180d4c8dc53752dee01c3faef745c00f16a0a9",
-    "slimdeer_wasm.js": "4e7d7b2fa503072522e64d535ed107a170e3b50a3276ceb522d714cbe5467274",
+    "blood.wasm": "09fa8f23eb83d214532528ec4c79e5ffc0c74e413f9b6ca414a54c3fa639fa7f",
+    "codecs.wasm": "387af72547fa3f15afc28edbc1497a79eda5a4ffa42787be942acae65523fdcf",
+    "BLOOD_LICENSE.txt": "cf6649ba12f6f6dab4c2c666b911a712b9e1cbc428f1a4284df9fc1dae05bb12",
     "THIRD_PARTY_LICENSES.txt": "c87ddc19882afc2246fded2d13cdb27565079635f8787b46a0b1b7bea7aec8be"
-  }
+  },
+  "outputIdentity": "d716efde8757e05b"
 }

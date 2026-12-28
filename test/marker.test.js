@@ -4,13 +4,13 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { crc32, deflateRawSync, deflateSync } from "node:zlib";
 import { fill } from "../src/batch.js";
-import { cacheDir, earlierKey, key, read, reportable, write } from "../src/cache.js";
+import { cacheDir, key, read, reportable, write } from "../src/cache.js";
 import { compress } from "../src/engine.js";
 import { dimensions, jpegSegments, kind, unsupported } from "../src/images.js";
 import { keepMetadata, keepOrientation, losesProfile, mark, marked } from "../src/marker.js";
 import { THRESHOLDS } from "../src/options.js";
 import { shrink } from "../src/shrink.js";
-import { board, checker, cutPhoto, gradient, project, tight, withDiagram, withProfile } from "./helpers.js";
+import { board, checker, cutPhoto, gradient, previousKey, project, tight, withDiagram, withProfile } from "./helpers.js";
 
 const fixture = (path) => readFileSync(new URL(`../example/${path}`, import.meta.url));
 const png = fixture("src/assets/crystal-ball.png");
@@ -353,7 +353,7 @@ test("a JPEG keeps a wide-gamut color profile with sRGB in its name, at the size
   const dir = project({ images: [], files: { "canvas.jpg": canvas } });
   const file = join(dir, "canvas.jpg");
   // as 0.7.0 left it, without the profile
-  write(cacheDir(dir), earlierKey(canvas, 70), { original: canvas.length, compressed: shrunk.length, outcome: "hit", score: 70 });
+  write(cacheDir(dir), previousKey(canvas, 70), { original: canvas.length, compressed: shrunk.length, outcome: "hit", score: 70 });
   assert.equal((await fill({ dir: cacheDir(dir), target: 70, files: [file] })).computed, 1);
   assert.equal(read(cacheDir(dir), key(canvas, 70)).compressed, mark(kept).length);
   // sRGB's own is still left out, as browsers assume it

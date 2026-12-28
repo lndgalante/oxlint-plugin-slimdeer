@@ -1,5 +1,11 @@
 # Upgrading and Migration
 
+## Upgrading to the Blood engine
+
+- The [Blood engine](../engine/README.md) can change measured savings, quality scores and the files that clear your thresholds. Regenerate any review pages and rerun the lint before using `--flagged`.
+- The first check refills the cache. For a committed cache, run `npx oxlint-plugin-slimdeer --check --cache-dir .slimdeer` with your configured path and target. Old entries are ignored. Images marked by earlier versions remain protected against another lossy pass.
+- The CLI, rule options and API are unchanged. The engine now measures flat-color JPEGs and PNG fades that used to be skipped. A repeated worker failure counts as a check error.
+
 ## Upgrading to 0.7.1
 
 Some images that earlier versions shrank need [restoring from Git](releases/0.7.1.md#images-to-restore-from-git). Then see [what to check when upgrading](releases/0.7.1.md#what-to-check-when-upgrading): a few new cases can fail a lint or a pull request check. Your cache carries over, and a few kinds of image are measured again once.
@@ -17,7 +23,6 @@ Update the package you use. The ESLint wrapper pins the matching version of the 
 
 Start with [Moving from oxlint-plugin-pngdeer](#moving-from-oxlint-plugin-pngdeer) below if you are upgrading from the former name.
 
-- **Engine & committed cache:** `0.6.0` upgraded to slimdeer 0.3.1 (with AVIF support), which writes the same PNG and JPEG bytes as `0.5.0`. Existing entries in a committed `cacheDir` carry over automatically, except automatic-target results that scored below quality `70` (measured again once because of the quality floor).
 - **Local cache:** moved to `node_modules/.cache/slimdeer`, so each machine measures once on upgrade.
 - **`measure: "never"`:** refill your cache once with `npx oxlint-plugin-slimdeer --check` (passing `--cache-dir` and `--target` if configured).
 - **`--flagged`:** run the lint once after upgrading to regenerate `flagged.json` with folder and content keys.

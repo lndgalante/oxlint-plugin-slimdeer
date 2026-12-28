@@ -7,7 +7,6 @@ import { cautions, FORMATS, missText, reencodingNotes, sameText, SUGGESTED } fro
 import { firstCopy, listed } from "./copies.js";
 import { headCommit } from "./git.js";
 import { LFS } from "./images.js";
-import { knownLine, reportOf } from "./known.js";
 import { appendJobSummary, block, capital, code, inCheckout, prose, table } from "./markdown.js";
 import { measureAll, shortened } from "./measure.js";
 import { documentationUses, mentions } from "./mentions.js";
@@ -46,28 +45,8 @@ export async function check(inputs, options = {}) {
   const staged = Boolean(options.index) && options.since === undefined;
   const again = `--check${staged ? " --staged" : options.since ? ` --since ${options.since}` : ""}${options.format ? ` --format ${options.format}` : ""}`;
   const result = await measureAll(inputs, { ...settingsOf(options), onError, again, index: options.index, missing: options.missing, keep: true });
-  // on stderr as the errors are, though none is one: the exit code goes by the rest (print())
-  for (const line of knownLines(result.known)) console.error(printable(line));
   if (options.format) checkCopyNames([result], onError);
   return print(inputs, result, { ...options, staged });
-}
-
-/**
- * What --check and --review say of each image in `known` (measureAll()), after its path: why
- * slimdeer can't measure it, and the --exclude that leaves it out, its path being from where the
- * command runs. With `flagged` (--review --flagged), no exclusion: it takes no --exclude, and the
- * rule's would take off the lint an image it measures at its own target. There a target `typed` is
- * why, and leaving it out the way out; a copy, which the lint never measures, has none.
- */
-export function knownLines(known, options) {
-  return known.map((item) => `${item.path}: ${knownText(item, options)}`);
-}
-
-/** knownLines()'s words for one image, after its path, with the --exclude for `platform`'s shell. */
-export function knownText({ path, bug, target, format }, { flagged = false, typed = false, platform = process.platform } = {}) {
-  if (!flagged) return knownLine(bug, target, { exclude: path, format }, platform);
-  const instead = typed && !format ? "without --target, --review --flagged reviews it at the target the lint flagged it at" : undefined;
-  return knownLine(bug, target, { instead, format, option: typed ? "--target" : "target" }, platform);
 }
 
 /**
@@ -96,7 +75,7 @@ export function print(inputs, result, options = {}) {
     // GitHub Actions names a file for each step's job summary: --check makes no annotations, and the
     // lines above are deep in the step's log
     const summary = process.env.GITHUB_STEP_SUMMARY;
-    const told = [shown.rows, shown.declined, shown.missed, shown.known ?? [], shown.stored ?? [], shown.errors, shown.notWorthIt ?? [], shown.leftOut ?? []].some((list) => list.length);
+    const told = [shown.rows, shown.declined, shown.missed, shown.stored ?? [], shown.errors, shown.notWorthIt ?? [], shown.leftOut ?? []].some((list) => list.length);
     if (options.summary !== false && summary && told) {
       try {
         // the reader's machine has none of the node and slimdeer.js a Windows runner's PowerShell form
@@ -372,8 +351,8 @@ function copies(format) {
      * above say why each other image isn't listed. "Nothing would be smaller" isn't true of an image
      * whose copy is there already.
      */
-    nothing({ leftOut, declined, missed, known = [], existing }) {
-      if (leftOut.length + declined.length + missed.length + known.length) return `as ${name}, no image here is listed`;
+    nothing({ leftOut, declined, missed, existing }) {
+      if (leftOut.length + declined.length + missed.length) return `as ${name}, no image here is listed`;
       if (existing.length) return `as ${name}, every image that would be smaller already has its ${name} file`;
       return `as ${name}, no image here would be smaller than shrinking it in place by both thresholds`;
     },
@@ -516,19 +495,13 @@ function where(inputs, cwd, source) {
  * them; paths are from the folder the check runs in.
  */
 function report(result, { cwd, target, minSavedBytes, minSavedPercent, exclude, cacheDir }) {
-  const { rows, declined, missed, known = [], stored = [], errors, counts, builds, format } = result;
+  const { rows, declined, missed, stored = [], errors, counts, builds, format } = result;
   const { original, compressed } = totals(rows);
   const options = { target: target ?? "auto", ...(format && { format }), minSavedBytes, minSavedPercent, exclude, cacheDir: cacheDir ?? null };
   const sums = { images: rows.length, original, compressed, saved: original - compressed, percent: rows.length ? smaller(original, compressed) : 0 };
   // first, so a script reads which contract it has before anything else
   const head = { schema: SCHEMA, version: VERSION, options, counts: { ...counts, errors: errors.length } };
-  // with the images left out for another reason, if any, in the lines' words: what's in a cache folder,
-  // then what a known bug keeps from being measured, way out included, with the report's link, by
-  // which a script tells those from the rest
-  const aside = [
-    ...stored.map(({ path, reason }) => ({ file: path, reason: storedText(reason, 1) })),
-    ...known.map((item) => ({ file: item.path, reason: knownText(item), bug: reportOf(item.bug) })),
-  ];
+  const aside = stored.map(({ path, reason }) => ({ file: path, reason: storedText(reason, 1) }));
   const tail = {
     declined: unlisted(declined),
     missed: unlisted(missed),
@@ -573,7 +546,7 @@ function byReason(items) {
  * format, each copy's size next to what the image's own shrink would leave, and the `cautions`
  * (cautionsOf()) among the notes.
  */
-function markdown({ rows, known = [], errors, format }, { cwd, github, documentation }, says, cautions = []) {
+function markdown({ rows, errors, format }, { cwd, github, documentation }, says, cautions = []) {
   // a monorepo's packages may each be checked in their own folder, where their commands run
   const folder = inCheckout(cwd);
   // a path in a sentence as code, as in the table: Markdown would read __tests__ as bold "tests". The
@@ -611,11 +584,6 @@ function markdown({ rows, known = [], errors, format }, { cwd, github, documenta
     blocks.push(`${capital(LEGEND)}.`);
   }
   for (const part of [says.declined, says.missed]) if (part) blocks.push(...run(part));
-  if (known.length) {
-    const which = known.length === 1 ? "1 image is" : `${known.length} images are`;
-    // quoted for a POSIX shell, as the summary's commands are
-    blocks.push(`${which} left out for a known bug of slimdeer's engine:`, bullets(known, (item) => knownText(item, { platform: "linux" })));
-  }
   if (errors.length) {
     const which = errors.length === 1 ? "1 image or folder" : `${errors.length} images or folders`;
     blocks.push(`The check is incomplete: ${which} couldn't be checked:`, bullets(errors, ({ message }) => message));

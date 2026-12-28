@@ -1,0 +1,64 @@
+namespace deer
+
+@derive(Copy)
+priv struct Entry { key: u32 = 0, index: u64 = 0 }
+
+// Two rolling rows carry Floyd–Steinberg errors. Never diffuse across
+// frames. A pixel that hasn't changed keeps its previous frame's index.
+priv fn remap(data: [u32], width: u64, height: u64, colors: [Color], strength: i32, flat: bool, mut indices: [u8]) {
+    let cache = Vec.filled(65536, Entry {})
+    let errors = Vec.filled((width + 2) * 2, Color {})
+    let frame = width * height
+    for y: u64 in 0..(data.len / width) {
+        let row = (y % 2) * (width + 2) + 1
+        let next = (1 - y % 2) * (width + 2) + 1
+        for x: u64 in 0..width {
+            let i = y * width + x
+            // Only zero alpha in the source guarantees a clear palette
+            // entry. If diffusion drives alpha to zero, use nearest().
+            if data[i] >> 24 == 0 || (i >= frame && data[i] == data[i - frame]) {
+                errors[row + x] = Color {}
+                indices[i] = if data[i] >> 24 == 0 { (colors.len - 1).to_u8() } else { indices[i - frame] }
+                continue
+            }
+            let c = feature(data[i])
+            if strength != 0 {
+                for k: u64 in 0..4 {
+                    if k == 3 && c.v[3] == 255 { continue }
+                    c.v[k] = std.num.clamp(c.v[k] + errors[row + x].v[k] * strength / 256, 0, 255)
+                }
+            }
+            errors[row + x] = Color {}
+            let key = c.v[0].to_u32() | (c.v[1].to_u32() << 8) | (c.v[2].to_u32() << 16) | (c.v[3].to_u32() << 24)
+            let j = slot(key)
+            if cache[j].index == 0 || cache[j].key != key {
+                cache[j] = Entry { key, index: nearest(c, colors) + 1 }
+            }
+            let index = cache[j].index - 1
+            // Longer runs compress better. Prefer a neighbor if its
+            // weighted squared distance is within 40 of the nearest.
+            // Leave edges in flat graphics alone.
+            if !flat && x > 0 && y % height != 0 {
+                let left = indices[i - 1].to_u64()
+                let up = indices[i - width].to_u64()
+                let ld = distance(c, colors[left])
+                let ud = distance(c, colors[up])
+                let limit = distance(c, colors[index]) + 40
+                if ld < limit || ud < limit {
+                    index = if ld < ud { left } else { up }
+                }
+            }
+            indices[i] = index.to_u8()
+            if strength == 0 { continue }
+            for k: u64 in 0..4 {
+                let d = std.num.clamp(c.v[k] - colors[index].v[k], -32, 32)
+                if x + 1 < width { errors[row + x + 1].v[k] += d * 7 }
+                if (y + 1) % height != 0 {
+                    if x != 0 { errors[next + x - 1].v[k] += d * 3 }
+                    errors[next + x].v[k] += d * 5
+                    if x + 1 < width { errors[next + x + 1].v[k] += d }
+                }
+            }
+        }
+    }
+}

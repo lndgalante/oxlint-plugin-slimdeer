@@ -61,11 +61,14 @@ const bytes: import("node:buffer").Buffer = result.output;
 const recognized: boolean = marked(bytes);
 await close();`);
   run(join(root, "node_modules/typescript/bin/tsc"), ["--project", "tsconfig.json"]);
-  assert.deepEqual(readdirSync(join(installed, "engine")).sort(), ["README.md", "THIRD_PARTY_LICENSES.txt", "provenance.json", "slimdeer_wasm.js", "slimdeer_wasm_bg.wasm"], "the engine folder holds exactly its five files");
+  assert.deepEqual(readdirSync(join(installed, "engine")).sort(), [
+    "BLOOD_LICENSE.txt", "README.md", "THIRD_PARTY_LICENSES.txt", "blood.wasm", "codecs.wasm", "provenance.json",
+  ], "the package includes both production modules, provenance and licenses");
+  assert.match(readFileSync(join(installed, "engine/BLOOD_LICENSE.txt"), "utf8"), /Copyright \(c\) 2026 Anomaly/);
   assert.deepEqual(readdirSync(join(installed, "skills"), { recursive: true }).sort(), ["oxlint-plugin-slimdeer", join("oxlint-plugin-slimdeer", "SKILL.md")], "the skills folder holds exactly the agent skill");
   assert.match(readFileSync(join(installed, "skills", "oxlint-plugin-slimdeer", "SKILL.md"), "utf8"), /^---\r?\nname: oxlint-plugin-slimdeer\r?\n/, "the agent skill starts with its name");
   assert.ok(!readdirSync(installed).includes("legacy"), "the package has no legacy folder");
-  // engine/ is HeyDeer's slimdeer, and MIT asks that its copyright notice go with every copy
+  // The codecs use HeyDeer's slimdeer, and MIT asks that its copyright notice go with every copy
   assert.match(readFileSync(join(installed, "LICENSE"), "utf8"), /^Copyright \(c\) 2026 The slimdeer contributors/m, "the installed LICENSE is missing the engine's notice: Copyright (c) 2026 The slimdeer contributors");
   writeFileSync(join(app, "check.mjs"), `import assert from "node:assert/strict";
 import plugin from ${JSON.stringify(name)};

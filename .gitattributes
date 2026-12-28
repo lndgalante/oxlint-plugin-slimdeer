@@ -1,9 +1,11 @@
-# Preserve the exact vendored bytes on every platform.
-engine/slimdeer_wasm.js -text
-engine/THIRD_PARTY_LICENSES.txt -text
-engine/slimdeer_wasm_bg.wasm binary
-
-scripts/engine/*.sh text eol=lf
+# Byte-for-byte engine verification also on Windows checkouts.
+engine/*.wasm binary
+engine/*.txt -text
+bench/engines/reference/*.wasm binary
+bench/engines/reference/slimdeer_wasm.js -text
+scripts/engine/** text eol=lf
+src/blood.js text eol=lf
+src/engine.js text eol=lf
 
 # The videos are available from the tagged repository. Keep them out of Action downloads.
 docs/images/*.mp4 binary export-ignore

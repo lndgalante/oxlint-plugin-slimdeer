@@ -1,0 +1,169 @@
+namespace deer
+
+// The host holds the decoded reference, the most recent trial and a saved
+// file. The search here decides which trials to encode and which to keep.
+extern service Codec {
+    fn score(palette: [u32], indices: [u8]) -> f64 = "sd_score"
+    fn encode() -> u32 = "sd_encode"
+    fn trial(quality: u32, setting: u32) -> f64 = "sd_trial"
+    fn size() -> u32 = "sd_size"
+    fn minimum() -> u32 = "sd_minimum"
+    fn save() = "sd_save"
+    fn optimize(original: u32) -> u32 = "sd_optimize"
+    fn result(outcome: u32, target: f64, score: f64, vp8l: u32) = "sd_result"
+}
+
+priv const ORIGINAL: u32 = 0
+priv const HIT: u32 = 1
+priv const MISS: u32 = 2
+priv const EXACT: u32 = 3
+priv const LOSSLESS: u32 = 4
+
+// A shared palette serves every frame in an animation. A WebP copy
+// can also try these pixels in lossless mode, without going through PNG.
+priv fn indexed_search(data: [u32], width: u64, height: u64, requested: f64, floor: f64, webp: bool) -> (Best, f64) needs { Codec } {
+    let indices = Vec.filled(data.len, 0u8)
+    let palette: [u32; 256] = [0; 256]
+    let colors: [Color; 256] = [Color {}; 256]
+    let exact_count = exact(data, mut palette, mut indices)
+    let target = requested
+    let best = Best {}
+    if exact_count > 0 {
+        if target < 0.0 { target = 90.0 }
+        let _ = Codec.score(palette[..exact_count], indices)
+        best = Best { bytes: Codec.encode(), score: 100.0, outcome: EXACT }
+        Codec.save()
+    }
+    if exact_count == 0 || (exact_count > 4 && target < 100.0) {
+        let (points, clear, flat) = if exact_count != 0 {
+            indexed(palette[..exact_count], indices)
+        } else { histogram(data, false) }
+        let strength: i32 = 0
+        let lo: u64 = 1
+        let maximum = std.num.clamp(points.len() + clear, 1, 256)
+        let hi: u64 = if exact_count > 0 { exact_count } else { maximum + 1 }
+        let low: f64 = 0.0
+        let high: f64 = 100.0
+        let limit: u64 = if exact_count > 0 { std.num.clamp(hi / 3, 2, hi - 1) } else { maximum }
+        for step: u64 in 0..5 {
+            let count = quantize(mut points, limit - clear, mut colors, mut palette)
+            if clear != 0 {
+                palette[count] = 0
+                colors[count] = feature(0)
+                count += 1
+            }
+            // Try undithered flat art first. On photos try two diffusion
+            // strengths, and a stronger third one if neither reaches the
+            // target. Keep the best working strength for smaller palettes.
+            let full = exact_count == 0 && hi > maximum
+            let top: f64 = -1e9
+            for variant: u64 in 0..3 {
+                let d = if !full { strength } else if flat {
+                    [0i32, 12, 14][variant]
+                } else { [12i32, 8, 14][variant] }
+                remap(data, width, height, colors[..count], d, flat, mut indices)
+                let score = Codec.score(palette[..count], indices)
+                if target < 0.0 { target = (score - 0.5).clamp(floor, 90.0) }
+                if score >= target || (!webp && score > best.score) {
+                    let length = Codec.encode()
+                    // A lossy palette must save another 5% to displace
+                    // the exact palette.
+                    let wins = best.outcome != EXACT || length.to_f64() < best.bytes.to_f64() * 0.95
+                    if wins && better(best, score, length, target) {
+                        best = Best { bytes: length, score, outcome: if score >= target { HIT } else { MISS } }
+                        Codec.save()
+                    }
+                }
+                if score >= target || score > top {
+                    top = score
+                    strength = d
+                }
+                if !full || (top >= target && (variant == 1 || flat)) { break }
+            }
+            // On flat art a tempered histogram can give too few entries
+            // to common shades along edges. If the full palette misses,
+            // try the actual frequencies once before falling back.
+            if step == 0 && full && flat && top < target && target < 100.0 {
+                let (actual, _, _) = histogram(data, true)
+                points = move actual
+                continue
+            }
+            if top >= target {
+                hi = limit
+                high = top
+            } else {
+                lo = limit
+                low = top
+            }
+            if hi > maximum || hi - lo <= 1 || high - target < (if webp { 0.01 } else { 0.2 }) { break }
+            // Predict from the quality margin until a miss brackets the
+            // target. Then interpolate strictly between the two bounds.
+            let guess = if lo == 1 {
+                let ratio = (100.0 - high) / (100.0 - target)
+                hi.to_f64() * (if flat { ratio.min(0.5) } else { ratio })
+            } else {
+                // Keep each probe in the inner 60% of the bracket so
+                // a steep or noisy score cannot stall at either end.
+                let fraction = (target - low) / (high - low)
+                lo.to_f64() + (hi - lo).to_f64() * fraction.clamp(0.2, 0.8)
+            }
+            limit = std.num.clamp((guess + 0.5).to_u64(), lo + 1, hi - 1)
+        }
+    }
+    (best, target)
+}
+
+// A Sub filter encodes smooth ramps in very few bytes. Sample adjacent
+// pixels to catch them without running the full optimizer on every photo.
+priv fn smooth(data: [u32]) -> bool {
+    let step = data.len / 1024 + 1
+    let i: u64 = 1
+    let same: u64 = 0
+    let close: u64 = 0
+    while i < data.len {
+        let x = data[i]
+        let y = data[i - 1]
+        if x == y { same += 1 }
+        else if distance(feature(x), feature(y)) <= 108 { close += 1 }
+        i += step
+    }
+    close * step * 2 > data.len && (close + same) * step * 10 >= 9 * data.len
+}
+
+priv fn finish_png(mut best: Best, size: u32, data: [u32]) needs { Codec } {
+    let output = Codec.optimize(0)
+    Codec.save()
+    // A missed target is an opportunity to keep every pixel. Optimization
+    // of the original also rescues already indexed PNGs that grew.
+    if output >= size || best.outcome == MISS || (best.outcome == HIT && smooth(data)) {
+        let lossless = Codec.optimize(1)
+        if lossless < size && (best.outcome == MISS || lossless <= output) {
+            Codec.save()
+            best = Best { outcome: LOSSLESS, score: 100.0, bytes: lossless }
+        } else if output >= size {
+            best = Best { outcome: ORIGINAL, score: 100.0, bytes: size }
+        }
+    }
+}
+
+// Modes 0/1 shrink PNG/JPEG, 2/3 write WebP, 4/5 write AVIF.
+// Only same-format compression accepts an automatic quality request.
+@export("sd_run")
+pub fn run(data: [u32], w: u32, h: u32, size: u32, requested: f64, mode: u32, floor: f64) needs { Codec } {
+    let target = requested
+    let best = Best {}
+    let pixels = w * h
+    if mode == 0 || mode == 2 {
+        let (indexed_best, resolved) = indexed_search(data, w.to_u64(), h.to_u64(), target, floor, mode == 2)
+        best = indexed_best
+        target = resolved
+    } else if target < 0.0 {
+        target = (72.3 - 3.2 * (pixels.to_f64() / 1e6).ln()).clamp(floor, 90.0)
+    }
+    if mode == 0 { finish_png(mut best, size, data) }
+    else {
+        if mode == 2 && best.bytes > 0 { best.vp8l = 1 }
+        rate(mode, pixels, size, target, mut best)
+    }
+    Codec.result(best.outcome, target, best.score, best.vp8l)
+}

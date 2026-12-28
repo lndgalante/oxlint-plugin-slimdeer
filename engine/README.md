@@ -1,59 +1,63 @@
-# engine
+# Slimdeer’s Blood engine
 
-This folder is the compressor the plugin runs: HeyDeer's [slimdeer](https://github.com/heydeer/slimdeer), compiled to WebAssembly and shipped in the package as it is. Its build files are never edited by hand. The rest of this page says which build it is and how to check that.
+The CLI, Oxlint and ESLint rule, review page and [JavaScript API](../docs/api.md) use the same two WebAssembly modules. Both ship in the npm package. Using the engine requires no compiler, native add-on, network connection or install script.
 
-slimdeer 0.3.1's single-threaded WebAssembly build with AVIF output, and its wasm-bindgen glue: upstream's `web/pkg-avif`, built with `-p slimdeer-wasm --features avif` (`web/build.sh`). One build writes PNG, JPEG, WebP and AVIF. Its source is [heydeer/slimdeer at 38ce560d4ac3016118799db8499487433bfd5d9b](https://github.com/heydeer/slimdeer/tree/38ce560d4ac3016118799db8499487433bfd5d9b) (tag v0.3.1). heydeer/slimdeer's main at eafae5e changes only the command line, its tests, the README and the web page since then, so it compiles the same WebAssembly sources from the same Cargo.lock. It is the build heydeer.ai deploys: on November 12, 2026, heydeer.ai served these same three files (the WASM and glue under heydeer.ai/open-source/slimdeer/pkg-avif/).
+| Component | Responsibility | Source |
+| --- | --- | --- |
+| `blood.wasm` | Chooses the target and the candidate files, builds palettes, remaps pixels, distributes quantization error, searches encoder settings and selects the result | [Blood sources](../scripts/engine/blood) |
+| `codecs.wasm` | Decodes, scores with SSIMULACRA2, encodes PNG, APNG, JPEG, WebP and AVIF, and optimizes PNGs | [Codec adapter](../scripts/engine/codecs) and [slimdeer v0.3.1](https://github.com/heydeer/slimdeer/tree/38ce560d4ac3016118799db8499487433bfd5d9b) |
+| Node host | Transfers pixels and candidates, validates the result, restores metadata and manages workers | [WebAssembly interface](../src/blood.js), [engine](../src/engine.js), [metadata](../src/marker.js), [worker](../src/worker.js) |
 
-| File | SHA-256 |
-|---|---|
-| `slimdeer_wasm_bg.wasm` | `42eac0c5b6eaada24c0137b6fa180d4c8dc53752dee01c3faef745c00f16a0a9` |
-| `slimdeer_wasm.js` | `4e7d7b2fa503072522e64d535ed107a170e3b50a3276ceb522d714cbe5467274` |
-| `THIRD_PARTY_LICENSES.txt` | `c87ddc19882afc2246fded2d13cdb27565079635f8787b46a0b1b7bea7aec8be` |
+The codec adapter uses the underlying codec and scorer routines directly. Blood makes the search decisions. The original wasm-bindgen compressor and the FTLC prototype live in the [benchmark directory](../bench/engines). Neither is loaded by the plugin.
+
+## How selection works
+
+- PNG and APNG share one palette across frames. Blood first checks for at most 256 exact colors. Images with more colors use a histogram of colors composited over gray with alpha as a separate dimension. The engine splits regions by weighted variance, refines their centers, and compares remappings with different amounts of error diffusion. Repeated pixels retain their index across adjacent frames. Animation quality is the worst frame’s score. The [APNG patch](../scripts/engine/codecs/apng.patch) preserves separate delays even when two indexed frames end up identical.
+- For automatic PNG quality the first full palette supplies the initial score. JPEG quality starts from the pixel count. The automatic target stays between 70 and 90. An explicit target can range from 0 to 100. Quality is compared to the requested value using the reported three-decimal score.
+- The initial histogram gives less weight to the most frequent colors so that small details get a share of the palette. When a full palette misses a lossy target on flat artwork, Blood makes one more attempt with the actual color counts.
+- Blood tries lossless PNG optimization when the palette misses, grows, or competes with a smooth gradient. It keeps a genuinely smaller lossless file over a miss. The 8-bit search cannot promise exact preservation of a 16-bit input’s low bits.
+- The rate search brackets the target, refines the estimate and then bisects. JPEG quality starts at 1. WebP compares lossy VP8 to indexed and full-color VP8L for PNG inputs. AVIF compares settings for small images and uses a fast first pass on larger ones. AVIF scoring uses the encoder’s reconstruction. These searches are bounded heuristics and can miss a smaller qualifying file.
+- The plugin compares WebP and AVIF copies with a same-format shrink at matched quality. Its threshold checks include the metadata and marker that a shrink would write. See [what the rule skips](../docs/rules/compressible-image.md#what-it-skips) and [format limits](../docs/webp-avif.md#images-left-out).
+
+The coordinator compiles lazily and shares immutable modules. A worker owns separate instances and memories for search and codecs. The codec module has no imports. Blood imports only the callbacks checked by [the manifest](../scripts/engine/manifest.js). Neither module uses WASI. If a call traps, the pool retires the worker and retries the job once on a fresh worker. A repeated failure counts for that run only. Use `--jobs 1` to reduce concurrent memory use.
 
 ## The cache's identity
 
-The cache names the engine output its entries describe with `outputIdentity` in [provenance.json](provenance.json), `ad2351d25459d45c`, which is `ENGINE` in `src/cache.js`. It is the first 16 hex digits of the SHA-256 of the build whose PNG and JPEG output the entries describe: the wasm that 0.1.0 to 0.5.0 shipped. It is not this wasm's hash because this build writes the same PNG and JPEG bytes as that one, so results measured by earlier versions still count.
+[provenance.json](provenance.json) records the exact source revision, compiler archive and dependency lock hashes, source and runtime digests, binary hashes and `outputIdentity`. The identity is the first 16 hex digits of SHA-256 over the four ordered SHA-256 hex digests for `blood.wasm`, `codecs.wasm`, `src/blood.js` and `src/engine.js`, joined with line feeds. The same value is generated into [cache.js](../src/cache.js). The key also includes image bytes, target and cache format.
 
-`test/engine-output.test.js` guards this, and checks that `ENGINE` and `outputIdentity` agree. It compresses five of `example/`'s six images (all but `hero.png`) at the automatic target and at 80, and compares each file's hash, outcome and score with the ones recorded from the old build. It also pins one WebP and one AVIF file from this build, with their score, mode and reported target, because the WebP and AVIF cache keys name `ENGINE` too. If it fails after an engine change, `ENGINE` and `outputIdentity` become the new wasm's first 16 hex digits, and every image is measured again once.
-
-## Licenses
-
-slimdeer itself is MIT, Copyright (c) 2026 The slimdeer contributors; [LICENSE](../LICENSE) carries that notice.
-
-[THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) is upstream's `web/THIRD_PARTY_LICENSES.txt` at 38ce560, unchanged; it covers all of upstream's browser builds. Next to the notice 0.5.0 shipped, it adds the entries of slimdeer-libaom 3.15.2: libaom's BSD-2-Clause license, the Alliance for Open Media Patent License 1.0, and the licenses of fastfeat (Edward Rosten), vector (Peter Goldsborough) and SIMDe (Evan Nemerson), listed under the same crate. JPEG output is encoded with mozjpeg: this software is based in part on the work of the Independent JPEG Group.
+After an engine change the first check measures the images again. A cached miss or partial result cannot stand in for the unmarked API output. Output markers from older versions remain readable. Rerun the lint before using `--flagged` and regenerate review pages before applying a selection.
 
 ## Verify the shipped files
 
-```bash
+From a repository checkout with its development dependencies installed, run the following checks.
+
+```sh
 node scripts/check-engine.js
+node --test test/engine-output.test.js test/blood.test.js test/engine-convert.test.js
+npm test
+npm run check:package
 ```
 
-[provenance.json](provenance.json) records the source revision and tag, the source's Cargo.lock hash, the package and feature built, the cache's output identity, the clean-build verification, the three shipped file hashes, and the compiler versions read from the wasm's `producers` section:
+The first command checks the manifest, WebAssembly imports, required exports and cache identity. Tests pin encoded bytes and scores, reopen final outputs in a separate codec instance, check animation and transparency, and exercise worker recovery under a constrained heap. The package check installs a local tarball into an isolated project.
 
-- Rust 1.99.1 (`58cf8f9c3`, October 13, 2026)
-- Clang 23.1.0 from wasi-sdk 34 (`23.1.0-wasi-sdk`, LLVM `895aa2c896ada719451be2e3673c83da8ddf1141`)
-- wasm-bindgen 0.2.129 (`165586f85`) and its walrus 0.27.2
-
-0.5.0's engine was compiled with Amazon Linux's Clang 15. This one uses wasi-sdk's Clang 23, as upstream's own deploy does (`web/vercel-build.sh`), because upstream says Amazon Linux's Clang 15 builds libaom's SIMD code into code that writes other AVIF files.
-
-The check compares the three files with their recorded hashes and the `producers` section with the recorded versions. The notice in the source matches the shipped notice byte for byte. Rebuilding, below, verifies that the files come from the pinned source.
+For a separate decoder check, run `npm run check:codecs` with FFmpeg on your path (tested with 9.1 and libdav1d). It compares lossless pixels across PNG, APNG and WebP, decodes a photo and checks AVIF color and the auxiliary alpha stream. This is an optional development check. The plugin needs no FFmpeg installation.
 
 ## Build and compare
 
-Requires Node and Docker with `linux/amd64` support. Run from the repository root:
+Use Docker with Linux x86-64 support. The [Dockerfile](../scripts/engine/Dockerfile) and [tool installer](../scripts/engine/install-tools.sh) pin the base image, Rust 1.99.1, WASI SDK 34 and [Blood v0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25). The [pins](../scripts/engine/pins.json) include the upstream source archive and Cargo.lock digests. The build downloads and verifies its inputs while preparing the image. Two fresh containers then build with networking disabled and separate output directories. No compiler or Docker image is required at runtime.
 
-```bash
+```sh
+node scripts/build-engine.js
+# To keep both builds and results.json in a new directory of your choice
 node scripts/build-engine.js --output /tmp/slimdeer-engine-build
 ```
 
-The output directory must not exist. Omitting `--output` creates a temporary one. The command never replaces `engine/`.
+Both commands compare the rebuilt files with this directory. The [engine workflow](../.github/workflows/engine.yml) runs the same comparison on changes to the implementation.
 
-The recipe in [scripts/engine](../scripts/engine) pins the source commit, the Cargo.lock checksum, the Amazon Linux image digest and repository release, and SHA-256 hashes for the Rust components, the wasm-bindgen release and wasi-sdk 34, whose clang and llvm-ar compile the C code (libdeflate, libwebp, mozjpeg and libaom). Cargo downloads dependencies using the checked-in lockfile. The recipe then builds `-p slimdeer-wasm --features avif` twice in separate clean containers with networking disabled, different source directories, fixed timestamps and remapped source paths. It runs wasm-bindgen directly; neither wasm-pack nor wasm-opt is part of upstream's build.
+To change the engine, edit the source or pins and run `node scripts/build-engine.js --install`. Installation requires byte-identical builds. Inspect changed fixtures, verify scores against the final files and rerun the package tests. The [benchmark guide](../bench/engines/README.md) includes the reference engine, test images, timings and memory measurements.
 
-The output holds `first/`, `second/` and `results.json`. The command prints each file's hash and whether both builds agree and match the shipped file, then fails if the two builds differ from each other or from the shipped files. The [Engine build workflow](../.github/workflows/engine.yml) runs it on relevant pushes and pull requests, reports each file as an annotation, and saves both builds as an artifact.
+Blood is [early pre-alpha](https://blood-lang.org/). Keep the verified compiler pin until a replacement passes the same checks. For a rollback, restore the last verified engine, runtime, manifest and cache identity together, or pin the previous plugin release in the consuming project. Never mix one release’s search module with another release’s codec module.
 
-The [November 12, 2026 verification](https://github.com/lndgalante/oxlint-plugin-slimdeer/actions/runs/43168095056) built the pinned source twice in clean containers in 11 minutes 9 seconds, with rustc 1.99.1 and wasi-sdk 34's clang 23.1.0. Both builds reproduced the shipped WASM, JavaScript and license notice byte for byte (`repeatable=true; matches vendored=true` for all three files). This verifies both repeatability and source correspondence for the pinned inputs. The recipe remaps dependency paths to `/rust`, the path embedded in the shipped WASM; another prefix changes panic-location strings and the file's hash.
+## Licenses
 
-To update the engine, review upstream's changes and licenses, update the pinned inputs, and get a passing clean-build comparison. Replace the WASM, glue and notice together, update `provenance.json`, and run `node scripts/check-engine.js`, `npm test` and `npm run check:package`. If `test/engine-output.test.js` fails, change the cache's identity as described above. The test checks a sample, so before keeping `ENGINE`, also compare the old and new engine's `compress()` (output hash, outcome and score) on the example, docs and benchmark images (`bench/fetch.js` downloads them) at the automatic target and at 60, 80 and 95, and their `convert()` to WebP and AVIF at a few of those scores. Note the engine change in the release notes.
-
-0.1.0 to 0.5.0 vendored heydeer/pngdeer at a8e8826, the engine's former name.
+The [project license](../LICENSE) includes the slimdeer contributors’ MIT notice. [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) comes from the pinned slimdeer source. [BLOOD_LICENSE.txt](BLOOD_LICENSE.txt) includes Blood’s MIT license, third-party notices and Unicode license. JPEG output uses mozjpeg and is based in part on the work of the Independent JPEG Group. AVIF output uses libaom.

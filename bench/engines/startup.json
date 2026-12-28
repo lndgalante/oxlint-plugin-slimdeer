@@ -1,0 +1,40 @@
+{
+  "date": "2026-12-28",
+  "outputIdentity": "d716efde8757e05b",
+  "version": "0.7.1",
+  "node": "v26.15.1",
+  "platform": "darwin",
+  "arch": "arm64",
+  "size": 1841279,
+  "unpackedSize": 5895577,
+  "runs": [
+    {
+      "install": 243,
+      "firstCheck": 2654,
+      "installAndCheck": 2897,
+      "cachedCheck": 211,
+      "review": 214
+    },
+    {
+      "install": 243,
+      "firstCheck": 2382,
+      "installAndCheck": 2625,
+      "cachedCheck": 222,
+      "review": 224
+    },
+    {
+      "install": 243,
+      "firstCheck": 2399,
+      "installAndCheck": 2642,
+      "cachedCheck": 207,
+      "review": 218
+    }
+  ],
+  "median": {
+    "install": 243,
+    "firstCheck": 2399,
+    "installAndCheck": 2642,
+    "cachedCheck": 211,
+    "review": 218
+  }
+}

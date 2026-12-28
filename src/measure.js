@@ -9,7 +9,6 @@ import { oldCacheLines } from "./compat.js";
 import { baseOf, equalTarget, FORMATS, leftOut, MARKED, sibling, there } from "./convert.js";
 import { copyOf } from "./copies.js";
 import { kind, unsupported } from "./images.js";
-import { knownFailure } from "./known.js";
 import { marked as isMarked } from "./marker.js";
 import { THRESHOLDS } from "./options.js";
 import { physical, within } from "./paths.js";
@@ -27,16 +26,13 @@ const NOT_MEASURED = "not measured: ";
 /**
  * What a check finds under `inputs`, printing nothing on stdout: on stderr only the measuring count,
  * and why measuring failed, if it did.
- * Resolves { rows, declined, missed, known, stored, errors, counts, builds }:
+ * Resolves { rows, declined, missed, stored, errors, counts, builds }:
  * - rows: [{ file, path, root, target, original, compressed, outcome, score }], the images that clear
  *   both thresholds, smallest saving first; `path` is from `cwd`, `root` the image's project;
  * - declined: [{ file, path, original, score }], images the automatic target turned down, as nothing
  *   it found looks better than visibly different (engine.js), and that would otherwise be listed;
  * - missed: [{ file, path, original, score }], the other images for which no smaller file reaches the
  *   target (a target given, mostly), with the best score found;
- * - known: [{ file, path, bug, target }], the images a known bug of slimdeer's engine keeps
- *   from being measured at `target` (known.js knownBug()), in the order found: not errors, as slimdeer
- *   just can't make them smaller, and counted as measured or cached;
  * - stored: [{ file, path, reason }], files in a slimdeer cache folder (shrink.js cached()), a kept
  *   original most likely, as a find or an explicit path reaches them: nobody's image to shrink, so
  *   neither measured nor listed, and counted as skipped;
@@ -58,9 +54,8 @@ const NOT_MEASURED = "not measured: ";
  *
  * With `format` ("webp", "avif"), each image is then measured as that format at its equal target
  * (convert.js), the results kept in its project's local cache folder alone. Resolves { format, rows, notWorthIt,
- * leftOut, missed, declined, known, stored, errors, counts, builds }, the last six as without `format`, except
- * that an image whose copy this run measured counts as measured, and `known` has the copies a known bug
- * keeps from being measured too, each with its `format` and its copy's target:
+ * leftOut, missed, declined, stored, errors, counts, builds }, as without `format`. An image whose
+ * copy this run measured counts as measured.
  * - rows: [{ file, path, root, type, target, equal, original, compressed, score, sameFormat, base,
  *   output, outputExists, preview }], the copies smaller than their base by both thresholds, the
  *   smallest saving beyond it first. `type` is the image's own ("png", "jpeg"), `target` the one
@@ -113,10 +108,10 @@ function shrinks({ target, minSavedBytes, minSavedPercent, expected, index, revi
       if (!reportable(entry, thresholds)) return;
       rows.push({ file, path, root, target, original: entry.original, compressed: entry.compressed, outcome: entry.outcome, score: entry.score, ...((expected || index || review) && { key: k }), ...(rendered?.has(k) && { previewHash: rendered.get(k) }) });
     },
-    result({ known, stored, errors, counts, builds }) {
+    result({ stored, errors, counts, builds }) {
       // smallest saving first, so the biggest end up next to the totals, where a long output ends
       rows.sort((a, b) => a.original - a.compressed - (b.original - b.compressed));
-      return { rows, declined, missed, known, stored, errors, counts, builds };
+      return { rows, declined, missed, stored, errors, counts, builds };
     },
   };
 }
@@ -143,7 +138,7 @@ function copies({ format, target, minSavedBytes, minSavedPercent, previewDir, ke
         if (equal !== null) copies.push({ file, input, path, root, local, type: kind(bytes), original, equal, k: convertKey(bytes, equal, format), sameFormat });
       }
     },
-    async result({ marked, known, stored, errors, counts, builds, cached, error }) {
+    async result({ marked, stored, errors, counts, builds, cached, error }) {
       const found = await measureCopies(copies, { format, target, minSavedBytes, minSavedPercent, previewDir, keep, again, jobs, rendered, index: review ? undefined : index }, error);
       // an image counts as measured when this run measured its own result or its copy; a copy another
       // run measured while this one waited for the lock is read from the cache, so it counts as cached,
@@ -155,19 +150,19 @@ function copies({ format, target, minSavedBytes, minSavedPercent, previewDir, ke
       }
       // converting the command's output would be a second lossy pass
       const shrunk = marked.map(({ file, path }) => ({ file, path, ...MARKED }));
-      return { format, rows: found.rows, notWorthIt: found.notWorthIt, leftOut: [...shrunk, ...left, ...found.refused], missed: found.missed, declined, known: [...known, ...found.known], stored, errors, counts, builds };
+      return { format, rows: found.rows, notWorthIt: found.notWorthIt, leftOut: [...shrunk, ...left, ...found.refused], missed: found.missed, declined, stored, errors, counts, builds };
     },
   };
 }
 
 /**
  * Every image under `inputs` measured, what the cache lacks on one pool, with what goes for every
- * check: an image changed while checking, one slimdeer fails on, or an invalid entry is an error; a
- * known bug of the engine is that image's result; slimdeer's own output without the mark (cache.js
+ * check: an image changed while checking, one slimdeer fails on, or an invalid entry is an error.
+ * Slimdeer's own output without the mark (cache.js
  * "output") goes nowhere, as the lint takes it as done. Every other image goes to `sort(image, bytes)`:
  * { file, input (the path its bytes were read from), path (from `cwd`), root, local (its project's
  * local cache folder), original, entry, k }. With `saving`, the measuring count says what the images
- * could save. Resolves { marked, known, stored, errors, counts, builds, cached, error }: `marked`, the
+ * could save. Resolves { marked, stored, errors, counts, builds, cached, error }: `marked`, the
  * command's own output big enough to list ([{ file, path }]), `cached`, the images counted as
  * cached, as read, and `error(file, reason)`, which notes another error.
  */
@@ -230,9 +225,7 @@ async function measureImages(inputs, { cwd, target, minSavedBytes, minSavedPerce
         throw new Error(`invalid measurement in ${shownFromCwd(folder)}; remove that cache entry and run ${again} again`);
       };
       const entry = readFirst(k, { original: bytes.length, invalid }, dir, local);
-      // a failure kept from an earlier run counts as the error it is, not also as cached; a known bug
-      // of the engine is that image's result
-      if (entry && (!entry.skipped || knownFailure(entry, bytes, target))) {
+      if (entry && !entry.skipped) {
         counts.cached++;
         cached.add(input);
       }
@@ -245,7 +238,6 @@ async function measureImages(inputs, { cwd, target, minSavedBytes, minSavedPerce
   }
   await measure(groups, { target, minSavedBytes, minSavedPercent, previewDir, keep, jobs, saving, rendered }, counts, cached);
 
-  const known = [];
   // the cache folders a "measuring failed" line named (batch()), which packages may share
   const named = new Set([...groups.values()].filter(({ failure }) => failure).map(({ dir }) => dir));
   for (const [root, { dir, local, images, failure }] of groups) {
@@ -277,15 +269,7 @@ async function measureImages(inputs, { cwd, target, minSavedBytes, minSavedPerce
           }
         };
         if (entry.skipped) {
-          const bug = knownFailure(entry, bytes, target);
-          if (!bug) {
-            error(file, entry.skipped);
-            continue;
-          }
-          // the same on every machine, unlike other failures (out of memory), so a committed folder
-          // gets it too, for the lint to name (rule.js), marked, as an entry 0.6.4 wrote isn't
-          share({ ...entry, known: bug });
-          known.push({ file, path: shownFromCwd(file), bug, target });
+          error(file, entry.skipped);
           continue;
         }
         share(entry);
@@ -298,7 +282,7 @@ async function measureImages(inputs, { cwd, target, minSavedBytes, minSavedPerce
       }
     }
   }
-  return { marked, known, stored, errors, counts, builds, cached, error };
+  return { marked, stored, errors, counts, builds, cached, error };
 }
 
 /**
@@ -343,7 +327,7 @@ async function measure(groups, { target, minSavedBytes, minSavedPercent, preview
 /**
  * What copies() measures, with `format`: each of `copies` as that format at its equal
  * target, what the local cache folders lack on one pool and one count, then sorts them into
- * { rows, notWorthIt, refused, missed, known }, as measureAll() resolves them, `refused` for its
+ * { rows, notWorthIt, refused, missed }, as measureAll() resolves them, `refused` for its
  * leftOut, and `measured`, the images whose copy this run measured. A committed cache folder never
  * gets these: the lint doesn't read them.
  */
@@ -372,7 +356,6 @@ async function measureCopies(copies, { format, target, minSavedBytes, minSavedPe
   const notWorthIt = [];
   const refused = [];
   const missed = [];
-  const known = [];
   for (const copy of copies) {
     const { file, input, path, root, local, type, original, equal, k, sameFormat } = copy;
     try {
@@ -382,9 +365,7 @@ async function measureCopies(copies, { format, target, minSavedBytes, minSavedPe
         error(file, convertKey(readFileSync(input), equal, format) !== k ? `changed while checking; run ${again} again` : failure ? `${NOT_MEASURED}${failure.message ?? failure}` : `could not measure this image; run ${again} again`);
         continue;
       }
-      const bug = knownFailure(entry, entry.failed && readFileSync(input), equal);
-      if (bug) known.push({ file, path, bug, target: equal, format });
-      else if (entry.failed) error(file, entry.skipped);
+      if (entry.failed) error(file, entry.skipped);
       else if (entry.skipped) refused.push({ file, path, kind: "refused", reason: entry.skipped });
       else if (entry.outcome === "miss") missed.push({ file, path, type, original, score: entry.score, equal });
       else {
@@ -403,7 +384,7 @@ async function measureCopies(copies, { format, target, minSavedBytes, minSavedPe
   }
   // the smallest saving beyond the shrink first, so the biggest end up next to the totals
   rows.sort((a, b) => a.base - a.compressed - (b.base - b.compressed));
-  return { rows, notWorthIt, refused, missed, known, measured };
+  return { rows, notWorthIt, refused, missed, measured };
 }
 
 /**

@@ -9,8 +9,8 @@ import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { cacheDir, convertKey, key, read } from "../src/cache.js";
 import { compress, convert } from "../src/engine.js";
-import { mark } from "../src/marker.js";
-import { chunk, gradient, plugin, project, turn } from "./helpers.js";
+import { finalBytes, mark } from "../src/marker.js";
+import { chunk, gradient, noisy, plugin, project, turn } from "./helpers.js";
 
 const MARKED = "already shrunk by this command, so converting it would be a second lossy pass; convert the original from before it was shrunk";
 
@@ -41,7 +41,7 @@ test("as WebP, the example's copies that beat their own shrink by both threshold
   const plain = measure(dir, { cacheDir: ".slimdeer" });
   // matched by line: on a slow machine, a count follows every 30 s
   assert.match(plain.stderr, /^slimdeer: measuring 5 images not in the cache yet\.\.\.$/m);
-  assert.deepEqual(Object.keys(plain.result), ["rows", "declined", "missed", "known", "stored", "errors", "counts", "builds"]);
+  assert.deepEqual(Object.keys(plain.result), ["rows", "declined", "missed", "stored", "errors", "counts", "builds"]);
   assert.deepEqual(Object.keys(plain.result.rows[0]), ["file", "path", "root", "original", "compressed", "outcome", "score"]);
   assert.deepEqual(plain.result.counts, { checked: 6, measured: 5, cached: 0, skipped: 1, packages: 1 });
   const lint = entries(committed);
@@ -54,7 +54,7 @@ test("as WebP, the example's copies that beat their own shrink by both threshold
   // the images' own results are cached: only their copies go to the engine
   assert.match(stderr, /^slimdeer: measuring 5 images as WebP at the same quality\.\.\.$/m);
   assert.doesNotMatch(stderr, /not in the cache/);
-  assert.deepEqual(Object.keys(result), ["format", "rows", "notWorthIt", "leftOut", "missed", "declined", "known", "stored", "errors", "counts", "builds"]);
+  assert.deepEqual(Object.keys(result), ["format", "rows", "notWorthIt", "leftOut", "missed", "declined", "stored", "errors", "counts", "builds"]);
   assert.equal(result.format, "webp");
   // the smallest saving beyond the shrink first
   assert.deepEqual(result.rows.map(({ path }) => path), ["src/assets/crystal-ball.png", "src/assets/diagram.png", "public/hero.png"]);
@@ -124,8 +124,9 @@ test("as WebP, the example's copies that beat their own shrink by both threshold
   // the command's own output is left out, unless too small to list anyway
   writeFileSync(join(dir, "public/shrunk.png"), mark(readFileSync(join(dir, "src/assets/crystal-ball.png"))));
   writeFileSync(join(dir, "public/tiny.png"), mark(readFileSync(join(dir, "src/assets/heart.png"))));
-  // and slimdeer's output without the mark (a preview saved over an image), which the lint takes as done
-  writeFileSync(join(dir, "public/done.png"), compress(readFileSync(join(dir, "src/assets/crystal-ball.png"))).output);
+  // The unmarked API result keeps the profile, density and color chunks.
+  const input = readFileSync(join(dir, "src/assets/crystal-ball.png"));
+  writeFileSync(join(dir, "public/done.png"), finalBytes(input, compress(input), false));
   const marked = measure(dir, options);
   assert.deepEqual(marked.result.leftOut, [{ file: join(here, "public/shrunk.png"), path: "public/shrunk.png", kind: "marked", reason: MARKED }]);
   assert.deepEqual([marked.result.rows.map(({ path }) => path), marked.result.notWorthIt, marked.result.missed], [result.rows.map(({ path }) => path), result.notWorthIt, []]);
@@ -174,8 +175,10 @@ test("as AVIF, a project that can't show it, or a Next.js metadata image, is lef
 });
 
 test("as WebP, a copy that can't reach the target given is named with its best; the floor still declines", () => {
-  const bytes = gradient(32);
+  const bytes = noisy();
+  const photo = readFileSync(join(plugin, "example/public/photo.jpg"));
   const dir = project({ images: [], files: {
+    "photo.jpg": photo,
     "g.png": bytes,
     // turned a quarter by an eXIf Orientation of 6, which the copy would lose
     "turned.png": turn(bytes, 6),
@@ -184,18 +187,18 @@ test("as WebP, a copy that can't reach the target given is named with its best; 
   } });
   const here = realpathSync(dir);
   const options = { format: "webp", minSavedBytes: 0, minSavedPercent: 0 };
-  const missed = measure(dir, { ...options, target: 80 }, ["g.png"]);
+  const missed = measure(dir, { ...options, target: 100 }, ["photo.jpg"]);
   assert.match(missed.stderr, /^slimdeer: measuring 1 image as WebP at the same quality\.\.\.$/m);
   const [miss] = missed.result.missed;
-  assert.deepEqual(missed.result.missed, [{ file: join(here, "g.png"), path: "g.png", type: "png", original: bytes.length, score: miss.score, equal: 80 }]);
-  assert.ok(miss.score < 80);
+  assert.deepEqual(missed.result.missed, [{ file: join(here, "photo.jpg"), path: "photo.jpg", type: "jpeg", original: photo.length, score: miss.score, equal: 100 }]);
+  assert.ok(miss.score < 100);
   assert.deepEqual([missed.result.rows, missed.result.notWorthIt], [[], []]);
-  // at a target it reaches, it's listed; its shrink misses there, so the copy has to beat the image itself
-  const listed = measure(dir, { ...options, target: 50 });
+  // The noisy PNG misses 60, so its WebP must beat the image itself.
+  const listed = measure(dir, { ...options, target: 60 }, ["g.png", "turned.png", "hdr.png"]);
   const [row] = listed.result.rows;
   assert.equal(row.path, "g.png");
-  assert.equal(row.target, 50);
-  assert.equal(row.equal, 50);
+  assert.equal(row.target, 60);
+  assert.equal(row.equal, 60);
   assert.equal(row.sameFormat.outcome, "miss");
   assert.equal(row.base, bytes.length);
   assert.equal(row.preview, null);

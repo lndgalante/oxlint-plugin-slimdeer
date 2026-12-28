@@ -69,7 +69,7 @@ test("review writes each preview and a page into the project's cache, and change
   assert.equal(review.status, 0, review.stderr);
   const index = join(realpathSync(dir), "node_modules/.cache/slimdeer/review/index.html");
   assert.deepEqual(review.stdout.split("\n"), [
-    "slimdeer: 3 images could be 199 kB smaller (306 kB → 108 kB, 65% smaller). Images unchanged.",
+    "slimdeer: 3 images could be 203 kB smaller (306 kB → 103 kB, 66% smaller). Images unchanged.",
     `slimdeer: the page that compares each one before and after: ${pathToFileURL(index).href}`,
     "slimdeer: open it in a browser, untick any image to keep as it is, and run the command it gives.",
     "",
@@ -265,42 +265,27 @@ test("an image that can't be checked makes the review exit 2, and the page still
   }
 });
 
-test("an image a known bug of the engine keeps from being measured is named with its report and the way out, on the page too, and fails nothing", () => {
-  const known = project({ images: [BALL], files: { "public/flat.jpg": flatJpeg(), "public/fade.png": fade() } });
-  const report = (bug) => `(a known bug, reported with a fix: https://github.com/heydeer/slimdeer/pull/${bug})`;
-  const flat = `public/flat.jpg: slimdeer 0.3.1 can't measure a flat-color JPEG ${report(10)}. To stop seeing this, add --exclude public/flat.jpg`;
-  const fading = (target, out) => `public/fade.png: slimdeer 0.3.1 fails on this PNG's fade to transparent at ${target} ${report(9)}; at the automatic target it is measured. To stop seeing this, ${out}`;
-  const review = slimdeer(known, "--review", "--target", "85");
-  assert.equal(review.status, 0, review.stderr);
-  // in the walk's order
-  assert.deepEqual(review.stderr.split("\n").filter((line) => !line.startsWith("slimdeer: ")), [fading("--target 85", "add --exclude public/fade.png"), flat, ""]);
-  assert.match(review.stdout, /^slimdeer: 1 image could be /);
-  const html = readFileSync(join(cacheDir(known), "review", "index.html"), "utf8");
-  assert.equal(parse(html).cards.length, 1);
-  const item = (line) => line.replace(/^([^:]+): /, "<li><code>$1</code>: ").replace(/'/g, "&#39;");
-  assert.ok(html.includes(`<details class="unlisted"><summary>2 images aren&#39;t here, for a known bug of slimdeer&#39;s engine.</summary>\n<ul>${item(fading("--target 85", "add --exclude public/fade.png"))}</li>${item(flat)}</li></ul>`), html);
-  // with nothing else to show, no page, as --check says it, and still no error
-  const alone = slimdeer(known, "--review", "public/flat.jpg", "public/fade.png", "--target", "85");
-  assert.equal(alone.status, 0, alone.stderr);
-  assert.equal(alone.stderr, `${flat}\n${fading("--target 85", "add --exclude public/fade.png")}\n`);
-  assert.ok(alone.stdout.endsWith(`slimdeer: no images exceed the savings thresholds. Images unchanged.\n${NO_PAGE}`), alone.stdout);
+test("the review page has previews of the flat JPEG and the transparent ramp", () => {
+  const dir = project({ images: [BALL], files: { "public/flat.jpg": flatJpeg(), "public/fade.png": fade() } });
+  for (const inputs of [[], ["public/flat.jpg", "public/fade.png"]]) {
+    const review = slimdeer(dir, "--review", ...inputs, "--target", "85");
+    assert.equal(review.status, 0, review.stderr);
+    assert.doesNotMatch(review.stderr, /known bug|engine stopped/);
+    const html = readFileSync(join(cacheDir(dir), "review", "index.html"), "utf8");
+    assert.equal(parse(html).cards.length, inputs.length || 3);
+    for (const name of ["public/flat.jpg", "public/fade.png"]) assert.ok(html.includes(name));
+  }
 });
 
-test("--review --flagged at a --target the lint's images fail at names the target as the cause, not the rule's exclude", () => {
-  // a lint at 50 measures the fade and flags it; at 85, the review meets the known bug (known.js)
+test("--review --flagged can raise the target on a transparent ramp", () => {
   const files = { "src/A.jsx": 'export const fade = "./assets/fade.png";\nexport const ball = "./assets/crystal-ball.png";\n', "src/assets/fade.png": fade() };
   const linted = project({ images: [BALL], files, options: { target: 50 } });
   assert.match(oxlintSummary(linted, "src"), /^slimdeer: 2 flagged images could be /m);
-  const line = "src/assets/fade.png: slimdeer 0.3.1 fails on this PNG's fade to transparent at --target 85 (a known bug, reported with a fix: https://github.com/heydeer/slimdeer/pull/9); without --target, --review --flagged reviews it at the target the lint flagged it at";
   const typed = slimdeer(linted, "--review", "--flagged", "--target", "85");
   assert.equal(typed.status, 0, typed.stderr);
-  assert.ok(typed.stderr.split("\n").includes(line), typed.stderr);
-  // the rule's exclude would take off the lint an image it flags
-  assert.doesNotMatch(typed.stderr, /"exclude"|--exclude/);
+  assert.doesNotMatch(typed.stderr, /known bug|"exclude"|--exclude/);
   const html = readFileSync(join(cacheDir(linted), "review", "index.html"), "utf8");
-  assert.equal(parse(html).cards.length, 1);
-  assert.ok(html.includes(`<summary>1 image isn&#39;t here, for a known bug of slimdeer&#39;s engine.</summary>\n<ul><li><code>src/assets/fade.png</code>: ${line.slice("src/assets/fade.png: ".length).replace(/'/g, "&#39;")}</li></ul>`), html);
-  // at the lint's own target, as it says, the image is on the page
+  assert.equal(parse(html).cards.length, 2);
   const own = slimdeer(linted, "--review", "--flagged");
   assert.equal(own.status, 0, own.stderr);
   assert.doesNotMatch(own.stderr, /known bug/);

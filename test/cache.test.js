@@ -4,10 +4,10 @@ import { mkdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync 
 import { join } from "node:path";
 import { test } from "node:test";
 import { fill } from "../src/batch.js";
-import { cacheDir, convertKey, earlierKey, ENGINE, fileKey, key, legacyKey, read, reportable, RUN, write } from "../src/cache.js";
-import { compress } from "../src/engine.js";
+import { cacheDir, convertKey, ENGINE, fileKey, key, read, reportable, RUN, write } from "../src/cache.js";
+import { compress, convert } from "../src/engine.js";
 import { keepMetadata, mark } from "../src/marker.js";
-import { board, cutPhoto, eslint, heights, oxlint, oxlintSummary, slimdeer, project, withDiagram } from "./helpers.js";
+import { board, cutPhoto, eslint, heights, noisy, oxlint, oxlintSummary, previousKey, slimdeer, project, turn, withDiagram } from "./helpers.js";
 
 test("cache readers reject invalid values and mismatched sizes, formats, targets and outcomes", () => {
   const dir = cacheDir(project({ images: [] }));
@@ -54,7 +54,29 @@ test("a parseable broken measurement cannot suppress warnings or turn a WebP che
   write(cache, convertKey(bytes, target, "webp"), {});
   const result = slimdeer(dir, "--check", "--json", "--format", "webp");
   assert.equal(result.status, 1, result.stderr);
-  assert.equal(JSON.parse(result.stdout).totals.saved, 30715);
+  const copy = convert(bytes, "webp", target);
+  assert.equal(JSON.parse(result.stdout).totals.saved, bytes.length - copy.output.length);
+  assert.equal(read(cache, convertKey(bytes, target, "webp")).compressed, copy.output.length);
+});
+
+test("a miss or a result missing its original orientation cannot suppress another input", async () => {
+  const plain = noisy();
+  const rotated = turn(plain, 6);
+  const target = 60;
+  const miss = compress(plain, target);
+  assert.equal(miss.outcome, "miss");
+  // Before restoring eXIf, the optimized image is identical to plain.
+  assert.deepEqual(Buffer.from(compress(rotated, target).output), plain);
+  const dir = project({ images: [], files: { "plain.png": plain, "rotated.png": rotated } });
+  const files = ["plain.png", "rotated.png"].map((name) => join(dir, name));
+  for (const workers of [1, 2]) {
+    const cache = join(dir, "cache-" + workers);
+    const request = { dir: cache, files, target, workers };
+    assert.equal((await fill(request)).computed, 2);
+    assert.equal(read(cache, key(plain, target)).outcome, "miss");
+    assert.equal(read(cache, key(miss.output, target)), null);
+    assert.equal((await fill(request)).cached, 2);
+  }
 });
 
 test("a same-size replacement with preserved mtime gets a new content key", () => {
@@ -119,59 +141,42 @@ test("a result 0.5.0 measured goes into a cache folder set later without the tim
   assert.deepEqual(copied(), measured);
 });
 
-test("0.5.0's automatic results carry over where the quality floor changes nothing", async () => {
-  const dir = project({ images: ["src/assets/heart.png", "public/unused-fire.png"] });
+test("upgrading the engine remeasures old results and output keys once, including images with restored metadata", async () => {
+  const dir = project({
+    images: ["src/assets/heart.png", "src/assets/crystal-ball.png", "public/unused-fire.png"],
+    files: { "flow.png": withDiagram(board()) },
+  });
   const cache = join(dir, "cache");
-  const [heart, fire] = ["src/assets/heart.png", "public/unused-fire.png"].map((file) => readFileSync(join(dir, file)));
-  // as 0.5.0 left them: a measurement with the time it took, and the mark of the command's own output
-  write(cache, legacyKey(heart), { original: heart.length, compressed: 400, outcome: "hit", score: 86.9, ms: 726 });
-  write(cache, legacyKey(fire), { original: fire.length, outcome: "output" });
-  const result = await fill({ dir: cache, files: ["src/assets/heart.png", "public/unused-fire.png"].map((file) => join(dir, file)) });
-  assert.deepEqual([result.computed, result.cached], [0, 2]);
-  assert.deepEqual(read(cache, key(heart)), { original: heart.length, compressed: 400, outcome: "hit", score: 86.9 });
-  assert.deepEqual(read(cache, key(fire)), { original: fire.length, outcome: "output" });
-});
-
-test("0.6.9's results carry over at any target, but for a PNG whose color or density chunks a shrink now keeps", async () => {
-  // crystal-ball.png has sRGB, gAMA and pHYs; heart.png none of them
-  const dir = project({ images: ["src/assets/heart.png", "src/assets/crystal-ball.png"] });
-  const cache = join(dir, "cache");
-  const files = ["src/assets/heart.png", "src/assets/crystal-ball.png"].map((file) => join(dir, file));
-  const [heart, ball] = files.map((file) => readFileSync(file));
+  const files = ["src/assets/heart.png", "src/assets/crystal-ball.png", "public/unused-fire.png", "flow.png"].map((file) => join(dir, file));
   for (const target of [undefined, 80]) {
-    // as 0.6.9 left them, under cache format 3: the ball's shrink without the chunks it now keeps
-    write(cache, earlierKey(heart, target), { original: heart.length, compressed: 400, outcome: "hit", score: 86.9 });
-    write(cache, earlierKey(ball, target), { original: ball.length, compressed: 11145, outcome: "hit", score: 86.895 });
-    const result = await fill({ dir: cache, target, files });
-    assert.deepEqual([result.computed, result.cached], [1, 1], `target ${target}`);
-    assert.deepEqual(read(cache, key(heart, target)), { original: heart.length, compressed: 400, outcome: "hit", score: 86.9 });
-    // measured again, its chunks in the size now
-    assert.equal(read(cache, key(ball, target)).compressed, mark(keepMetadata(ball, compress(ball, target).output)).length, `target ${target}`);
+    const request = { dir: cache, target, files };
+    for (const [i, file] of files.entries()) {
+      const bytes = readFileSync(file);
+      const stale = { original: bytes.length, compressed: 128, outcome: "hit", score: 86.895, ms: 726 };
+      write(cache, previousKey(bytes, "auto", 3), stale);
+      for (const version of [3, 4, 5]) {
+        const entry = i === 2 ? { original: bytes.length, outcome: "output" } : stale;
+        write(cache, previousKey(bytes, target, version), entry);
+      }
+    }
+    const cold = await fill(request);
+    assert.deepEqual([cold.computed, cold.cached, cold.failed], [files.length, 0, 0]);
+    for (const file of files) {
+      const bytes = readFileSync(file);
+      const fresh = read(cache, key(bytes, target));
+      const result = compress(bytes, target);
+      const expected = result.outcome === "original" ? bytes : mark(keepMetadata(bytes, result.output));
+      assert.equal(fresh.compressed, expected.length);
+      assert.equal(fresh.score, result.score);
+      assert.equal(fresh.outcome, result.outcome);
+      if (file.endsWith("flow.png")) assert.ok(fresh.compressed > 1000);
+    }
+    const warm = await fill(request);
+    assert.deepEqual([warm.computed, warm.cached, warm.failed], [0, files.length, 0]);
   }
 });
 
-test("0.7.0's results stand at any target, but for a PNG whose diagram a shrink now keeps", async () => {
-  const flow = withDiagram(board());
-  const dir = project({ images: ["src/assets/crystal-ball.png"], files: { "flow.png": flow } });
-  const cache = join(dir, "cache");
-  const files = ["src/assets/crystal-ball.png", "flow.png"].map((file) => join(dir, file));
-  const ball = readFileSync(files[0]);
-  for (const target of [undefined, 80]) {
-    // as 0.7.0 left them, under cache format 4: the diagram's shrink without the diagram
-    const earlier = (bytes) => createHash("sha256").update(bytes).update(`\0${ENGINE}\0${target ?? "auto70"}\0${4}`).digest("hex");
-    const measured = { original: ball.length, compressed: 11179, outcome: "hit", score: 86.895 };
-    write(cache, earlier(ball), measured);
-    // and as 0.6.9 and 0.5.0 left the diagram's
-    for (const k of [earlier(flow), earlierKey(flow, target), legacyKey(flow)]) write(cache, k, { original: flow.length, compressed: 128, outcome: "hit", score: 90 });
-    const result = await fill({ dir: cache, target, files });
-    assert.deepEqual([result.computed, result.cached], [1, 1], `target ${target}`);
-    assert.deepEqual(read(cache, key(ball, target)), measured);
-    assert.equal(read(cache, key(flow, target)).compressed, mark(keepMetadata(flow, compress(flow, target).output)).length, `target ${target}`);
-    assert.ok(read(cache, key(flow, target)).compressed > 1000);
-  }
-});
-
-test("slimdeer failing on an image counts for the run that saw it alone, but for a known bug of its engine", () => {
+test("slimdeer failing on an image counts for the run that saw it alone, including obsolete failure codes", () => {
   const cache = join(project({ images: [] }), "cache");
   const failure = { skipped: "slimdeer couldn't compress this image: the engine stopped on this image (out of memory or a bug)", failed: true };
   write(cache, "now", { ...failure, run: RUN });
@@ -182,7 +187,7 @@ test("slimdeer failing on an image counts for the run that saw it alone, but for
   assert.deepEqual(read(cache, "now"), { ...failure, run: RUN });
   assert.equal(read(cache, "before"), null);
   assert.equal(read(cache, "old"), null);
-  assert.deepEqual(read(cache, "known"), { ...failure, known: "fade" });
+  assert.equal(read(cache, "known"), null);
 });
 
 test("0.5.0's automatic results that look visibly different are measured again", async () => {
@@ -190,7 +195,7 @@ test("0.5.0's automatic results that look visibly different are measured again",
   const cache = join(dir, "cache");
   const file = join(dir, "src/assets/crystal-ball.png");
   const bytes = readFileSync(file);
-  write(cache, legacyKey(bytes), { original: bytes.length, compressed: 5000, outcome: "hit", score: 61.2, ms: 700 });
+  write(cache, previousKey(bytes, "auto", 3), { original: bytes.length, compressed: 5000, outcome: "hit", score: 61.2, ms: 700 });
   const result = await fill({ dir: cache, files: [file] });
   assert.equal(result.computed, 1);
   assert.ok(Math.round(read(cache, key(bytes)).score) >= 70);
@@ -202,8 +207,8 @@ test("0.5.0's entries that --check would call invalid are measured again, not ca
   const files = ["src/assets/crystal-ball.png", "public/unused-fire.png"].map((file) => join(dir, file));
   const [ball, fire] = files.map((file) => readFileSync(file));
   // the size of other bytes, and a hit with no score
-  write(cache, legacyKey(ball), { original: 1, compressed: 5, outcome: "hit", score: 86.9 });
-  write(cache, legacyKey(fire), { original: fire.length, compressed: 100, outcome: "hit" });
+  write(cache, previousKey(ball, "auto", 3), { original: 1, compressed: 5, outcome: "hit", score: 86.9 });
+  write(cache, previousKey(fire, "auto", 3), { original: fire.length, compressed: 100, outcome: "hit" });
   const result = await fill({ dir: cache, files });
   assert.deepEqual([result.computed, result.cached], [2, 0]);
   for (const bytes of [ball, fire]) {
@@ -213,30 +218,20 @@ test("0.5.0's entries that --check would call invalid are measured again, not ca
   }
 });
 
-test("keys name cache format 4, or 5 where 0.7.0's result no longer holds, and the automatic target's names its floor; 0.5.0's and 0.6.9's keys named 3", () => {
-  const bytes = Buffer.from("image");
-  // the bytes, the engine, the target ("auto" for 0.5.0's automatic one) and the cache format
-  const named = (target, format, image = bytes) => createHash("sha256").update(image).update(`\0${ENGINE}\0${target}\0${format}`).digest("hex");
-  assert.equal(key(bytes, 70), named(70, 4));
-  assert.equal(key(bytes, 0), named(0, 4));
-  assert.equal(key(bytes), named("auto70", 4));
-  assert.equal(key(board()), named("auto70", 4, board()));
-  const diagram = withDiagram(board());
-  assert.equal(key(diagram), named("auto70", 5, diagram));
-  assert.equal(key(diagram, 70), named(70, 5, diagram));
-  assert.equal(key(heights()), named("auto70", 5, heights()));
-  // a JPEG with no end marker may be cut short
-  assert.equal(key(cutPhoto(1)), named("auto70", 4, cutPhoto(1)));
-  assert.equal(key(cutPhoto()), named("auto70", 5, cutPhoto()));
-  assert.equal(earlierKey(bytes, 70), named(70, 3));
-  assert.equal(earlierKey(bytes), named("auto70", 3));
-  assert.equal(legacyKey(bytes), named("auto", 3));
+test("the engine, target, automatic floor and metadata version participate in every key", () => {
+  for (const bytes of [Buffer.from("image"), board(), withDiagram(board()), heights(), cutPhoto(1), cutPhoto()]) {
+    for (const target of [0, 70, undefined]) {
+      const expected = createHash("sha256").update(bytes).update(`\0${ENGINE}\0${target ?? "auto70"}\0${6}`).digest("hex");
+      assert.equal(key(bytes, target), expected);
+      assert.notEqual(key(bytes, target), previousKey(bytes, target, 6));
+    }
+  }
 });
 
 test("a WebP or AVIF result's key names the engine, the target asked for, the cache format and the image format", () => {
   const bytes = Buffer.from("image");
   // a change here measures every conversion again
-  assert.equal(convertKey(bytes, 86.895, "webp"), "7dfa595440dfd4d325519d5d231cf8bb4102ddec8dbcc421cbc5482ea7a779c4");
+  assert.equal(convertKey(bytes, 86.895, "webp"), "20f70108a2563ba38cb513e2ec4afca5b7842dc77ed1800a5e83d686a20e11ca");
   assert.equal(convertKey(bytes, 86.895, "webp"), createHash("sha256").update(bytes).update(`\0${ENGINE}\0${86.895}\0${3}\0webp`).digest("hex"));
   // the target asked for, not the engine's rounded report of it; never a same-format key
   assert.notEqual(convertKey(bytes, 86.895, "webp"), convertKey(bytes, 86.89, "webp"));

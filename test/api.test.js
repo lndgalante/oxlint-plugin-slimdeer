@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url";
 import { close, compress, marked } from "../src/api.js";
 import { compress as engine } from "../src/engine.js";
 import { keepMetadata, mark } from "../src/marker.js";
-import { checker, flatJpeg, heights, plugin, project, shadow, slimdeer, starved, withDiagram } from "./helpers.js";
+import { checker, flatJpeg, heights, noisy, plugin, project, shadow, slimdeer, starved, withDiagram } from "./helpers.js";
 
 const fixture = (path) => readFileSync(join(plugin, "example", path));
 // sRGB, gAMA and pHYs, which the command keeps
@@ -33,7 +33,7 @@ test("compress() resolves the file the command would write, with its outcome and
 });
 
 test("on a miss, compress() resolves the best file the engine found, below the target, with its score", async () => {
-  const result = await compress(ball, { target: 95 });
+  const result = await compress(noisy(), { target: 95 });
   assert.equal(result.outcome, "miss");
   assert.ok(result.score < 95 && result.compressed < result.original, `${result.score}: ${result.compressed}`);
   assert.equal(marked(result.output), true);
@@ -52,14 +52,14 @@ test("an image slimdeer can't make smaller comes back as it is", async () => {
 
 test("a shrink that keeps every pixel scores 100, and one of a 16-bit PNG, cut to 8 bits, isn't called exact", async () => {
   const [soft, map] = [shadow(), heights()];
-  assert.ok(engine(soft).score < 100, "the engine gives the score of the lossy file it tried");
-  const exact = await compress(soft);
+  assert.equal(engine(soft, 100).score, 100);
+  const exact = await compress(soft, { target: 100 });
   assert.deepEqual([exact.outcome, exact.score], ["exact", 100]);
   const cut = await compress(map);
   assert.deepEqual([cut.outcome, map[24], cut.output[24]], ["hit", 16, 8]);
   // the command says the same
   const dir = project({ images: [], files: { "soft.png": soft, "map.png": map } });
-  const run = (image) => slimdeer(dir, image, "-o", `out-${image}`, "--json");
+  const run = (image) => slimdeer(dir, image, "-o", `out-${image}`, "--target", "100", "--json");
   const { outcome, score } = JSON.parse(run("soft.png").stdout);
   assert.deepEqual([outcome, score], ["exact", 100]);
   const said = run("map.png");
@@ -68,12 +68,13 @@ test("a shrink that keeps every pixel scores 100, and one of a 16-bit PNG, cut t
   assert.doesNotMatch(slimdeer(dir, "--check", "map.png").stdout, /lossless/);
 });
 
-test("arguments it can't take are TypeErrors, an image it can't take an Error, and a known bug says which", async () => {
+test("arguments it can't take are TypeErrors, an image it can't take an Error, and flat-color JPEGs work", async () => {
   for (const [input, options] of [["photo.png", undefined], [ball, { target: 101 }], [ball, { target: "high" }], [ball, { mark: "no" }]]) {
     await assert.rejects(compress(input, options), TypeError);
   }
   await assert.rejects(compress(Buffer.from("not an image")), { message: "not a PNG or JPEG" });
-  await assert.rejects(compress(flatJpeg()), (error) => error.known === "flat");
+  const flat = await compress(flatJpeg());
+  assert.ok(flat.compressed < flat.original && flat.score >= 70);
   // and the engine still answers the next call
   assert.equal((await compress(ball, { target: 80 })).outcome, "hit");
 });
@@ -129,7 +130,7 @@ test("an engine that stops on an image is replaced, and the image tried once mor
   // the first engine, the one it was tried again on, and the next call's
   assert.deepEqual(JSON.parse(run.stdout), {
     threads: 3,
-    error: "slimdeer couldn't compress this image: the engine stopped on this image (out of memory or a bug); it is tried again on the next run, and if it stops again, please report it at https://github.com/heydeer/slimdeer/issues",
+    error: "slimdeer couldn't compress this image: the engine stopped on this image (out of memory or a bug); it is tried again on the next run, and if it stops again, please report it at https://github.com/lndgalante/oxlint-plugin-slimdeer/issues",
     next: "original",
   });
 });

@@ -188,22 +188,38 @@ test("an image with many pixels in a small file still runs within the memory bud
   assert.ok(most <= 1.2e9, `held ${most / 1e6} MB`);
 });
 
-test("an engine that panicked is replaced before the next image", async (t) => {
-  machine(t, { availableParallelism: 1 });
-  const dir = project({ images: ["src/assets/crystal-ball.png", "public/unused-fire.png"], files: { "fade.png": fade() } });
-  // smallest first, then largest: unused-fire (13 kB), fade (154 kB), crystal-ball (35 kB). fade
-  // panics at target 70 (a bug upstream), which leaves its engine holding memory it can't free; if
-  // that bug is ever fixed, this test needs another image the engine panics on
-  const files = ["public/unused-fire.png", "fade.png", "src/assets/crystal-ball.png"].map((file) => join(dir, file));
-  const jobs = files.map((file) => ({ size: readFileSync(file).length, peak: 60e6, message: { file, target: 70 } }));
-  const seen = watchEngines(t);
-  const replies = new Map();
-  await pool(jobs, { done: (job, reply) => replies.set(job.message.file, reply) });
-  assert.match(replies.get(files[1]).error, /the engine stopped on this image/);
-  assert.equal(replies.get(files[2]).outcome, "hit");
-  const [first, second, third] = seen.threads;
-  assert.equal(second, first);
-  assert.notEqual(third, first);
+test("a stopped worker and its failed retry are retired before the next small image", () => {
+  // Heart fits in a tiny heap. Hero doesn't, even after a retry on an
+  // empty worker. Crystal ball must still be measured on a third one.
+  const images = ["src/assets/heart.png", "public/hero.png", "src/assets/crystal-ball.png"];
+  const dir = project({ images });
+  const jobs = images.map((image) => {
+    const file = join(dir, image);
+    return { size: readFileSync(file).length, peak: 60e6, message: { file, target: 70 } };
+  });
+  const script = join(dir, "workers.mjs");
+  writeFileSync(script, `
+    import { Worker } from "node:worker_threads";
+    import { pool } from ${batch};
+    const threads = [];
+    const postMessage = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (message) {
+      threads.push(this.threadId);
+      return postMessage.call(this, message);
+    };
+    const replies = [];
+    await pool(${JSON.stringify(jobs)}, { workers: 1, done: (job, reply) => replies.push(reply) });
+    console.log(JSON.stringify({ threads, replies }));`);
+  const run = starved(dir, script);
+  assert.equal(run.status, 0, run.stderr);
+  const { threads, replies } = JSON.parse(run.stdout);
+  assert.equal(replies.length, 3);
+  assert.equal(replies[0].outcome, "hit");
+  assert.match(replies[1].error, /the engine stopped on this image/);
+  assert.equal(replies[2].outcome, "hit");
+  assert.equal(threads.length, 4);
+  assert.equal(threads[0], threads[1]);
+  assert.equal(new Set(threads).size, 3);
 });
 
 test("an image an engine stops on is tried once more, alone on a fresh engine, then fails for this run only", () => {
@@ -228,7 +244,7 @@ test("an image an engine stops on is tried once more, alone on a fresh engine, t
   assert.equal(threads.length, 2);
   assert.notEqual(threads[1], threads[0]);
   assert.equal(replies.length, 1);
-  const stopped = "slimdeer couldn't compress this image: the engine stopped on this image (out of memory or a bug); it is tried again on the next run, and if it stops again, please report it at https://github.com/heydeer/slimdeer/issues";
+  const stopped = "slimdeer couldn't compress this image: the engine stopped on this image (out of memory or a bug); it is tried again on the next run, and if it stops again, please report it at https://github.com/lndgalante/oxlint-plugin-slimdeer/issues";
   assert.equal(replies[0].error, stopped);
   // --check says so and exits 2; its failure isn't the next run's answer, which measures it again
   const check = () => starved(dir, join(plugin, "bin", "slimdeer.js"), "--check");
@@ -478,7 +494,7 @@ test("WebP and AVIF results go into the local cache once, under the lock, and th
   assert.equal(read(cache, key(png)), null);
 });
 
-test("a conversion an engine panics on is kept as a failure, and one whose image changed is kept nowhere", async (t) => {
+test("a transparent WebP gets a fresh measurement and a concurrent edit is kept out of the cache", async (t) => {
   const png = gradient(32);
   const other = gradient(16);
   const dir = project({ images: [], files: { "fade.png": fade(), "changing.png": png } });
@@ -490,13 +506,13 @@ test("a conversion an engine panics on is kept as a failure, and one whose image
     return postMessage.call(this, message);
   });
   const cache = join(dir, "cache");
-  // fade() makes the engine panic at 70 as WebP, a known bug (known.js): that image's answer, so it
-  // counts as computed, and the changed one as failed
   const result = await fillConversions([{ failures: cache, format: "webp", jobs: [{ file: join(dir, "fade.png"), target: 70 }, { file: changing, target: 70 }] }]);
   assert.deepEqual([result.computed, result.cached, result.skipped, result.failed], [1, 0, 0, 1]);
-  const panic = "slimdeer couldn't write this image as WebP: the engine stopped on this image (out of memory or a bug)";
   const fadeKey = convertKey(readFileSync(join(dir, "fade.png")), 70, "webp");
-  assert.deepEqual(read(cache, fadeKey), { format: "webp", skipped: panic, failed: true, known: "fade" });
+  const entry = read(cache, fadeKey);
+  assert.equal(entry.format, "webp");
+  assert.equal(entry.outcome, "hit");
+  assert.ok(entry.score >= 70 && entry.compressed < entry.original);
   assert.deepEqual(readdirSync(cache), [`${fadeKey}.json`]);
 });
 

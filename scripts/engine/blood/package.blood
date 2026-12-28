@@ -1,0 +1,10 @@
+Package {
+    name: "deer"
+    src: "."
+    entry: "deer.run"
+    caps: []
+    ffi: Ffi {
+        symbols: ["sd_*"]
+        common: Link { ld_flags: ["--allow-undefined", "--export-memory"] }
+    }
+}

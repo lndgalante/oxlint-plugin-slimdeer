@@ -479,9 +479,9 @@ test("more than 10 listed: the write command takes the 10 that save the most bey
 test("errors come with the rows, and fail the check, in lines and in JSON", () => {
   const dir = project({ images: [], files: { "bad.png": "not an image" } });
   const image = measured(dir, "public/a.png", { copy: { compressed: 4000, score: 88 } });
-  // short of memory, the engine stops on this one's copy (starved()), and no known bug explains it
+  // short of memory, the engine stops on this one's copy (starved())
   measured(dir, "public/b.jpg", { bytes: readFileSync(join(plugin, "example/public/photo.jpg")) });
-  const stopped = "slimdeer couldn't write this image as WebP: the engine stopped on this image (out of memory or a bug); it is tried again on the next run, and if it stops again, please report it at https://github.com/heydeer/slimdeer/issues";
+  const stopped = "slimdeer couldn't write this image as WebP: the engine stopped on this image (out of memory or a bug); it is tried again on the next run, and if it stops again, please report it at https://github.com/lndgalante/oxlint-plugin-slimdeer/issues";
   const starving = (...args) => starved(dir, join(plugin, "bin/slimdeer.js"), "--check", "--format", "webp", ...args);
   const lines = starving();
   assert.equal(lines.status, 2, lines.stderr);
@@ -501,22 +501,18 @@ test("errors come with the rows, and fail the check, in lines and in JSON", () =
   assert.ok(bad.stdout.endsWith("\nslimdeer: check incomplete. Images unchanged.\n"), bad.stdout);
 });
 
-test("a WebP copy a known bug of the engine fails on is left out with its report, and fails nothing", () => {
+test("a stale WebP failure on a transparent gradient is replaced with an eligible measurement", () => {
   const dir = project({ images: [] });
-  // its own shrink reaches 87, and its copy panicked there, in the words 0.6.4 cached: tried again,
-  // as out of memory said the same, then kept as the known bug it is
-  const panic = "slimdeer couldn't write this image as WebP: unreachable (a bug in HeyDeer's slimdeer engine: please report it at https://github.com/heydeer/slimdeer/issues)";
-  measured(dir, "public/fade.png", { bytes: fade(), copy: { skipped: panic, failed: true } });
-  const reason = "slimdeer 0.3.1 fails on this PNG's fade to transparent as WebP at quality 87 (a known bug, reported with a fix: https://github.com/heydeer/slimdeer/pull/9). To stop seeing this, add --exclude public/fade.png";
-  assert.deepEqual(said(check(dir, "--format", "webp").stderr), ["slimdeer: measuring 1 image as WebP at the same quality...", `public/fade.png: ${reason}`]);
-  const lines = check(dir, "--format", "webp");
-  assert.equal(lines.status, 0, lines.stderr);
-  assert.deepEqual(said(lines.stderr), [`public/fade.png: ${reason}`]);
-  assert.equal(lines.stdout, "slimdeer: checked 1 image; 0 measured, 1 cached, 0 skipped (already optimized or below 4.1 kB), 0 errors.\nslimdeer: as WebP, no image here is listed. Images unchanged.\n");
-  const json = check(dir, "--format", "webp", "--json");
-  assert.equal(json.status, 0, json.stderr);
-  const report = JSON.parse(json.stdout);
-  assert.deepEqual([report.leftOut, report.errors], [[{ file: "public/fade.png", reason, bug: "https://github.com/heydeer/slimdeer/pull/9" }], []]);
+  measured(dir, "public/fade.png", { bytes: fade(), copy: { skipped: "old failure", failed: true } });
+  for (const cold of [true, false]) {
+    const json = check(dir, "--format", "webp", "--json");
+    assert.equal(json.status, 1, json.stderr);
+    const report = JSON.parse(json.stdout);
+    assert.deepEqual(report.images.map(({ file }) => file), ["public/fade.png"]);
+    assert.equal(report.counts.measured, cold ? 1 : 0);
+    assert.deepEqual([report.leftOut, report.errors], [[], []]);
+    assert.doesNotMatch(json.stderr, /old failure|known bug/);
+  }
 });
 
 test("a copy another run measured while the check waited for the lock counts as cached, as an image's own result would", async () => {

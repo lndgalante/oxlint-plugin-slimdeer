@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slimdeer engine benchmarks</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    font: 15px/1.45 system-ui, sans-serif;
+    --line: color-mix(in srgb, CanvasText 14%, Canvas);
+    --muted: color-mix(in srgb, CanvasText 70%, Canvas);
+    --slimdeer: light-dark(#556379, #a9b8d3);
+    --blood: light-dark(#b0422a, #ff9276);
+    --ftlc: light-dark(#00786d, #5ad6c5);
+  }
+  body { margin: auto; max-width: 960px; padding: clamp(12px, 4vw, 44px); }
+  h1, h2, p { margin: 0; }
+  h1 { font-size: clamp(24px, 4vw, 36px); letter-spacing: -.035em; line-height: 1.14; }
+  h2 { font-size: 19px; letter-spacing: -.02em; }
+  p, label, small { color: var(--muted); font-size: 13px; }
+  p { margin-block: 8px 16px; }
+  section { margin-top: 32px; }
+  header, .controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+  header { justify-content: space-between; }
+  label, select { max-width: 100%; }
+  select { display: block; font: inherit; color: CanvasText; background: Canvas; margin-top: 4px;
+    border: 1px solid color-mix(in srgb, CanvasText 28%, Canvas); padding: 8px; border-radius: 6px; }
+  @media (pointer: coarse) { select { font-size: 16px; min-height: 44px; } }
+  table { width: 100%; table-layout: fixed; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  td, th { border-bottom: 1px solid var(--line); text-align: right; padding: 10px 8px; overflow-wrap: anywhere; }
+  th:first-child { width: 32%; padding-left: 0; text-align: left; }
+  th { font-weight: 550; }
+  tr > :nth-child(2) { --ink: var(--slimdeer); }
+  tr > :nth-child(3) { --ink: var(--blood); }
+  tr > :nth-child(4) { --ink: var(--ftlc); }
+  thead th { color: var(--ink, var(--muted)); }
+  td { position: relative; }
+  td::after { content: ""; position: absolute; left: 8px; width: calc((100% - 16px) * var(--bar, 0));
+    bottom: 3px; height: 3px; background: var(--ink); }
+  small { display: block; font-weight: 400; }
+  #images { font-size: 14px; }
+  tbody tr:hover { background: color-mix(in srgb, CanvasText 4%, Canvas); }
+  @media (max-width: 560px) {
+    td, th, #images { font-size: 12px; padding-inline: 3px; }
+    small { font-size: 11px; }
+    th:first-child { width: 28%; }
+  }
+</style>
+<main>
+  <h1>Slimdeer engine benchmarks</h1>
+  <p id="host"></p>
+  <header>
+    <h2>Compression and linting</h2>
+    <div class="controls">
+      <label>Dataset<select id="dataset"></select></label>
+      <label>Quality target<select id="target"></select></label>
+    </div>
+  </header>
+  <p id="scope" aria-live="polite"></p>
+  <table aria-label="Engine and Oxlint performance">
+    <thead><tr><th scope="col">Metric</th><th scope="col">Slimdeer 0.3.1</th><th scope="col" class="blood">Blood</th><th scope="col" class="ftlc">FTLC pilot</th></tr></thead>
+    <tbody id="summary"></tbody>
+  </table>
+  <p>Each timing row has its own scale. Speed ratios compare median times to Slimdeer.
+    Standalone runs on one initialized engine. Its quality and savings cover accepted outputs.
+    Cold lint starts with an empty plugin cache. Plugin savings count each image once after quality checks,
+    metadata and the 4 KiB and 10% thresholds. A file can cause warnings in multiple components.</p>
+  <section>
+    <header>
+      <h2>Individual images</h2>
+      <label>Compare<select id="metric">
+        <option value="time">Standalone time</option>
+        <option value="raw">Standalone savings</option>
+        <option value="saving">Plugin savings</option>
+        <option value="quality">Output quality</option>
+        <option value="goal">Resolved quality target</option>
+        <option value="steps">Candidate evaluations</option>
+      </select></label>
+    </header>
+    <p id="detail" aria-live="polite"></p>
+    <table id="images" aria-label="Image comparison">
+      <thead><tr><th scope="col">Image</th><th scope="col">Slimdeer 0.3.1</th><th scope="col" class="blood">Blood</th><th scope="col" class="ftlc">FTLC pilot</th></tr></thead>
+      <tbody id="files"></tbody>
+    </table>
+  </section>
+</main>
+<script id="runs" type="application/json"><!--runs--></script>
+<script>
+  const byId = id => document.getElementById(id);
+  const runs = JSON.parse(byId("runs").textContent);
+  const dataset = byId("dataset"), target = byId("target"), metric = byId("metric");
+  const run = () => runs[dataset.selectedIndex];
+  const selection = rows => rows.filter(r => String(r.target) === target.value);
+  const time = ms => ms >= 1000 ? (ms / 1000).toFixed(2) + " s" : ms.toFixed(1) + " ms";
+  const bytes = n => n.toLocaleString("en-US") + " B";
+  const memory = n => n ? Math.round(n / 1048576).toLocaleString("en-US") + " MiB" : "Unavailable";
+  const median = xs => {
+    const sorted = [...xs].sort((a,b) => a-b);
+    return (sorted[Math.floor((xs.length-1)/2)] + sorted[Math.floor(xs.length/2)]) / 2;
+  };
+  function line(body, label, cells, max = 0, note) {
+    const tr = body.insertRow();
+    const heading = document.createElement("th");
+    heading.scope = "row";
+    heading.textContent = label;
+    tr.append(heading);
+    if (note) heading.appendChild(document.createElement("small")).textContent = note;
+    for (const [value, text, sub] of cells) {
+      const cell = tr.insertCell();
+      cell.textContent = text;
+      if (max) cell.style.setProperty("--bar", value / max);
+      if (sub) cell.appendChild(document.createElement("small")).textContent = sub;
+    }
+  }
+  function render() {
+    const r = run(), rows = selection(r.summary), results = selection(r.results), body = byId("summary");
+    const rounds = r.runs === 1 ? "One run" : "Median of " + r.runs + " runs";
+    for (const cell of document.querySelectorAll("th.ftlc")) cell.hidden = rows.length < 3;
+    for (const cell of document.querySelectorAll("th.blood")) cell.textContent = r.production ? "Blood" : "Blood pilot";
+    const steps = metric.querySelector("option[value=steps]");
+    steps.disabled = steps.hidden = results.some(e => e.data.some(d => !Number.isFinite(d.evaluations)));
+    if (steps.disabled && metric.value === "steps") metric.value = "time";
+    const build = r.production ? "Blood " + r.build.outputIdentity : "Pilot comparison";
+    byId("host").textContent = [r.cpu, "Node " + r.node, "Oxlint " + r.oxlint, "Plugin " + r.plugin, build, r.date.slice(0,10)].join(" · ");
+    byId("scope").textContent = [rounds, r.components + " components", bytes(r.inputBytes), r.jobs + " worker limit",
+      "Oxlint alone " + time(median(r.baselineMs))].join(" · ");
+    body.replaceChildren();
+    for (const [label, key] of [["Standalone","standaloneMs"], ["Cold lint","coldMs"], ["Cached lint","cachedMs"], ["One PNG changed","changedMs"]]) {
+      const values = rows.map(x => x[key]);
+      line(body, label, values.map((v,i) => [v, time(v), i ? (values[0]/v).toFixed(2) + "×" : "Reference"]), Math.max(...values));
+    }
+    const show = (label, format) => line(body, label, rows.map((x,i) => [0,format(x,results[i])]));
+    const savings = (label, values) => line(body, label, values.map(n => [0, bytes(n), (100 * n / r.inputBytes).toFixed(2) + "%"]));
+    show("Peak RSS, standalone", x => memory(x.engineRss));
+    show("Peak RSS, cold lint", x => memory(x.coldRss));
+    show("Usable outputs", (_,result) => result.rawUsable + " / " + r.images.length);
+    show("Median SSIMULACRA2", x => x.score.toFixed(2));
+    savings("Standalone savings", results.map(x => x.rawSaved));
+    show("Eligible images", x => x.eligible + " / " + r.images.length);
+    show("Lint warnings", x => x.warnings);
+    savings("Plugin savings", rows.map(x => x.saved));
+    show("Missed targets", x => String(x.misses));
+    show("Kept originals", (_,result) => String(result.data.filter(d => d.outcome === "original").length));
+    renderImages();
+  }
+  function renderImages() {
+    const r = run(), engines = selection(r.results), body = byId("files");
+    const [message, read, format] = {
+      time: ["Median time per image. All bars share one scale.", d => median(d.times), time],
+      raw: ["Bytes saved by the engine alone. Misses and originals count as zero.", (d,i) => ["hit","exact","lossless"].includes(d.outcome) ? r.inputSizes[i] - d.bytes : 0, bytes],
+      saving: ["Reportable bytes saved after metadata and quality checks.", (d,i) => d.plugin.previewHash ? r.inputSizes[i] - d.plugin.compressed : 0, bytes],
+      quality: ["SSIMULACRA2 on decoded standalone output. Automatic targets may differ.", d => d.score, n => n.toFixed(3)],
+      goal: ["Standalone targets to two decimal places. Automatic quality can vary by engine.", d => d.target, n => n.toFixed(2)],
+      steps: ["Candidate scores reported by each standalone engine.", d => d.evaluations, n => String(n)]
+    }[metric.value];
+    byId("detail").textContent = message + " Largest differences first.";
+    const items = r.images.map((name,i) => {
+      const values = engines.map(e => read(e.data[i],i));
+      return {name,i,values,delta:Math.max(...values) - Math.min(...values)};
+    }).sort((a,b) => b.delta - a.delta);
+    const max = ["quality", "goal"].includes(metric.value) ? 0 : Math.max(...items.flatMap(row => row.values));
+    body.replaceChildren();
+    for (const {name,i,values} of items) {
+      const cells = values.map((v,j) => {
+        const d = engines[j].data[i];
+        const outcome = metric.value === "saving" ? d.plugin.outcome : d.outcome;
+        return [v, format(v), outcome === "hit" ? "" : outcome];
+      });
+      const project = r.size === "trials" ? name.split("/")[0] + " · " : "";
+      line(body, name.split("/").at(-1), cells, max, project + bytes(r.inputSizes[i]));
+    }
+  }
+  function choose() {
+    const prev = target.value;
+    const targets = [...new Set(run().summary.map(x => String(x.target)))];
+    target.replaceChildren(...targets.map(t => new Option(t === "auto" ? "Automatic" : t, t)));
+    if (targets.includes(prev)) target.value = prev;
+    render();
+  }
+  runs.forEach((r,i) => {
+    const label = r.size === "trials" ? "Public projects" : r.size[0].toUpperCase() + r.size.slice(1) + " app";
+    const suffix = runs.some(other => other.size === r.size) ? " · " + (r.production ? "Blood " + r.build.outputIdentity : "Pilots") : "";
+    dataset.add(new Option(label + " · " + r.images.length + " images" + suffix, String(i)));
+  });
+  dataset.onchange = choose;
+  target.onchange = render;
+  metric.onchange = renderImages;
+  choose();
+</script>
+</html>

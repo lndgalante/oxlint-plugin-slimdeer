@@ -1,6 +1,6 @@
 // oxlint-plugin-slimdeer/api (docs/api.md): the command's shrink for bytes in memory, for scripts and
 // tools that write images themselves. Every call in a process goes to one slimdeer engine in a worker
-// thread of its own (worker.js). The module is compiled once and the worker does the compression.
+// thread of its own (worker.js). Both modules are compiled once and the worker does the compression.
 // An engine that stops on an image is replaced, as the pool replaces one (batch.js).
 import { wasmModule } from "./engine.js";
 import { kind } from "./images.js";
@@ -18,7 +18,7 @@ let last = Promise.resolve(); // the call before: one at a time, in the order th
  * On a miss, `output` is the best file the engine found, which scores below the target; when slimdeer
  * can't make the file smaller, or `input` carries the mark already, it is `input` itself. Rejects
  * with a TypeError for arguments it can't take, and an Error for an image slimdeer turns down or
- * fails on, with `known` naming a known bug of the engine (known.js).
+ * fails on.
  */
 export async function compress(input, { target = "auto", mark = true } = {}) {
   if (!(input instanceof Uint8Array)) throw new TypeError("compress() takes the image's bytes as a Uint8Array or Buffer");
@@ -74,7 +74,7 @@ async function attempt(message, submitted, again = false) {
   }
   if (!reply.error) return reply;
   if (reply.trapped && !again) return attempt(message, submitted, true);
-  throw Object.assign(new Error(reply.error), reply.known && { known: reply.known });
+  throw new Error(reply.error);
 }
 
 /** Sends `message` to the engine, started if need be, and resolves its reply; rejects if the engine exits first. */

@@ -64,7 +64,7 @@ Options for --check and --review:
 
 An option's value can follow it or an = sign: --target 80 or --target=80. Give each one once.
 --check exits 0 when no image clears both thresholds, 1 when one does, and 2 on a mistake or when
-an image or folder couldn't be checked (known engine bugs aside). It reads no linter configuration
+an image or folder couldn't be checked. It reads no linter configuration
 unless --config is given. --init exits 1 when it wrote nothing and a step is left to do.
 --review exits 0 when it wrote the page or found nothing to review, and 2 where --check would,
 and when --flagged finds no list or an image couldn't be previewed.
