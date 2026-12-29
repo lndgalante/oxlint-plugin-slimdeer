@@ -4,7 +4,7 @@ namespace deer
 // file. The search here decides which trials to encode and which to keep.
 extern service Codec {
     fn score(palette: [u32], indices: [u8]) -> f64 = "sd_score"
-    fn encode() -> u32 = "sd_encode"
+    fn encode(palette: [u32], indices: [u8]) -> u32 = "sd_encode"
     fn trial(quality: u32, setting: u32) -> f64 = "sd_trial"
     fn size() -> u32 = "sd_size"
     fn minimum() -> u32 = "sd_minimum"
@@ -30,14 +30,17 @@ priv fn indexed_search(data: [u32], width: u64, height: u64, requested: f64, flo
     let best = Best {}
     if exact_count > 0 {
         if target < 0.0 { target = 90.0 }
-        let _ = Codec.score(palette[..exact_count], indices)
-        best = Best { bytes: Codec.encode(), score: 100.0, outcome: EXACT }
+        best = Best { bytes: Codec.encode(palette[..exact_count], indices), score: 100.0, outcome: EXACT }
         Codec.save()
     }
     if exact_count == 0 || (exact_count > 4 && target < 100.0) {
         let (points, clear, flat) = if exact_count != 0 {
             indexed(palette[..exact_count], indices)
         } else { histogram(data, false) }
+        let lut = Lookup {}
+        let cache = Vec.filled(32768, 0u64)
+        let errors = Vec.filled((width + 2) * 2, Color {})
+        let stamp: u32 = 0
         let strength: i32 = 0
         let lo: u64 = 1
         let maximum = std.num.clamp(points.len() + clear, 1, 256)
@@ -46,12 +49,13 @@ priv fn indexed_search(data: [u32], width: u64, height: u64, requested: f64, flo
         let high: f64 = 100.0
         let limit: u64 = if exact_count > 0 { std.num.clamp(hi / 3, 2, hi - 1) } else { maximum }
         for step: u64 in 0..5 {
-            let count = quantize(mut points, limit - clear, mut colors, mut palette)
+            let count = quantize(mut points, limit - clear, mut colors, mut palette, mut lut)
             if clear != 0 {
                 palette[count] = 0
                 colors[count] = feature(0)
                 count += 1
             }
+            build_lookup(colors[..count], mut lut)
             // Try undithered flat art first. On photos try two diffusion
             // strengths, and a stronger third one if neither reaches the
             // target. Keep the best working strength for smaller palettes.
@@ -61,11 +65,12 @@ priv fn indexed_search(data: [u32], width: u64, height: u64, requested: f64, flo
                 let d = if !full { strength } else if flat {
                     [0i32, 12, 14][variant]
                 } else { [12i32, 8, 14][variant] }
-                remap(data, width, height, colors[..count], d, flat, mut indices)
+                stamp += 1
+                remap(data, width, height, colors[..count], lut, d, flat, stamp, mut cache, mut errors, mut indices)
                 let score = Codec.score(palette[..count], indices)
                 if target < 0.0 { target = (score - 0.5).clamp(floor, 90.0) }
                 if score >= target || (!webp && score > best.score) {
-                    let length = Codec.encode()
+                    let length = Codec.encode(palette[..0], indices[..0])
                     // A lossy palette must save another 5% to displace
                     // the exact palette.
                     let wins = best.outcome != EXACT || length.to_f64() < best.bytes.to_f64() * 0.95
@@ -115,6 +120,7 @@ priv fn indexed_search(data: [u32], width: u64, height: u64, requested: f64, flo
 
 // A Sub filter encodes smooth ramps in very few bytes. Sample adjacent
 // pixels to catch them without running the full optimizer on every photo.
+@overflow(wrap)
 priv fn smooth(data: [u32]) -> bool {
     let step = data.len / 1024 + 1
     let i: u64 = 1

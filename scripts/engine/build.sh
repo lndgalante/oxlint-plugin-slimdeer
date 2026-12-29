@@ -13,6 +13,9 @@ cat /opt/blood/LICENSE /opt/blood/THIRD-PARTY-NOTICES.md /opt/blood/UNICODE-LICE
 # Only this private copy of the codec library gets the low-level exports.
 cd "$build"
 patch --fuzz=0 -p1 < /codecs/apng.patch
+patch --fuzz=0 -p1 < /codecs/search.patch
+cp /codecs/ssim_stream.rs src/ssim_stream.rs
+printf '\npub(crate) mod ssim_stream;\n' >> src/lib.rs
 for module in jpeg webp avif; do
   file=$module
   if [ "$module" = jpeg ]; then file=codecs; fi
@@ -21,8 +24,8 @@ for module in jpeg webp avif; do
 done
 
 export CARGO_TARGET_DIR=/target
-export RUSTFLAGS="--remap-path-prefix=$build=/src --remap-path-prefix=/opt/cargo=/rust"
-export CFLAGS_wasm32_unknown_unknown="-ffile-prefix-map=$build=/src -ffile-prefix-map=/opt/cargo=/rust"
+export RUSTFLAGS="-C target-feature=+simd128 --remap-path-prefix=$build=/src --remap-path-prefix=/opt/cargo=/rust"
+export CFLAGS_wasm32_unknown_unknown="-msimd128 -ffile-prefix-map=$build=/src -ffile-prefix-map=/opt/cargo=/rust"
 cargo rustc --frozen --release --target wasm32-unknown-unknown -p slimdeer \
   --no-default-features --features jpeg,webp,avif,freestanding,oxipng \
   --lib --crate-type cdylib -- -C strip=symbols

@@ -41,7 +41,15 @@ export function instantiate(modules) {
       view(c, c.indices(), count).set(view(b, indices, count));
       return scoreOf(c.score_png(n));
     },
-    sd_encode: () => check(c.encode_png(colors)),
+    sd_encode(palette, n, indices, count) {
+      if (n) {
+        if (n < 1 || n > 256 || count !== c.count()) throw new RangeError("invalid palette or index count");
+        colors = n;
+        view(c, c.palette(), 4 * n).set(view(b, palette, 4 * n));
+        view(c, c.indices(), count).set(view(b, indices, count));
+      }
+      return check(c.encode_png(colors));
+    },
     sd_trial: (quality, setting) => scoreOf(c.trial(quality, setting)),
     sd_minimum: () => c.minimum(),
     sd_size: c.size,

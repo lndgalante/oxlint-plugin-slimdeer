@@ -156,7 +156,8 @@ async function measure(requests, progress, onStart) {
       queued.add(id);
       const type = kind(bytes);
       const [w, h, f] = type ? dimensions(bytes, type) : [0, 0, 1];
-      todo.push({ request, file, k, size: bytes.length, pixels: w * h * f, peak: peakOf(bytes), message: { file, target, preview } });
+      const pixels = w * h * f;
+      todo.push({ request, file, k, size: bytes.length, pixels, work: pixels || bytes.length, peak: peakOf(bytes), message: { file, target, preview } });
     }
   }
   if (todo.length) {
@@ -248,7 +249,9 @@ async function convertAll(requests, progress, onStart) {
         continue;
       }
       queued.add(id);
-      todo.push({ request, file, k, size: bytes.length, peak: peakOf(bytes, format), message: { file, target, format, out, preview: worth } });
+      const type = kind(bytes);
+      const [w, h, f] = type ? dimensions(bytes, type) : [0, 0, 1];
+      todo.push({ request, file, k, size: bytes.length, work: w * h * f || bytes.length, peak: peakOf(bytes, format), message: { file, target, format, out, preview: worth } });
     }
   }
   if (todo.length) onStart(todo.length);
@@ -314,10 +317,10 @@ function thresholds({ minSavedBytes = THRESHOLDS.minSavedBytes, minSavedPercent 
  * one fails or dies.
  */
 export async function pool(jobs, { done, skip = () => false, spare = 0, workers } = {}) {
-  // A file's size predicts its time best: the largest first, so the slowest image doesn't start
-  // last, but the smallest before them, so the first result lands within a second. Without a size,
-  // by expected memory.
-  const todo = [...jobs].sort((a, b) => (b.size ?? b.peak) - (a.size ?? a.peak));
+  // Start with the smallest job so the first result lands within a second, then schedule the
+  // largest work (pixel count when known, otherwise file size or expected memory) first so slow
+  // high-resolution diagrams and camera photos never start last.
+  const todo = [...jobs].sort((a, b) => (b.work ?? b.size ?? b.peak) - (a.work ?? a.size ?? a.peak));
   if (todo.length > 1) todo.unshift(todo.pop());
   const limit = budget();
   const maxLanes = workerLimit(workers, spare);
@@ -406,8 +409,9 @@ export async function eachImage(jobs, { done, format, workers }) {
       done(job, { error: plain(error) });
       continue;
     }
-    // the pool goes by file size, the best guess of an image's time
-    work.push({ ...job, size: bytes.length, peak: peakOf(bytes, format) });
+    const type = kind(bytes);
+    const [w, h, f] = type ? dimensions(bytes, type) : [0, 0, 1];
+    work.push({ ...job, size: bytes.length, work: w * h * f || bytes.length, peak: peakOf(bytes, format) });
   }
   try {
     await pool(work, { workers, done });

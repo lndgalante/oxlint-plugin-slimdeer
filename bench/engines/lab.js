@@ -1,6 +1,7 @@
 // Only the experiment uses these builds. Nothing in the published plugin
 // reads an environment variable, imports this directory or changes its cache.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -37,12 +38,39 @@ export function manifest(production = false, ftlc = false) {
   return record;
 }
 
+export function baselineMeta(ref) {
+  const commit = execFileSync("git", ["rev-parse", "--verify", `${ref}^{commit}`], { cwd: root, encoding: "utf8" }).trim();
+  const current = JSON.parse(execFileSync("git", ["show", `${commit}:engine/provenance.json`], { cwd: root, encoding: "utf8" }));
+  return { ref, commit, short: commit.slice(0, 7), outputIdentity: current.outputIdentity, files: current.files, runtime: current.runtime };
+}
+
+export function engineNames(production = false, ftlc = false, baseline = null) {
+  if (!production) return names;
+  const list = ["slimdeer"];
+  if (baseline) list.push("baseline");
+  list.push("blood");
+  if (ftlc) list.push("ftlc");
+  return list;
+}
+
 // Give each run its own plugin copies. The worker and rule see exactly the
 // same imports as usual, and a cache cannot pass for another engine's cache.
-export function stage(scratch, production = false, ftlc = false) {
+export function stage(scratch, production = false, ftlc = false, baseline = null) {
   const record = manifest(production, ftlc);
   const modules = record.pilot?.modules ?? record.modules;
   const paths = production ? { blood: root } : {};
+  if (baseline) {
+    assert.ok(production, "--baseline requires --production");
+    const meta = baselineMeta(baseline);
+    const dir = join(scratch, "baseline");
+    mkdirSync(dir, { recursive: true });
+    const archive = execFileSync("git", ["archive", "--format=tar", meta.commit, "engine", "src", "bin", "skills", "package.json", "LICENSE"],
+      { cwd: root, maxBuffer: 64e6 });
+    execFileSync("tar", ["-xf", "-", "-C", dir], { input: archive });
+    for (const [file, sha] of Object.entries(meta.files)) assert.equal(digest(join(dir, "engine", file)), sha, "baseline " + file);
+    for (const [file, sha] of Object.entries(meta.runtime)) assert.equal(digest(join(dir, file)), sha, "baseline " + file);
+    paths.baseline = dir;
+  }
   for (const name of names) {
     if (production && (name === "blood" || (name === "ftlc" && !ftlc))) continue;
     const dir = join(scratch, name);

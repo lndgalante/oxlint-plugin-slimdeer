@@ -111,8 +111,8 @@ const UNFLAGGED = `data:text/javascript,${encodeURIComponent("process.execArgv.l
 
 /**
  * node run in `cwd` on `script` with `args`, its engines short of memory: 600 pages of 64 KiB, which
- * neither example/public/hero.png's search nor photo.jpg's fits in, so the engine stops on them
- * ("unreachable") as it would on a small machine.
+ * example/public/hero.png's search does not fit in, so the engine stops on it ("unreachable") as it
+ * would on a small machine.
  */
 export function starved(cwd, script, ...args) {
   return spawnSync(process.execPath, ["--wasm-max-mem-pages=600", "--import", UNFLAGGED, script, ...args], { cwd, encoding: "utf8", timeout: 300_000 });

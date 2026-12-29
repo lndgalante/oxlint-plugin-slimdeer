@@ -18,7 +18,7 @@ const rows = [
   ["public/unused-fire.png", undefined, "c3d1e5db2a2babe17204548a67462b2a043b34131f14dcc82016983b4278588b", "hit", 90.441],
   ["public/unused-fire.png", 80, "7b4419fa7eb67a998301915a28d9063a676afb96c5d992fd72fbd3a5adfc6544", "hit", 85.801],
   ["src/assets/crystal-ball.png", undefined, "b9c90f55b1917dac7b95adf489b771b25be1979fd53c6cfe6857a2b71b3e8aff", "hit", 85.851],
-  ["src/assets/crystal-ball.png", 80, "2a07bdb2af00f1b9415632077b34d363eef5013e3202d38789d5281c84c72bc3", "hit", 80.852],
+  ["src/assets/crystal-ball.png", 80, "621811470ba62d30534098b378af27f306f0643c56410377e9cf488dca811d33", "hit", 81.167],
   ["src/assets/diagram.png", undefined, "4cc6e0cd27edc51845ddc14ee106f64cec58f0c32d48cfcef0f308bdd5278261", "hit", 90.277],
   ["src/assets/diagram.png", 80, "40a501dd2c276d9739c12c73f1bcf019bb7677cbad0d7f2e14752c0c01427b24", "hit", 83.088],
   ["src/assets/heart.png", undefined, "68da7c6dc7d9c0456174f2575abe8f8abd52cde7a4017700579519173a8a4a34", "original", 100],
@@ -28,7 +28,7 @@ const rows = [
 test("the cache's identity is the one these rows were recorded under", () => {
   const { outputIdentity } = JSON.parse(readFileSync(new URL("../engine/provenance.json", import.meta.url), "utf8"));
   assert.equal(outputIdentity, ENGINE, "engine/provenance.json's outputIdentity and ENGINE in src/cache.js name the same output");
-  assert.equal(ENGINE, "d716efde8757e05b", MOVED);
+  assert.equal(ENGINE, "51678f8db0468418", MOVED);
 });
 
 for (const [image, target, sha, outcome, score] of rows) {

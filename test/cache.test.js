@@ -231,7 +231,7 @@ test("the engine, target, automatic floor and metadata version participate in ev
 test("a WebP or AVIF result's key names the engine, the target asked for, the cache format and the image format", () => {
   const bytes = Buffer.from("image");
   // a change here measures every conversion again
-  assert.equal(convertKey(bytes, 86.895, "webp"), "20f70108a2563ba38cb513e2ec4afca5b7842dc77ed1800a5e83d686a20e11ca");
+  assert.equal(convertKey(bytes, 86.895, "webp"), "7e31a89ba2dff66395f4ca543199a7211bf00dfd1ba9646dfc2c76cb362384ad");
   assert.equal(convertKey(bytes, 86.895, "webp"), createHash("sha256").update(bytes).update(`\0${ENGINE}\0${86.895}\0${3}\0webp`).digest("hex"));
   // the target asked for, not the engine's rounded report of it; never a same-format key
   assert.notEqual(convertKey(bytes, 86.895, "webp"), convertKey(bytes, 86.89, "webp"));

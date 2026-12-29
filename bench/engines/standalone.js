@@ -6,41 +6,51 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { FLOOR, reportable } from "../../src/cache.js";
 import { kind } from "../../src/images.js";
-import { finalBytes } from "../../src/marker.js";
 import { THRESHOLDS } from "../../src/options.js";
 import { hash, root } from "./lab.js";
 
 const { name, plugin, production, verifier, target, files } = JSON.parse(readFileSync(0, "utf8"));
-const legacy = !production || name !== "blood";
+const isBlood = production && (name === "blood" || name === "baseline");
+const legacy = !isBlood;
 const profile = legacy && name !== "slimdeer" ? { coreMs: 0 } : null;
-let engine, current;
+let engine, current, legacyModule, bloodModules, bloodApi;
 if (legacy) {
   engine = await import(pathToFileURL(join(plugin, "engine/slimdeer_wasm.js")));
-  const module = new WebAssembly.Module(readFileSync(join(plugin, "engine/slimdeer_wasm_bg.wasm")));
-  engine.initSync({ module, profile });
+  legacyModule = new WebAssembly.Module(readFileSync(join(plugin, "engine/slimdeer_wasm_bg.wasm")));
 } else {
-  const { compile, instantiate } = await import("../../src/blood.js");
-  current = instantiate(compile());
+  bloodApi = await import(pathToFileURL(join(plugin, "src/blood.js")));
+  bloodModules = bloodApi.compile();
 }
+function initEngine() {
+  if (legacy) engine.initSync({ module: legacyModule, profile });
+  else current = bloodApi.instantiate(bloodModules);
+}
+initEngine();
+const { finalBytes: pluginFinalBytes } = await import(pathToFileURL(join(plugin, "src/marker.js")));
 const inputs = files.map((file) => readFileSync(file));
 const quality = target === "auto" ? undefined : target;
 const belowFloor = ({ outcome, score }) => legacy && outcome === "hit" && Math.round(score) < FLOOR;
 
 function run(bytes, request) {
   const type = kind(bytes);
-  if (current) {
-    const start = performance.now();
-    const { output, ...report } = current(bytes, request, type);
-    return { output, report, ms: performance.now() - start };
-  }
-  const compress = type === "jpeg" ? engine.compress_jpeg : engine.compress;
   const start = performance.now();
-  const out = compress(bytes, request);
-  const output = out[type];
-  const report = JSON.parse(out.report);
-  out.free();
-  const ms = performance.now() - start;
-  return { output, report, ms };
+  try {
+    if (current) {
+      const { output, ...report } = current(bytes, request, type);
+      return { output, report, ms: performance.now() - start };
+    }
+    const compress = type === "jpeg" ? engine.compress_jpeg : engine.compress;
+    const out = compress(bytes, request);
+    const output = out[type];
+    const report = JSON.parse(out.report);
+    out.free();
+    return { output, report, ms: performance.now() - start };
+  } catch (err) {
+    const ms = performance.now() - start;
+    // Recover from a trapped WASM instance so later images run cleanly.
+    initEngine();
+    return { output: null, report: null, ms, error: String(err?.message || err) };
+  }
 }
 
 for (const file of ["src/assets/crystal-ball.png", "public/photo.jpg"]) {
@@ -55,8 +65,14 @@ const coreMs = profile ? +profile.coreMs.toFixed(3) : null;
 const { verify } = production
   ? (await import("./verify.js")).verifier()
   : (await import(pathToFileURL(join(verifier, "engine/slimdeer_wasm.js")))).codecs();
-const rows = outputs.map(({ output, report, ms }, i) => {
+const rows = outputs.map(({ output, report, ms, error }, i) => {
   const input = inputs[i];
+  if (error) {
+    return {
+      ms: +ms.toFixed(3), bytes: input.length, sha256: hash(input), outcome: "error",
+      target: quality ?? 0, score: 0, evaluations: 0, error, plugin: { failed: true },
+    };
+  }
   assert.equal(kind(output), kind(input));
   assert.ok(output.length && output.length <= input.length);
   const score = verify(input, output);
@@ -68,15 +84,21 @@ const rows = outputs.map(({ output, report, ms }, i) => {
   if (!legacy && quality === undefined && outcome === "hit") assert.ok(report.score >= FLOOR, files[i] + " below floor");
   if (quality !== undefined) {
     assert.equal(report.target, +quality.toFixed(2));
-    if (outcome === "hit") assert.ok(score >= quality - 0.00051, files[i] + " below target");
+    // Slimdeer 0.3.1 accepts PNG hits within 0.5 points of target; Blood and FTLC enforce target strictly.
+    const slack = name === "slimdeer" ? 0.50051 : 0.00051;
+    if (outcome === "hit") assert.ok(score >= quality - slack, files[i] + " below target");
   }
   const row = { ms: +ms.toFixed(3), bytes: output.length, sha256: hash(output), outcome,
     target: report.target, score: +score.toFixed(3), evaluations: report.evals ?? report.tries };
   // Predict what the plugin must cache. Account for its automatic floor
   // and for the metadata and mark it adds. This second call isn't timed.
   const candidate = quality === undefined && belowFloor(report) ? run(input, FLOOR) : { output, report };
+  if (candidate.error) {
+    row.plugin = { failed: true };
+    return row;
+  }
   const expected = candidate.report;
-  const final = finalBytes(input, { output: candidate.output, outcome: expected.outcome });
+  const final = pluginFinalBytes(input, { output: candidate.output, outcome: expected.outcome });
   row.plugin = {
     compressed: final.length,
     outcome: quality === undefined && belowFloor(expected) ? "miss" : expected.outcome,

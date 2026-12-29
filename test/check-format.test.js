@@ -14,7 +14,7 @@ import { cacheDir, convertKey, key, write } from "../src/cache.js";
 import { listing, notes, saving } from "../src/check.js";
 import { mark } from "../src/marker.js";
 import { looks, size, smaller } from "../src/text.js";
-import { chunk, fade, gradient, plugin, project, starved, turn } from "./helpers.js";
+import { chunk, fade, flatJpeg, gradient, plugin, project, starved, turn } from "./helpers.js";
 
 const ball = readFileSync(join(plugin, "example/src/assets/crystal-ball.png"));
 const photo = readFileSync(join(plugin, "example/public/photo.jpg"));
@@ -480,7 +480,7 @@ test("errors come with the rows, and fail the check, in lines and in JSON", () =
   const dir = project({ images: [], files: { "bad.png": "not an image" } });
   const image = measured(dir, "public/a.png", { copy: { compressed: 4000, score: 88 } });
   // short of memory, the engine stops on this one's copy (starved())
-  measured(dir, "public/b.jpg", { bytes: readFileSync(join(plugin, "example/public/photo.jpg")) });
+  measured(dir, "public/b.jpg", { bytes: flatJpeg(2200, 1600) });
   const stopped = "slimdeer couldn't write this image as WebP: the engine stopped on this image (out of memory or a bug); it is tried again on the next run, and if it stops again, please report it at https://github.com/lndgalante/oxlint-plugin-slimdeer/issues";
   const starving = (...args) => starved(dir, join(plugin, "bin/slimdeer.js"), "--check", "--format", "webp", ...args);
   const lines = starving();

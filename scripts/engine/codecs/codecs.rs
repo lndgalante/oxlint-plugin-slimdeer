@@ -1,7 +1,11 @@
 // Built as a child module of jpeg.rs in a private copy of the pinned source so
 // we can use its ICC and orientation helpers. No calls into its compressor,
 // palette builder, remapper or search. Each instance serves one worker.
-use crate::{apng, codec, jpeg, search::Scorer, RGBA};
+use crate::{
+    apng, codec, jpeg,
+    ssim_stream::{ImageInput, Scratch},
+    RGBA,
+};
 use std::cell::RefCell;
 
 enum Conversion {
@@ -25,9 +29,12 @@ struct Session {
     animation: Option<apng::Timing>,
     photo: Option<Photo>,
     conversion: Option<Conversion>,
-    scorer: Option<Scorer>,
+    scratch: Option<Scratch>,
     palette: Vec<RGBA>,
     indices: Vec<u8>,
+    last_encoded_colors: usize,
+    saved_palette: Vec<RGBA>,
+    saved_indices: Vec<u8>,
     file: Vec<u8>,
     saved: Vec<u8>,
     error: String,
@@ -49,6 +56,115 @@ fn attempt<T: Default>(f: impl FnOnce(&mut Session) -> Result<T, codec::Error>) 
             T::default()
         }
     })
+}
+
+/// Decode a JPEG directly into raw 1-byte (Gray) or 3-byte (RGB) samples without
+/// allocating an intermediate RGBA buffer.
+fn decode_jpeg_raw(bytes: &[u8]) -> Result<(Vec<u8>, usize, usize, bool, Option<Vec<u8>>, u16), codec::Error> {
+    use zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions};
+    use zune_jpeg::JpegDecoder;
+
+    let options = DecoderOptions::default()
+        .set_max_width(mozjpeg::MAX_SIDE)
+        .set_max_height(mozjpeg::MAX_SIDE);
+    let mut decoder = JpegDecoder::new_with_options(ZCursor::new(bytes), options);
+    decoder.decode_headers().map_err(jpeg::unreadable)?;
+    let gray = match decoder.input_colorspace() {
+        Some(ColorSpace::Luma) => true,
+        Some(ColorSpace::YCbCr | ColorSpace::RGB) => false,
+        Some(ColorSpace::CMYK | ColorSpace::YCCK) => return Err("CMYK JPEGs aren't supported".into()),
+        other => return Err(format!("JPEGs in {other:?} aren't supported").into()),
+    };
+    let icc = decoder.icc_profile();
+    let orientation = decoder.exif().and_then(|exif| jpeg::exif_orientation(exif)).unwrap_or(1);
+    let options = decoder.options().jpeg_set_out_colorspace(if gray {
+        ColorSpace::Luma
+    } else {
+        ColorSpace::RGB
+    });
+    let mut decoder = JpegDecoder::new_with_options(ZCursor::new(bytes), options);
+    let samples = decoder.decode().map_err(jpeg::unreadable)?;
+    let (width, height) = decoder.dimensions().ok_or("not a JPEG slimdeer can read")?;
+    let comps = if gray { 1usize } else { 3usize };
+    let expected = width
+        .checked_mul(height)
+        .and_then(|n| n.checked_mul(comps))
+        .ok_or("JPEG dimensions too large")?;
+    if width == 0 || height == 0 || samples.len() != expected {
+        return Err("truncated or invalid JPEG pixel data".into());
+    }
+    Ok((samples, width, height, gray, icc, orientation))
+}
+
+/// Fast decode of our own mozjpeg candidate whose colorspace is already known.
+fn decode_jpeg_candidate(bytes: &[u8], gray: bool) -> Result<Vec<u8>, codec::Error> {
+    use zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions};
+    use zune_jpeg::JpegDecoder;
+
+    let options = DecoderOptions::default()
+        .set_max_width(mozjpeg::MAX_SIDE)
+        .set_max_height(mozjpeg::MAX_SIDE)
+        .jpeg_set_out_colorspace(if gray { ColorSpace::Luma } else { ColorSpace::RGB });
+    let mut decoder = JpegDecoder::new_with_options(ZCursor::new(bytes), options);
+    decoder.decode().map_err(jpeg::unreadable)
+}
+
+/// Pack an indexed image into an `oxipng::RawImage` at its minimal bit depth with
+/// translucent entries first for minimal `tRNS`.
+fn raw_indexed(palette: &[RGBA], indices: &[u8], w: usize, h: usize) -> Result<oxipng::RawImage, codec::Error> {
+    let (ordered, renumber, depth) = codec::palette_order(palette);
+    let depth_usize = depth as usize;
+    let per_byte = 8 / depth_usize;
+    let row_bytes = w.div_ceil(per_byte);
+    let mut data = vec![0u8; row_bytes * h];
+    if depth == 8 {
+        for (dst, &idx) in data.iter_mut().zip(indices.iter()) {
+            *dst = renumber[idx as usize];
+        }
+    } else {
+        for (y, line) in indices.chunks_exact(w).enumerate() {
+            let row = &mut data[y * row_bytes..(y + 1) * row_bytes];
+            for (x, &idx) in line.iter().enumerate() {
+                row[x / per_byte] |= renumber[idx as usize] << (8 - depth_usize * (1 + x % per_byte));
+            }
+        }
+    }
+    let bit_depth = match depth {
+        1 => oxipng::BitDepth::One,
+        2 => oxipng::BitDepth::Two,
+        4 => oxipng::BitDepth::Four,
+        _ => oxipng::BitDepth::Eight,
+    };
+    let pal: Vec<oxipng::RGBA8> = ordered.iter().map(|c| oxipng::RGBA8::new(c.r, c.g, c.b, c.a)).collect();
+    Ok(oxipng::RawImage::new(
+        w as u32,
+        h as u32,
+        oxipng::ColorType::Indexed { palette: pal },
+        bit_depth,
+        data,
+    )?)
+}
+
+/// Fast single-pass libdeflate candidate PNG encode for search size comparisons.
+fn encode_png_fast(palette: &[RGBA], indices: &[u8], w: usize, h: usize) -> Result<Vec<u8>, codec::Error> {
+    let raw = raw_indexed(palette, indices, w, h)?;
+    let mut opts = oxipng::Options::default();
+    opts.filters = oxipng::indexset! { oxipng::FilterStrategy::NONE };
+    opts.deflater = oxipng::Deflater::Libdeflater { compression: 4 };
+    opts.bit_depth_reduction = false;
+    opts.color_type_reduction = false;
+    opts.palette_reduction = false;
+    opts.grayscale_reduction = false;
+    opts.fast_evaluation = false;
+    Ok(raw.create_optimized_png(&opts)?)
+}
+
+/// Final `oxipng -o 2` directly from `(palette, indices)` without inflating a candidate PNG.
+fn optimize_indexed_final(palette: &[RGBA], indices: &[u8], w: usize, h: usize) -> Result<Vec<u8>, codec::Error> {
+    let raw = raw_indexed(palette, indices, w, h)?;
+    let mut opts = oxipng::Options::from_preset(2);
+    opts.strip = oxipng::StripChunks::All;
+    Ok(raw.create_optimized_png(&opts)?)
 }
 
 #[no_mangle]
@@ -84,22 +200,17 @@ pub fn decode(copy: u32) -> u32 {
             s.height = h;
             s.conversion = Some(encoder);
         } else if photo {
-            let p = jpeg::decode(&s.input)?;
-            s.width = p.width;
-            s.height = p.height;
+            let (samples, w, h, gray, icc, orientation) = decode_jpeg_raw(&s.input)?;
+            s.width = w;
+            s.height = h;
             s.photo = Some(Photo {
-                samples: if p.gray {
-                    p.pixels.iter().map(|c| c.r).collect()
-                } else {
-                    p.pixels.iter().flat_map(|c| [c.r, c.g, c.b]).collect()
-                },
-                components: if p.gray { 1 } else { 3 },
-                icc: p.icc.filter(|icc| !jpeg::is_srgb(icc)),
-                exif: (p.orientation != 1).then(|| jpeg::orientation_exif(p.orientation)),
+                samples,
+                components: if gray { 1 } else { 3 },
+                icc: icc.filter(|icc| !jpeg::is_srgb(icc)),
+                exif: (orientation != 1).then(|| jpeg::orientation_exif(orientation)),
             });
-            // The scorer owns its reference. Release RGBA and the original
-            // bitstream before the first JPEG candidate is encoded.
-            s.scorer = Some(Scorer::new(&p.pixels, s.width, s.height)?);
+            // Release original compressed bitstream immediately; streaming scorer
+            // reads directly from `Photo.samples` with zero pixel duplication.
             s.input = Vec::new();
         } else if apng::is_animated(&s.input) {
             let a = apng::decode(&s.input)?;
@@ -122,60 +233,115 @@ pub fn decode(copy: u32) -> u32 {
 }
 
 impl Session {
-    fn score(&mut self, candidate: &[RGBA]) -> Result<f64, codec::Error> {
+    fn validate_indexed(&self, colors: usize) -> Result<(), codec::Error> {
+        if colors == 0 || colors > self.palette.len() {
+            return Err("invalid palette size".into());
+        }
+        if self.indices.is_empty() || self.indices.iter().any(|&i| i as usize >= colors) {
+            return Err("invalid palette index".into());
+        }
+        Ok(())
+    }
+
+    fn expand_indexed(&self, colors: usize) -> Result<Vec<RGBA>, codec::Error> {
+        self.validate_indexed(colors)?;
+        let palette = &self.palette[..colors];
+        Ok(self.indices.iter().map(|&i| palette[i as usize]).collect())
+    }
+
+    fn score_indexed(&mut self, colors: usize) -> Result<f64, codec::Error> {
+        self.validate_indexed(colors)?;
         let (w, h) = (self.width, self.height);
         let count = if self.animation.is_some() {
             self.pixels.len()
         } else {
             w * h
         };
-        if candidate.len() != count {
+        if self.indices.len() != count {
             return Err("wrong pixel count".into());
         }
         if let Some(Conversion::Webp(e)) = &self.conversion {
-            return e.score(candidate);
+            return e.score_indexed(&self.palette[..colors], &self.indices);
         }
+        if self.scratch.is_none() {
+            self.scratch = Some(Scratch::new(w, h)?);
+        }
+        let scratch = self.scratch.as_mut().unwrap();
+        let palette = &self.palette[..colors];
         if self.animation.is_some() {
             let mut worst = 100f64;
-            for (a, b) in self.pixels.chunks_exact(w * h).zip(candidate.chunks_exact(w * h)) {
-                worst = worst.min(crate::search::score(a, b, w, h)?);
+            let frame_px = w * h;
+            let total_frames = self.pixels.len() / frame_px;
+            for (idx_frame, (src, idx)) in self
+                .pixels
+                .chunks_exact(frame_px)
+                .zip(self.indices.chunks_exact(frame_px))
+                .enumerate()
+            {
+                worst = worst.min(scratch.score_frame(
+                    idx_frame,
+                    total_frames,
+                    ImageInput::Rgba(src),
+                    ImageInput::Indexed { palette, indices: idx },
+                ));
             }
             return Ok(worst);
         }
-        if let Some(scorer) = &self.scorer {
-            return scorer.score(candidate);
-        }
-        let scorer = Scorer::new(&self.pixels, w, h)?;
-        // The search already has its copy for palette construction.
-        self.pixels = Vec::new();
-        let score = scorer.score(candidate)?;
-        self.scorer = Some(scorer);
-        Ok(score)
+        Ok(scratch.score(
+            ImageInput::Rgba(&self.pixels),
+            ImageInput::Indexed { palette, indices: &self.indices },
+        ))
     }
 
-    fn indexed(&self, colors: usize) -> Result<Vec<RGBA>, codec::Error> {
-        let palette = self.palette.get(..colors).ok_or("invalid palette size")?;
-        if self.indices.is_empty() || self.indices.iter().any(|&i| i as usize >= colors) {
-            return Err("invalid palette index".into());
+    fn score_photo_samples(&mut self, candidate: &[u8], gray: bool, use_cache: bool) -> Result<f64, codec::Error> {
+        let (w, h) = (self.width, self.height);
+        let expected = w * h * if gray { 1 } else { 3 };
+        if candidate.len() != expected {
+            return Err("wrong pixel count".into());
         }
-        Ok(self.indices.iter().map(|&i| palette[i as usize]).collect())
+        let p = self.photo.as_ref().ok_or("missing JPEG pixels")?;
+        if self.scratch.is_none() {
+            self.scratch = Some(Scratch::new(w, h)?);
+        }
+        let scratch = self.scratch.as_mut().unwrap();
+        let src = if p.components == 1 {
+            ImageInput::Gray(&p.samples)
+        } else {
+            ImageInput::Rgb(&p.samples)
+        };
+        let dst = if gray {
+            ImageInput::Gray(candidate)
+        } else {
+            ImageInput::Rgb(candidate)
+        };
+        Ok(if use_cache {
+            scratch.score(src, dst)
+        } else {
+            scratch.score_uncached(src, dst)
+        })
     }
 }
 
 #[no_mangle]
 pub fn score_png(colors: usize) -> f64 {
-    attempt(|s| s.score(&s.indexed(colors)?))
+    attempt(|s| {
+        s.last_encoded_colors = 0;
+        s.score_indexed(colors)
+    })
 }
 
 #[no_mangle]
 pub fn encode_png(colors: usize) -> usize {
-    // The indices and palette are validated by score_png before every encode.
     attempt(|s| {
-        let palette = s.palette.get(..colors).ok_or("invalid palette size")?;
+        s.validate_indexed(colors)?;
+        s.last_encoded_colors = 0;
         s.file = match (&s.conversion, &s.animation) {
-            (Some(Conversion::Webp(e)), _) => e.lossless(&s.indexed(colors)?)?,
-            (_, Some(timing)) => apng::encode(palette, &s.indices, s.width, s.height, timing),
-            _ => codec::encode_palette(palette, &s.indices, s.width, s.height),
+            (Some(Conversion::Webp(e)), _) => e.lossless(&s.expand_indexed(colors)?)?,
+            (_, Some(timing)) => apng::encode(&s.palette[..colors], &s.indices, s.width, s.height, timing),
+            _ => {
+                s.last_encoded_colors = colors;
+                encode_png_fast(&s.palette[..colors], &s.indices, s.width, s.height)?
+            }
         };
         Ok(s.file.len())
     })
@@ -184,8 +350,14 @@ pub fn encode_png(colors: usize) -> usize {
 #[no_mangle]
 pub fn optimize(original: bool) -> usize {
     attempt(|s| {
-        let png = if original { &s.input } else { &s.saved };
-        s.file = codec::with_chunks(&codec::optimize(png)?, &codec::color_chunks(&s.input));
+        s.last_encoded_colors = 0;
+        let optimized = if !original && !s.saved_palette.is_empty() && s.animation.is_none() {
+            optimize_indexed_final(&s.saved_palette, &s.saved_indices, s.width, s.height)?
+        } else {
+            let png = if original { &s.input } else { &s.saved };
+            codec::optimize(png)?
+        };
+        s.file = codec::with_chunks(&optimized, &codec::color_chunks(&s.input));
         Ok(s.file.len())
     })
 }
@@ -193,6 +365,7 @@ pub fn optimize(original: bool) -> usize {
 #[no_mangle]
 pub fn trial(quality: u32, setting: u32) -> f64 {
     attempt(|s| {
+        s.last_encoded_colors = 0;
         if quality > 100 {
             return Err("quality exceeds 100".into());
         }
@@ -208,29 +381,47 @@ pub fn trial(quality: u32, setting: u32) -> f64 {
         if quality == 0 {
             return Err("JPEG quality must be positive".into());
         }
-        let p = s.photo.as_ref().ok_or("missing JPEG pixels")?;
-        let options = mozjpeg::Options {
-            quality: quality as u8,
-            quant_table: Some(2),
-            full_chroma: false,
-            progressive: true,
+        if setting > 1 {
+            return Err("invalid JPEG setting".into());
+        }
+        let progressive = setting == 1;
+        let (gray, file) = {
+            let p = s.photo.as_ref().ok_or("missing JPEG pixels")?;
+            let options = mozjpeg::Options {
+                quality: quality as u8,
+                quant_table: Some(2),
+                full_chroma: false,
+                progressive,
+            };
+            let file = mozjpeg::encode(
+                &p.samples,
+                s.width,
+                s.height,
+                p.components,
+                &options,
+                if progressive { p.icc.as_deref() } else { None },
+                if progressive { p.exif.as_deref() } else { None },
+            )?;
+            (p.components == 1, file)
         };
-        s.file = mozjpeg::encode(
-            &p.samples,
-            s.width,
-            s.height,
-            p.components,
-            &options,
-            p.icc.as_deref(),
-            p.exif.as_deref(),
-        )?;
-        s.score(&jpeg::decode(&s.file)?.pixels)
+        s.file = file;
+        let samples = decode_jpeg_candidate(&s.file, gray)?;
+        s.score_photo_samples(&samples, gray, true)
     })
 }
 
 #[no_mangle]
 pub fn save() {
-    with(|s| std::mem::swap(&mut s.file, &mut s.saved));
+    with(|s| {
+        std::mem::swap(&mut s.file, &mut s.saved);
+        if s.last_encoded_colors > 0 {
+            s.saved_palette.clear();
+            s.saved_palette.extend_from_slice(&s.palette[..s.last_encoded_colors]);
+            s.saved_indices.clear();
+            s.saved_indices.extend_from_slice(&s.indices);
+            s.last_encoded_colors = 0;
+        }
+    });
 }
 
 // Verification reopens the final encoded file, independently of candidate scores.
@@ -238,10 +429,14 @@ pub fn save() {
 pub fn verify(len: usize) -> f64 {
     attempt(|s| {
         let bytes = s.file.get(..len).ok_or("invalid verification buffer")?;
-        let (pixels, w, h) = if s.photo.is_some() {
-            let p = jpeg::decode(bytes)?;
-            (p.pixels, p.width, p.height)
-        } else if s.animation.is_some() {
+        if s.photo.is_some() {
+            let (samples, w, h, gray, _, _) = decode_jpeg_raw(bytes)?;
+            if (w, h) != (s.width, s.height) {
+                return Err("dimensions changed".into());
+            }
+            return s.score_photo_samples(&samples, gray, false);
+        }
+        let (pixels, w, h) = if s.animation.is_some() {
             let a = apng::decode(bytes)?;
             if let Some(timing) = &s.animation {
                 if timing.delays != a.timing.delays
@@ -259,7 +454,18 @@ pub fn verify(len: usize) -> f64 {
         if (w, h) != (s.width, s.height) {
             return Err("dimensions changed".into());
         }
-        s.score(&pixels)
+        if s.scratch.is_none() {
+            s.scratch = Some(Scratch::new(w, h)?);
+        }
+        let scratch = s.scratch.as_mut().unwrap();
+        if s.animation.is_some() {
+            let mut worst = 100f64;
+            for (a, b) in s.pixels.chunks_exact(w * h).zip(pixels.chunks_exact(w * h)) {
+                worst = worst.min(scratch.score_uncached(ImageInput::Rgba(a), ImageInput::Rgba(b)));
+            }
+            return Ok(worst);
+        }
+        Ok(scratch.score_uncached(ImageInput::Rgba(&s.pixels), ImageInput::Rgba(&pixels)))
     })
 }
 

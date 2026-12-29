@@ -38,8 +38,8 @@ impl Encoder {
         12 + 8 + 10 + self.lossy.alpha.as_ref().map_or(0, |chunk| 18 + chunk.len())
     }
 
-    pub(crate) fn score(&self, pixels: &[RGBA]) -> Result<f64, Error> {
-        self.lossy.scorer.score(pixels)
+    pub(crate) fn score_indexed(&self, palette: &[RGBA], indices: &[u8]) -> Result<f64, Error> {
+        self.lossy.scorer.score_indexed(palette, indices)
     }
 
     fn profile(&self, file: Vec<u8>) -> Vec<u8> {

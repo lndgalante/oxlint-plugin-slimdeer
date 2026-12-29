@@ -10,7 +10,7 @@ import { compile, instantiate } from "../src/blood.js";
 import { cacheDir, key, read, write } from "../src/cache.js";
 import { compress, convert, trapped } from "../src/engine.js";
 import { dimensions, kind, pngChunks } from "../src/images.js";
-import { animate, board, broken, chunk, fade, flatJpeg, gradient, noisy, plugin, project, starved } from "./helpers.js";
+import { animate, board, broken, chunk, cutPhoto, fade, flatJpeg, gradient, noisy, plugin, project, starved, withProfile } from "./helpers.js";
 
 const { verify, pixels } = verifier();
 
@@ -240,4 +240,125 @@ test("mixed repeated jobs respect the floor and report scores for the final file
       assert.ok(Math.abs(verify(bytes, output) - score) <= 0.00051);
     }
   }
+});
+
+test("extreme dimensions, thin strips and odd sizes score accurately across opaque and alpha PNGs", () => {
+  const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const synth = (w, h, withAlpha) => {
+    const hdr = Buffer.alloc(13);
+    hdr.writeUInt32BE(w, 0);
+    hdr.writeUInt32BE(h, 4);
+    hdr.set([8, withAlpha ? 6 : 2], 8);
+    const bpp = withAlpha ? 4 : 3;
+    const raw = Buffer.alloc((w * bpp + 1) * h);
+    let seed = 12345;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        const o = y * (w * bpp + 1) + 1 + x * bpp;
+        raw[o] = ((x * 251) / Math.max(1, w) + (seed >>> 28)) & 255;
+        raw[o + 1] = ((y * 251) / Math.max(1, h) + ((seed >>> 24) & 15)) & 255;
+        raw[o + 2] = ((x + y) * 3 + ((seed >>> 20) & 31)) & 255;
+        if (withAlpha) raw[o + 3] = (x + y) % 5 === 0 ? 0 : (x * 7 + y * 11) % 256;
+      }
+    }
+    return Buffer.concat([sig, chunk("IHDR", hdr), chunk("IDAT", deflateSync(raw, { level: 0 })), chunk("IEND", Buffer.alloc(0))]);
+  };
+  for (const [w, h] of [[1, 1], [1, 300], [300, 1], [3, 5], [7, 11], [8, 8], [15, 15], [63, 65], [255, 255], [257, 257]]) {
+    for (const withAlpha of [false, true]) {
+      const input = synth(w, h, withAlpha);
+      for (const target of [undefined, 70, 80, 90, 100]) {
+        const res = compress(input, target);
+        assert.equal(kind(res.output), "png");
+        assert.ok(res.output.length > 0 && res.output.length <= input.length);
+        assert.deepEqual(dimensions(res.output, "png"), [w, h, 1]);
+        const checked = verify(input, res.output);
+        if (["hit", "miss"].includes(res.outcome)) {
+          assert.ok(Math.abs(checked - res.score) <= 0.00051, `${w}x${h} alpha=${withAlpha} @ ${target}: ${res.score} vs ${checked}`);
+        } else {
+          assert.ok(checked > 99.99);
+        }
+        if (res.outcome === "hit") assert.ok(checked >= (target ?? 70) - 0.00051);
+        assert.equal(trapped(), false);
+      }
+    }
+  }
+});
+
+test("malformed PNG, JPEG and APNG inputs fail cleanly without trapping or corrupting subsequent jobs", () => {
+  const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const zeroIhdr = Buffer.alloc(13);
+  zeroIhdr.set([8, 2], 8);
+  const zeroPng = Buffer.concat([sig, chunk("IHDR", zeroIhdr), chunk("IDAT", deflateSync(Buffer.alloc(1))), chunk("IEND", Buffer.alloc(0))]);
+  const badActl = Buffer.alloc(8);
+  const zeroFramesApng = Buffer.concat([board().subarray(0, 33), chunk("acTL", badActl), board().subarray(33)]);
+  const cmykJpeg = Buffer.from([
+    0xff, 0xd8, 0xff, 0xc0, 0x00, 0x14, 0x08, 0x00, 0x08, 0x00, 0x08, 0x04,
+    1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0, 4, 0x11, 0, 0xff, 0xd9,
+  ]);
+  const run = instantiate(compile());
+  const goodPng = board();
+  const goodJpeg = readFileSync(join(plugin, "example/public/photo.jpg"));
+  const expectedPng = run(goodPng, 80, "png");
+  const expectedJpeg = run(goodJpeg, 80, "jpeg");
+  for (const [bad, fmt] of [
+    [Buffer.alloc(0), "png"],
+    [Buffer.from("not an image"), "png"],
+    [sig, "png"],
+    [broken(), "png"],
+    [zeroPng, "png"],
+    [zeroFramesApng, "png"],
+    [Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x02]), "jpeg"],
+    [Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x05, 0x08, 0x00, 0x01]), "jpeg"],
+    [cmykJpeg, "jpeg"],
+  ]) {
+    assert.throws(() => run(bad, 80, fmt), Error);
+  }
+  assert.throws(() => compress(cutPhoto(0.2), 80), Error);
+  // Same instance must still produce identical outputs after rejecting every malformed input.
+  assert.deepEqual(run(goodPng, 80, "png"), expectedPng);
+  assert.deepEqual(run(goodJpeg, 80, "jpeg"), expectedJpeg);
+});
+
+test("JPEG baseline-to-progressive search preserves non-sRGB ICC, reports exact progressive scores and fits under 38.4 MiB", () => {
+  const photo = readFileSync(join(plugin, "example/public/photo.jpg"));
+  const p3 = withProfile(photo, "Display P3");
+  for (const target of [undefined, 70, 80, 90]) {
+    const res = compress(p3, target);
+    assert.equal(kind(res.output), "jpeg");
+    assert.ok(res.output.length < p3.length);
+    assert.ok(Buffer.from(res.output).includes("ICC_PROFILE"), "non-sRGB ICC profile lost");
+    assert.ok(Math.abs(verify(p3, res.output) - res.score) <= 0.00051);
+    if (res.outcome === "hit") assert.ok(res.score >= (target ?? 70));
+  }
+  // Streaming + sparse reference cache keeps 768x512 JPEG and WebP well below starved()'s 38.4 MiB WASM cap.
+  const script = `
+    import assert from "node:assert/strict";
+    import { readFileSync } from "node:fs";
+    import { compile, instantiate } from "./src/blood.js";
+    const run = instantiate(compile());
+    const bytes = readFileSync("./example/public/photo.jpg");
+    const j = run(bytes, 80, "jpeg");
+    const w = run(bytes, 80, "webp");
+    assert.equal(j.outcome, "hit");
+    assert.equal(w.outcome, "hit");
+    assert.ok(j.output.length < bytes.length && w.output.length < bytes.length);
+  `;
+  const starvedRun = starved(plugin, "--input-type=module", "-e", script);
+  assert.equal(starvedRun.status, 0, starvedRun.stderr);
+});
+
+test("batch measurement is deterministic across different worker counts", async () => {
+  const images = ["src/assets/crystal-ball.png", "src/assets/diagram.png", "public/photo.jpg", "public/unused-fire.png"];
+  const runWith = async (workers) => {
+    const dir = project({ images });
+    const cache = cacheDir(dir);
+    const files = images.map((f) => join(dir, f));
+    const res = await fill({ dir: cache, target: 80, files, workers });
+    assert.equal(res.failed, 0);
+    return files.map((file) => read(cache, key(readFileSync(file), 80)));
+  };
+  const single = await runWith(1);
+  const parallel = await runWith(4);
+  assert.deepEqual(parallel, single);
 });

@@ -10,10 +10,11 @@
     --line: color-mix(in srgb, CanvasText 14%, Canvas);
     --muted: color-mix(in srgb, CanvasText 70%, Canvas);
     --slimdeer: light-dark(#556379, #a9b8d3);
+    --baseline: light-dark(#8a5a14, #ebb562);
     --blood: light-dark(#b0422a, #ff9276);
     --ftlc: light-dark(#00786d, #5ad6c5);
   }
-  body { margin: auto; max-width: 960px; padding: clamp(12px, 4vw, 44px); }
+  body { margin: auto; max-width: 1080px; padding: clamp(12px, 4vw, 44px); }
   h1, h2, p { margin: 0; }
   h1 { font-size: clamp(24px, 4vw, 36px); letter-spacing: -.035em; line-height: 1.14; }
   h2 { font-size: 19px; letter-spacing: -.02em; }
@@ -28,11 +29,12 @@
   @media (pointer: coarse) { select { font-size: 16px; min-height: 44px; } }
   table { width: 100%; table-layout: fixed; border-collapse: collapse; font-variant-numeric: tabular-nums; }
   td, th { border-bottom: 1px solid var(--line); text-align: right; padding: 10px 8px; overflow-wrap: anywhere; }
-  th:first-child { width: 32%; padding-left: 0; text-align: left; }
+  th:first-child { width: 28%; padding-left: 0; text-align: left; }
   th { font-weight: 550; }
-  tr > :nth-child(2) { --ink: var(--slimdeer); }
-  tr > :nth-child(3) { --ink: var(--blood); }
-  tr > :nth-child(4) { --ink: var(--ftlc); }
+  .eng-slimdeer { --ink: var(--slimdeer); }
+  .eng-baseline { --ink: var(--baseline); }
+  .eng-blood { --ink: var(--blood); }
+  .eng-ftlc { --ink: var(--ftlc); }
   thead th { color: var(--ink, var(--muted)); }
   td { position: relative; }
   td::after { content: ""; position: absolute; left: 8px; width: calc((100% - 16px) * var(--bar, 0));
@@ -40,10 +42,10 @@
   small { display: block; font-weight: 400; }
   #images { font-size: 14px; }
   tbody tr:hover { background: color-mix(in srgb, CanvasText 4%, Canvas); }
-  @media (max-width: 560px) {
+  @media (max-width: 640px) {
     td, th, #images { font-size: 12px; padding-inline: 3px; }
     small { font-size: 11px; }
-    th:first-child { width: 28%; }
+    th:first-child { width: 24%; }
   }
 </style>
 <main>
@@ -58,18 +60,20 @@
   </header>
   <p id="scope" aria-live="polite"></p>
   <table aria-label="Engine and Oxlint performance">
-    <thead><tr><th scope="col">Metric</th><th scope="col">Slimdeer 0.3.1</th><th scope="col" class="blood">Blood</th><th scope="col" class="ftlc">FTLC pilot</th></tr></thead>
+    <thead id="summary-head"></thead>
     <tbody id="summary"></tbody>
   </table>
-  <p>Each timing row has its own scale. Speed ratios compare median times to Slimdeer.
-    Standalone runs on one initialized engine. Its quality and savings cover accepted outputs.
+  <p>Each timing and memory row has its own bar scale. Sub-labels compare median times and peak RSS against
+    Slimdeer 0.3.1 and, when present, baseline Blood. Standalone runs on one initialized engine.
     Cold lint starts with an empty plugin cache. Plugin savings count each image once after quality checks,
     metadata and the 4 KiB and 10% thresholds. A file can cause warnings in multiple components.</p>
   <section>
     <header>
       <h2>Individual images</h2>
       <label>Compare<select id="metric">
-        <option value="time">Standalone time</option>
+        <option value="time">Standalone time (median)</option>
+        <option value="tail">Standalone time (max round)</option>
+        <option value="speed">Throughput (MP/s)</option>
         <option value="raw">Standalone savings</option>
         <option value="saving">Plugin savings</option>
         <option value="quality">Output quality</option>
@@ -79,7 +83,7 @@
     </header>
     <p id="detail" aria-live="polite"></p>
     <table id="images" aria-label="Image comparison">
-      <thead><tr><th scope="col">Image</th><th scope="col">Slimdeer 0.3.1</th><th scope="col" class="blood">Blood</th><th scope="col" class="ftlc">FTLC pilot</th></tr></thead>
+      <thead id="files-head"></thead>
       <tbody id="files"></tbody>
     </table>
   </section>
@@ -95,91 +99,171 @@
   const bytes = n => n.toLocaleString("en-US") + " B";
   const memory = n => n ? Math.round(n / 1048576).toLocaleString("en-US") + " MiB" : "Unavailable";
   const median = xs => {
-    const sorted = [...xs].sort((a,b) => a-b);
-    return (sorted[Math.floor((xs.length-1)/2)] + sorted[Math.floor(xs.length/2)]) / 2;
+    const sorted = [...xs].sort((a, b) => a - b);
+    return (sorted[Math.floor((xs.length - 1) / 2)] + sorted[Math.floor(xs.length / 2)]) / 2;
   };
-  function line(body, label, cells, max = 0, note) {
+  const labelFor = (r, name) => ({
+    slimdeer: "Slimdeer 0.3.1",
+    baseline: r.baseline ? "Blood (" + r.baseline.short + ")" : "Blood baseline",
+    blood: r.production ? (r.baseline ? "Blood (optimized)" : "Blood") : "Blood pilot",
+    ftlc: "FTLC pilot",
+  }[name] || name);
+  const deltaPct = (cur, ref) => {
+    const pct = ((cur - ref) / ref) * 100;
+    return (pct > 0 ? "+" : "") + pct.toFixed(1) + "%";
+  };
+  function head(el, first, r, engines) {
+    const tr = document.createElement("tr");
+    const th0 = document.createElement("th");
+    th0.scope = "col";
+    th0.textContent = first;
+    tr.append(th0);
+    for (const name of engines) {
+      const th = document.createElement("th");
+      th.scope = "col";
+      th.className = "eng-" + name;
+      th.textContent = labelFor(r, name);
+      tr.append(th);
+    }
+    el.replaceChildren(tr);
+  }
+  function line(body, label, engines, cells, max = 0, note) {
     const tr = body.insertRow();
     const heading = document.createElement("th");
     heading.scope = "row";
     heading.textContent = label;
     tr.append(heading);
     if (note) heading.appendChild(document.createElement("small")).textContent = note;
-    for (const [value, text, sub] of cells) {
+    cells.forEach(([value, text, sub], i) => {
       const cell = tr.insertCell();
+      cell.className = "eng-" + engines[i];
       cell.textContent = text;
-      if (max) cell.style.setProperty("--bar", value / max);
+      if (max > 0) cell.style.setProperty("--bar", value / max);
       if (sub) cell.appendChild(document.createElement("small")).textContent = sub;
-    }
+    });
   }
   function render() {
     const r = run(), rows = selection(r.summary), results = selection(r.results), body = byId("summary");
+    const engines = rows.map(x => x.engine);
+    const baseIdx = engines.indexOf("baseline");
     const rounds = r.runs === 1 ? "One run" : "Median of " + r.runs + " runs";
-    for (const cell of document.querySelectorAll("th.ftlc")) cell.hidden = rows.length < 3;
-    for (const cell of document.querySelectorAll("th.blood")) cell.textContent = r.production ? "Blood" : "Blood pilot";
+    head(byId("summary-head"), "Metric", r, engines);
+    head(byId("files-head"), "Image", r, engines);
     const steps = metric.querySelector("option[value=steps]");
     steps.disabled = steps.hidden = results.some(e => e.data.some(d => !Number.isFinite(d.evaluations)));
     if (steps.disabled && metric.value === "steps") metric.value = "time";
+    const speedOpt = metric.querySelector("option[value=speed]");
+    speedOpt.disabled = speedOpt.hidden = !r.imagePixels;
+    if (speedOpt.disabled && metric.value === "speed") metric.value = "time";
     const build = r.production ? "Blood " + r.build.outputIdentity : "Pilot comparison";
-    byId("host").textContent = [r.cpu, "Node " + r.node, "Oxlint " + r.oxlint, "Plugin " + r.plugin, build, r.date.slice(0,10)].join(" · ");
-    byId("scope").textContent = [rounds, r.components + " components", bytes(r.inputBytes), r.jobs + " worker limit",
-      "Oxlint alone " + time(median(r.baselineMs))].join(" · ");
+    const parts = [r.cpu, "Node " + r.node, "Oxlint " + r.oxlint, "Plugin " + r.plugin, build];
+    if (r.baseline) parts.push("Baseline " + r.baseline.short + " (" + r.baseline.outputIdentity + ")");
+    parts.push(r.date.slice(0, 10));
+    byId("host").textContent = parts.join(" · ");
+    const scopeParts = [rounds, r.components + " components", bytes(r.inputBytes)];
+    if (r.inputPixels) scopeParts.push((r.inputPixels / 1e6).toFixed(2) + " MP");
+    scopeParts.push(r.jobs + " worker limit", "Oxlint alone " + time(median(r.baselineMs)));
+    byId("scope").textContent = scopeParts.join(" · ");
     body.replaceChildren();
-    for (const [label, key] of [["Standalone","standaloneMs"], ["Cold lint","coldMs"], ["Cached lint","cachedMs"], ["One PNG changed","changedMs"]]) {
+    const cmpTime = (values, v, i) => {
+      if (i === 0) return "Reference";
+      const vsSlim = (values[0] / v).toFixed(2) + "× vs Slimdeer";
+      if (baseIdx >= 0 && i !== baseIdx && engines[i] === "blood") {
+        return deltaPct(v, values[baseIdx]) + " vs " + r.baseline.short + " · " + (values[0] / v).toFixed(2) + "× Slim";
+      }
+      return vsSlim;
+    };
+    for (const [label, key, maxKey] of [
+      ["Standalone", "standaloneMs", "standaloneMaxMs"],
+      ["Cold lint", "coldMs", "coldMaxMs"],
+      ["Cached lint", "cachedMs", null],
+      ["One PNG changed", "changedMs", null],
+    ]) {
       const values = rows.map(x => x[key]);
-      line(body, label, values.map((v,i) => [v, time(v), i ? (values[0]/v).toFixed(2) + "×" : "Reference"]), Math.max(...values));
+      const note = maxKey && rows.some(x => x[maxKey] != null) ? "Median (max in parentheses)" : undefined;
+      line(body, label, engines, values.map((v, i) => {
+        const tail = maxKey && rows[i][maxKey] != null && r.runs > 1 ? " (" + time(rows[i][maxKey]) + ")" : "";
+        return [v, time(v) + tail, cmpTime(values, v, i)];
+      }), Math.max(...values), note);
     }
-    const show = (label, format) => line(body, label, rows.map((x,i) => [0,format(x,results[i])]));
-    const savings = (label, values) => line(body, label, values.map(n => [0, bytes(n), (100 * n / r.inputBytes).toFixed(2) + "%"]));
-    show("Peak RSS, standalone", x => memory(x.engineRss));
-    show("Peak RSS, cold lint", x => memory(x.coldRss));
-    show("Usable outputs", (_,result) => result.rawUsable + " / " + r.images.length);
-    show("Median SSIMULACRA2", x => x.score.toFixed(2));
+    if (rows.every(x => x.imageP95Ms != null)) {
+      const p95 = rows.map(x => x.imageP95Ms);
+      line(body, "Per-image latency", engines, rows.map(x => [x.imageP95Ms, "p95 " + time(x.imageP95Ms), "p50 " + time(x.imageP50Ms) + " · max " + time(x.imageMaxMs)]), Math.max(...p95));
+    }
+    if (rows.every(x => x.throughputMPs != null)) {
+      const mps = rows.map(x => x.throughputMPs);
+      line(body, "Standalone throughput", engines, rows.map(x => [x.throughputMPs, x.throughputMPs.toFixed(2) + " MP/s", x.throughputMiBs.toFixed(2) + " MiB/s"]), Math.max(...mps));
+      const coldMps = rows.map(x => x.coldThroughputMPs);
+      line(body, "Cold lint throughput", engines, rows.map(x => [x.coldThroughputMPs, x.coldThroughputMPs.toFixed(2) + " MP/s", ""]), Math.max(...coldMps));
+    }
+    for (const [label, key] of [["Peak RSS, standalone", "engineRss"], ["Peak RSS, cold lint", "coldRss"]]) {
+      const values = rows.map(x => x[key] || 0);
+      const maxVal = Math.max(...values);
+      line(body, label, engines, rows.map((x, i) => {
+        const v = x[key];
+        let sub = "";
+        if (v && baseIdx >= 0 && engines[i] === "blood" && rows[baseIdx][key]) sub = deltaPct(v, rows[baseIdx][key]) + " vs " + r.baseline.short;
+        else if (v && i > 0 && rows[0][key]) sub = deltaPct(v, rows[0][key]) + " vs Slimdeer";
+        return [v || 0, memory(v), sub];
+      }), maxVal);
+    }
+    const show = (label, format) => line(body, label, engines, rows.map((x, i) => [0, format(x, results[i])]));
+    const savings = (label, values) => line(body, label, engines, values.map(n => [0, bytes(n), (100 * n / r.inputBytes).toFixed(2) + "%"]));
+    show("Usable outputs", (_, result) => result.rawUsable + " / " + r.images.length);
+    line(body, "SSIMULACRA2 quality", engines, rows.map(x => [0, x.score == null ? "—" : x.score.toFixed(2),
+      x.meanScore != null ? "mean " + x.meanScore.toFixed(2) + " · min " + x.minHitScore.toFixed(2) : ""]), 0, "Median across usable outputs");
     savings("Standalone savings", results.map(x => x.rawSaved));
     show("Eligible images", x => x.eligible + " / " + r.images.length);
-    show("Lint warnings", x => x.warnings);
+    show("Lint warnings", x => String(x.warnings));
     savings("Plugin savings", rows.map(x => x.saved));
     show("Missed targets", x => String(x.misses));
-    show("Kept originals", (_,result) => String(result.data.filter(d => d.outcome === "original").length));
+    show("Kept originals", (_, result) => String(result.data.filter(d => d.outcome === "original").length));
+    if (rows.some(x => x.failures != null)) show("Failures", x => String(x.failures ?? 0));
     renderImages();
   }
   function renderImages() {
-    const r = run(), engines = selection(r.results), body = byId("files");
+    const r = run(), enginesData = selection(r.results), engines = enginesData.map(e => e.name), body = byId("files");
     const [message, read, format] = {
-      time: ["Median time per image. All bars share one scale.", d => median(d.times), time],
-      raw: ["Bytes saved by the engine alone. Misses and originals count as zero.", (d,i) => ["hit","exact","lossless"].includes(d.outcome) ? r.inputSizes[i] - d.bytes : 0, bytes],
-      saving: ["Reportable bytes saved after metadata and quality checks.", (d,i) => d.plugin.previewHash ? r.inputSizes[i] - d.plugin.compressed : 0, bytes],
+      time: ["Median time per image across rounds. All bars share one scale.", d => median(d.times), time],
+      tail: ["Slowest round time per image. All bars share one scale.", d => Math.max(...d.times), time],
+      speed: ["Standalone throughput per image in megapixels per second.", (d, i) => (r.imagePixels[i] / 1e6) / (median(d.times) / 1000), n => n.toFixed(2) + " MP/s"],
+      raw: ["Bytes saved by the engine alone. Misses and originals count as zero.", (d, i) => ["hit", "exact", "lossless"].includes(d.outcome) ? r.inputSizes[i] - d.bytes : 0, bytes],
+      saving: ["Reportable bytes saved after metadata and quality checks.", (d, i) => d.plugin.previewHash ? r.inputSizes[i] - d.plugin.compressed : 0, bytes],
       quality: ["SSIMULACRA2 on decoded standalone output. Automatic targets may differ.", d => d.score, n => n.toFixed(3)],
       goal: ["Standalone targets to two decimal places. Automatic quality can vary by engine.", d => d.target, n => n.toFixed(2)],
       steps: ["Candidate scores reported by each standalone engine.", d => d.evaluations, n => String(n)]
     }[metric.value];
     byId("detail").textContent = message + " Largest differences first.";
-    const items = r.images.map((name,i) => {
-      const values = engines.map(e => read(e.data[i],i));
-      return {name,i,values,delta:Math.max(...values) - Math.min(...values)};
-    }).sort((a,b) => b.delta - a.delta);
+    const items = r.images.map((name, i) => {
+      const values = enginesData.map(e => read(e.data[i], i));
+      return { name, i, values, delta: Math.max(...values) - Math.min(...values) };
+    }).sort((a, b) => b.delta - a.delta);
     const max = ["quality", "goal"].includes(metric.value) ? 0 : Math.max(...items.flatMap(row => row.values));
     body.replaceChildren();
-    for (const {name,i,values} of items) {
-      const cells = values.map((v,j) => {
-        const d = engines[j].data[i];
+    for (const { name, i, values } of items) {
+      const cells = values.map((v, j) => {
+        const d = enginesData[j].data[i];
         const outcome = metric.value === "saving" ? d.plugin.outcome : d.outcome;
         return [v, format(v), outcome === "hit" ? "" : outcome];
       });
       const project = r.size === "trials" ? name.split("/")[0] + " · " : "";
-      line(body, name.split("/").at(-1), cells, max, project + bytes(r.inputSizes[i]));
+      const mp = r.imagePixels ? " · " + (r.imagePixels[i] / 1e6).toFixed(2) + " MP" : "";
+      line(body, name.split("/").at(-1), engines, cells, max, project + bytes(r.inputSizes[i]) + mp);
     }
   }
   function choose() {
     const prev = target.value;
     const targets = [...new Set(run().summary.map(x => String(x.target)))];
-    target.replaceChildren(...targets.map(t => new Option(t === "auto" ? "Automatic" : t, t)));
+    target.replaceChildren(...targets.map(t => new Option(t === "auto" ? "Automatic" : "Target " + t, t)));
     if (targets.includes(prev)) target.value = prev;
     render();
   }
-  runs.forEach((r,i) => {
-    const label = r.size === "trials" ? "Public projects" : r.size[0].toUpperCase() + r.size.slice(1) + " app";
-    const suffix = runs.some(other => other.size === r.size) ? " · " + (r.production ? "Blood " + r.build.outputIdentity : "Pilots") : "";
+  runs.forEach((r, i) => {
+    const label = {
+      trials: "Public projects",
+      extended: "Extended unseen corpus",
+    }[r.size] || (r.size[0].toUpperCase() + r.size.slice(1) + " app");
+    const suffix = runs.filter(other => other.size === r.size).length > 1 ? " · " + (r.production ? "Blood " + r.build.outputIdentity : "Pilots") : "";
     dataset.add(new Option(label + " · " + r.images.length + " images" + suffix, String(i)));
   });
   dataset.onchange = choose;

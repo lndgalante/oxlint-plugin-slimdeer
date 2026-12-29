@@ -4,22 +4,29 @@ The CLI, Oxlint and ESLint rule, review page and [JavaScript API](../docs/api.md
 
 | Component | Responsibility | Source |
 | --- | --- | --- |
-| `blood.wasm` | Chooses the target and the candidate files, builds palettes, remaps pixels, distributes quantization error, searches encoder settings and selects the result | [Blood sources](../scripts/engine/blood) |
-| `codecs.wasm` | Decodes, scores with SSIMULACRA2, encodes PNG, APNG, JPEG, WebP and AVIF, and optimizes PNGs | [Codec adapter](../scripts/engine/codecs) and [slimdeer v0.3.1](https://github.com/heydeer/slimdeer/tree/38ce560d4ac3016118799db8499487433bfd5d9b) |
-| Node host | Transfers pixels and candidates, validates the result, restores metadata and manages workers | [WebAssembly interface](../src/blood.js), [engine](../src/engine.js), [metadata](../src/marker.js), [worker](../src/worker.js) |
+| `blood.wasm` | Chooses the target and candidate files, builds palettes, remaps pixels, distributes quantization error, searches encoder settings and selects the result | [Blood sources](../scripts/engine/blood) |
+| `codecs.wasm` | Decodes, scores with streaming SIMD128 SSIMULACRA2, encodes PNG, APNG, JPEG, WebP and AVIF, and optimizes PNGs | [Codec adapter](../scripts/engine/codecs) and [slimdeer v0.3.1](https://github.com/heydeer/slimdeer/tree/38ce560d4ac3016118799db8499487433bfd5d9b) |
+| Node host | Transfers pixels and candidates, validates outputs, restores metadata and schedules worker threads | [WebAssembly interface](../src/blood.js), [engine](../src/engine.js), [metadata](../src/marker.js), [batch pool](../src/batch.js), [worker](../src/worker.js) |
 
-The codec adapter uses the underlying codec and scorer routines directly. Blood makes the search decisions. The original wasm-bindgen compressor and the FTLC prototype live in the [benchmark directory](../bench/engines). Neither is loaded by the plugin.
+The codec adapter uses the underlying codec and scorer routines directly. Blood makes every compression and search decision. The original wasm-bindgen compressor and the FTLC prototype live in the [benchmark directory](../bench/engines). Neither is loaded by the plugin.
 
 ## How selection works
 
-- PNG and APNG share one palette across frames. Blood first checks for at most 256 exact colors. Images with more colors use a histogram of colors composited over gray with alpha as a separate dimension. The engine splits regions by weighted variance, refines their centers, and compares remappings with different amounts of error diffusion. Repeated pixels retain their index across adjacent frames. Animation quality is the worst frame’s score. The [APNG patch](../scripts/engine/codecs/apng.patch) preserves separate delays even when two indexed frames end up identical.
+- PNG and APNG share one palette across frames. Blood first checks for at most 256 exact colors using run-length skipping. Images with more colors build a histogram of colors composited over middle gray with alpha as a separate dimension, allocating the translucent bin table only when non-opaque pixels appear. The engine splits regions by weighted variance, refines centers with `i64` Lloyd passes, and compares remappings across error-diffusion strengths. Repeated pixels keep their index across adjacent frames. Animation quality is the worst frame’s score. The [APNG patch](../scripts/engine/codecs/apng.patch) keeps separate frame delays even when two indexed frames end up identical.
+- Nearest-color lookup during both Lloyd refinement and remapping sorts the palette by a weighted linear projection key (`2r + 5g + b + 4a`), precomputes a 385-entry jump table and per-entry Voronoi safety radii, and uses exact Cauchy–Schwarz bounds with lowest-index tie-breaking. Remapping reuses a stamp-invalidated 256 KiB lookup cache across candidates instead of allocating and zeroing a table per trial.
+- Candidate PNG size probes use a fast single-pass `oxipng::RawImage` (`NONE` filter + `libdeflater` level 4) directly from `(palette, indices)`. Exact palettes skip redundant scoring by passing `(palette, indices)` directly to `sd_encode`. Only the winning PNG runs full `oxipng -o 2` optimization directly from the saved `(palette, indices)` without re-inflating a candidate PNG.
 - For automatic PNG quality the first full palette supplies the initial score. JPEG quality starts from the pixel count. The automatic target stays between 70 and 90. An explicit target can range from 0 to 100. Quality is compared to the requested value using the reported three-decimal score.
-- The initial histogram gives less weight to the most frequent colors so that small details get a share of the palette. When a full palette misses a lossy target on flat artwork, Blood makes one more attempt with the actual color counts.
+- The initial histogram gives less weight to the most frequent colors so small details get a share of the palette. When a full palette misses a lossy target on flat artwork, Blood makes one more attempt with the actual color counts.
 - Blood tries lossless PNG optimization when the palette misses, grows, or competes with a smooth gradient. It keeps a genuinely smaller lossless file over a miss. The 8-bit search cannot promise exact preservation of a 16-bit input’s low bits.
-- The rate search brackets the target, refines the estimate and then bisects. JPEG quality starts at 1. WebP compares lossy VP8 to indexed and full-color VP8L for PNG inputs. AVIF compares settings for small images and uses a fast first pass on larger ones. AVIF scoring uses the encoder’s reconstruction. These searches are bounded heuristics and can miss a smaller qualifying file.
+- Rate search brackets the target with measured secant slopes, switches to Illinois-damped regula falsi inside the bracket, and bisects after six steps so flat plateaus converge quickly. JPEG probes with fast baseline encoding (skipping ICC and EXIF copies) and switches to progressive mozjpeg once the bracket narrows (`hi - lo <= 3`) or for final verification, stepping up at most twice if progressive trellis shifts a score slightly below target. WebP compares lossy VP8 to indexed and full-color VP8L for PNG inputs and scores indexed palettes directly without expanding RGBA. AVIF compares settings for small images, scouts at speed 8 on larger ones, and deduplicates qualities that map to the same libaom `(setting, color_q, alpha_q)`. AVIF scoring uses the encoder’s reconstruction. These searches are bounded heuristics and can miss a smaller qualifying file.
+- Perceptual scoring runs a bit-exact cascaded row-streaming WebAssembly SIMD128 SSIMULACRA2 implementation ([ssim_stream.rs](../scripts/engine/codecs/ssim_stream.rs)). It skips zero-weight `(channel, scale)` pairs, accepts zero-copy `Rgb`, `Gray`, `Rgba` and `Indexed` inputs (with 256-entry LUTs), uses interleaved 3-channel SIMD cube-roots, L1-tiled horizontal IIR blur, duplicate-row copy skipping, and 4-row vertical SIMD blur. Multi-trial searches cache sparse per-pixel reference data (`~32 B/px` opaque, `~64 B/px` alpha) capped at 800 MiB (160 MiB for multi-frame APNG), falling back automatically to pure ~14 MiB streaming on huge inputs and one-off verifications.
 - The plugin compares WebP and AVIF copies with a same-format shrink at matched quality. Its threshold checks include the metadata and marker that a shrink would write. See [what the rule skips](../docs/rules/compressible-image.md#what-it-skips) and [format limits](../docs/webp-avif.md#images-left-out).
 
-The coordinator compiles lazily and shares immutable modules. A worker owns separate instances and memories for search and codecs. The codec module has no imports. Blood imports only the callbacks checked by [the manifest](../scripts/engine/manifest.js). Neither module uses WASI. If a call traps, the pool retires the worker and retries the job once on a fresh worker. A repeated failure counts for that run only. Use `--jobs 1` to reduce concurrent memory use.
+## Memory and worker scheduling
+
+The coordinator compiles lazily and shares immutable modules. A worker owns separate instances and memories for search and codecs. The codec module has no imports. Blood imports only the eight callbacks checked by [the manifest](../scripts/engine/manifest.js). Neither module uses WASI, and builds use standard portable `wasm32-unknown-unknown` + `simd128` (no relaxed SIMD or threads).
+
+The [batch pool](../src/batch.js) starts with the smallest job so the first result lands quickly, then schedules remaining jobs by pixel work (`width × height × frames`) largest-first while keeping conservative memory budgets so high-resolution photos and diagrams do not starve the tail or spike RSS. If a call traps, the pool retires the worker and retries the job once on a fresh worker. A repeated failure counts for that run only. Use `--jobs 1` to reduce concurrent memory use.
 
 ## The cache's identity
 
@@ -35,12 +42,13 @@ From a repository checkout with its development dependencies installed, run the 
 node scripts/check-engine.js
 node --test test/engine-output.test.js test/blood.test.js test/engine-convert.test.js
 npm test
+npm run lint
 npm run check:package
 ```
 
-The first command checks the manifest, WebAssembly imports, required exports and cache identity. Tests pin encoded bytes and scores, reopen final outputs in a separate codec instance, check animation and transparency, and exercise worker recovery under a constrained heap. The package check installs a local tarball into an isolated project.
+The first command checks the manifest, WebAssembly imports, required exports and cache identity. Tests pin encoded bytes and scores, reopen final outputs in a separate codec instance, exercise extreme image dimensions and malformed inputs, check animation, metadata and transparency, verify cross-worker determinism, and test worker recovery under a constrained 38.4 MiB heap. The package check installs a local tarball into an isolated project.
 
-For a separate decoder check, run `npm run check:codecs` with FFmpeg on your path (tested with 9.1 and libdav1d). It compares lossless pixels across PNG, APNG and WebP, decodes a photo and checks AVIF color and the auxiliary alpha stream. This is an optional development check. The plugin needs no FFmpeg installation.
+For a separate decoder check, run `npm run check:codecs` (or `node bench/engines/verify-ffmpeg.js` across the benchmark corpora) with FFmpeg on your path (tested with 9.1 and libdav1d). It compares lossless pixels across PNG, APNG and WebP, checks APNG frame delays, decodes JPEGs and checks AVIF color and the auxiliary alpha stream. This is an optional development check. The plugin needs no FFmpeg installation.
 
 ## Build and compare
 
@@ -54,7 +62,7 @@ node scripts/build-engine.js --output /tmp/slimdeer-engine-build
 
 Both commands compare the rebuilt files with this directory. The [engine workflow](../.github/workflows/engine.yml) runs the same comparison on changes to the implementation.
 
-To change the engine, edit the source or pins and run `node scripts/build-engine.js --install`. Installation requires byte-identical builds. Inspect changed fixtures, verify scores against the final files and rerun the package tests. The [benchmark guide](../bench/engines/README.md) includes the reference engine, test images, timings and memory measurements.
+To change the engine, edit the source or pins and run `node scripts/build-engine.js --install`. Installation requires byte-identical builds. Inspect changed fixtures, verify scores against the final files and rerun the package tests. The [benchmark guide](../bench/engines/README.md) includes the reference engine, baseline comparison, extended unseen corpus, timings and memory measurements.
 
 Blood is [early pre-alpha](https://blood-lang.org/). Keep the verified compiler pin until a replacement passes the same checks. For a rollback, restore the last verified engine, runtime, manifest and cache identity together, or pin the previous plugin release in the consuming project. Never mix one release’s search module with another release’s codec module.
 

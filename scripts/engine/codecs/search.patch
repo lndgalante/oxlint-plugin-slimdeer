@@ -1,0 +1,54 @@
+--- a/src/search.rs
++++ b/src/search.rs
+@@ -252,36 +252,38 @@
+ 
+ /// One-off score of `distorted` against `source` (slimdeer --score), with the same small-image rule.
+ pub fn score(source: &[RGBA], distorted: &[RGBA], w: usize, h: usize) -> Result<f64, BoxError> {
+-    Scorer::new(source, w, h)?.score(distorted)
++    crate::ssim_stream::score_pair(
++        crate::ssim_stream::ImageInput::Rgba(source),
++        crate::ssim_stream::ImageInput::Rgba(distorted),
++        w,
++        h,
++    )
+ }
+ 
+ /// Scores any number of versions of one image against it as the search does (small images
+ /// enlarged, a lean reference for large ones), with its reference built once: WebP's candidates.
+ pub struct Scorer {
+-    reference: Ssimulacra2Reference,
+-    w: usize,
+-    h: usize,
+-    factor: usize,
++    inner: crate::ssim_stream::StreamScorer,
+ }
+ 
+ impl Scorer {
+     pub fn new(source: &[RGBA], w: usize, h: usize) -> Result<Self, BoxError> {
+-        let factor = enlargement(w, h);
+-        let bytes = enlarged_bytes(source, w, h, factor);
+-        let reference = new_reference(&slice(&bytes, w * factor, h * factor, is_opaque(source))?)?;
+-        Ok(Scorer { reference, w, h, factor })
++        let owned = crate::ssim_stream::OwnedImage::from_rgba(source);
++        Ok(Scorer { inner: crate::ssim_stream::StreamScorer::new(owned, w, h)? })
+     }
+ 
+     /// The pixels each scoring compares: the image's, enlarged if small.
+     pub fn scored_pixels(&self) -> usize {
+-        self.w * self.h * self.factor * self.factor
++        self.inner.scored_pixels()
+     }
+ 
+     pub fn score(&self, distorted: &[RGBA]) -> Result<f64, BoxError> {
+-        let (w, h) = (self.w * self.factor, self.h * self.factor);
+-        let bytes = enlarged_bytes(distorted, self.w, self.h, self.factor);
+-        Ok(self.reference.compare_with_config(&slice(&bytes, w, h, is_opaque(distorted))?, &ssim_config())?)
++        self.inner.score_input(crate::ssim_stream::ImageInput::Rgba(distorted))
+     }
++
++    pub(crate) fn score_indexed(&self, palette: &[RGBA], indices: &[u8]) -> Result<f64, BoxError> {
++        self.inner.score_input(crate::ssim_stream::ImageInput::Indexed { palette, indices })
++    }
+ }
+ 
+ fn is_opaque(pixels: &[RGBA]) -> bool {

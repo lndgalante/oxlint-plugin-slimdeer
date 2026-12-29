@@ -6,6 +6,8 @@ priv struct Best {
     bytes: u32 = 0
     outcome: u32 = MISS
     vp8l: u32 = 0
+    q: u32 = 0
+    prog: u32 = 0
 }
 
 // Prefer the smallest file that reaches the target. If nothing reaches
@@ -15,9 +17,10 @@ priv fn better(best: Best, score: f64, length: u32, target: f64) -> bool {
     best.score < target || length < best.bytes || (length == best.bytes && score > best.score)
 }
 
-// Encode a single candidate at a time to bound memory. The first five
-// updates use the measured slope or a prior. Bisect after that so even a
-// completely flat response reaches adjacent bounds in at most 13 trials.
+// Encode a single candidate at a time to bound memory. Use measured secant
+// slopes across all codecs until the target is bracketed, then interpolate
+// with Illinois damping and bisect after seven steps so even flat plateaus
+// converge quickly.
 priv fn bracket(mut best: Best, mode: u32, setting: u32, size: u32, target: f64, start: i32) -> i32 needs { Codec } {
     let jpeg = mode == 1
     // Quality zero is invalid for mozjpeg. WebP and AVIF can use it.
@@ -30,19 +33,40 @@ priv fn bracket(mut best: Best, mode: u32, setting: u32, size: u32, target: f64,
     let steps: u32 = 0
     let previous: i32 = -1
     let last: f64 = 0.0
+    let stale_lo: u32 = 0
+    let stale_hi: u32 = 0
     while hi - lo > 1 {
-        let score = Codec.trial(q.to_u32(), setting)
+        // For JPEG, switch from fast baseline probes to final progressive encoding
+        // once the bracket narrows to <= 3 and the probe is predicted to clear the
+        // target, avoiding a duplicate encode+decode+score of the winning quality.
+        let trial_set = if jpeg && setting == 0 && hi - lo <= 3 && lo != bottom && hi <= 100 {
+            let pred = low + (high - low) * (q - lo).to_f64() / (hi - lo).to_f64()
+            if best.prog == 1 || pred >= target - 0.35 { 1u32 } else { 0u32 }
+        } else {
+            setting
+        }
+        let score = Codec.trial(q.to_u32(), trial_set)
         let length = Codec.size()
         if better(best, score, length, target) {
-            best = Best { score, bytes: length, outcome: if score >= target { HIT } else { MISS } }
+            best = Best {
+                score,
+                bytes: length,
+                outcome: if score >= target { HIT } else { MISS },
+                q: q.to_u32(),
+                prog: trial_set,
+            }
             Codec.save()
         }
         if score >= target {
             hi = q
             high = score
+            stale_lo += 1
+            stale_hi = 0
         } else {
             lo = q
             low = score
+            stale_hi += 1
+            stale_lo = 0
         }
         // If a lossless palette is already less than half the first
         // lossy candidate, try the lowest quality before refining. Stop
@@ -50,23 +74,42 @@ priv fn bracket(mut best: Best, mode: u32, setting: u32, size: u32, target: f64,
         let much_larger = best.vp8l == 1 && length.to_f64() >= 2.0 * best.bytes.to_f64()
         if much_larger && score < target { break }
         if best.vp8l == 1 && q == 0 && length.to_f64() >= 1.1 * best.bytes.to_f64() { break }
-        if jpeg && length >= size && score < target { break }
+        if jpeg && length.to_f64() >= size.to_f64() * 1.20 && score < target { break }
         if hi - lo <= 1 { break }
         steps += 1
+        let bracketed = lo != bottom && hi <= 100
         let estimate = if much_larger && steps == 1 {
             0.0
-        } else if steps > 5 {
-            ((hi + lo) / 2).to_f64()
-        } else if lo != bottom && hi <= 100 {
-            lo.to_f64() + (target - low) * (hi - lo).to_f64() / (high - low)
+        } else if bracketed {
+            if steps > 6 || high <= low {
+                ((hi + lo) / 2).to_f64()
+            } else {
+                // Illinois damping prevents one-sided regula falsi stalls.
+                let eff_low = if stale_lo >= 2 { target - (target - low) * 0.5 } else { low }
+                let eff_high = if stale_hi >= 2 { target + (high - target) * 0.5 } else { high }
+                lo.to_f64() + (target - eff_low) * (hi - lo).to_f64() / (eff_high - eff_low)
+            }
         } else {
             let slope = if jpeg && q >= 78 { 1.2 } else if mode >= 4 { 0.6 } else { 0.55 }
-            // WebP's response to a quality step varies widely by image.
-            if (mode == 2 || mode == 3) && previous >= 0 {
+            if previous >= 0 && q != previous {
                 let measured = (score - last) / (q - previous).to_f64()
-                if measured > 0.0 { slope = measured.clamp(0.12, 1.5) }
+                if measured > 0.02 {
+                    slope = measured.clamp(0.10, 2.0)
+                } else {
+                    // Flat plateau: step aggressively to find a bracket.
+                    slope = 0.08
+                }
             }
-            q.to_f64() + (target - score) / slope
+            let raw = q.to_f64() + (target - score) / slope
+            // Cap single unbracketed jumps so a tiny measured slope cannot
+            // overshoot wildly, while guaranteeing logarithmic progress.
+            if score >= target {
+                let floor_step = ((hi + lo) / 2).to_f64()
+                raw.max(floor_step)
+            } else {
+                let ceil_step = ((hi + lo) / 2).to_f64()
+                raw.min(ceil_step)
+            }
         }
         previous = q
         last = score
@@ -78,7 +121,34 @@ priv fn bracket(mut best: Best, mode: u32, setting: u32, size: u32, target: f64,
 priv fn rate(mode: u32, pixels: u32, size: u32, target: f64, mut best: Best) needs { Codec } {
     if mode == 1 {
         let _ = bracket(mut best, mode, 0, size, target, (target + 2.5).to_i32())
-        if best.bytes >= size { best = Best { outcome: ORIGINAL, score: 100.0, bytes: size } }
+        if best.q > 0 && best.prog == 1 {
+            if best.bytes >= size {
+                best = Best { outcome: ORIGINAL, score: 100.0, bytes: size }
+            }
+        } else if best.q > 0 && best.bytes.to_f64() < size.to_f64() * 1.20 {
+            let q = best.q
+            let final_best = Best {}
+            // Re-encode the winning quality progressively and verify its exact score.
+            // If progressive trellis quantization nudged the score slightly below
+            // target, step up (at most twice) so hits always clear the target.
+            for _: u32 in 0..3 {
+                let score = Codec.trial(q, 1)
+                let length = Codec.size()
+                if better(final_best, score, length, target) {
+                    final_best = Best { score, bytes: length, outcome: if score >= target { HIT } else { MISS }, q, prog: 1 }
+                    Codec.save()
+                }
+                if score >= target || q >= 100 || best.outcome != HIT { break }
+                q += 1
+            }
+            if final_best.bytes < size {
+                best = final_best
+            } else {
+                best = Best { outcome: ORIGINAL, score: 100.0, bytes: size }
+            }
+        } else {
+            best = Best { outcome: ORIGINAL, score: 100.0, bytes: size }
+        }
     } else if mode >= 4 {
         // Search directly at 10-bit speed 4 on small images, then compare
         // screen content tools, 8-bit and speed 2 near that quality. On
