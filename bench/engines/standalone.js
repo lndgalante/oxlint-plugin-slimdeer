@@ -10,7 +10,7 @@ import { THRESHOLDS } from "../../src/options.js";
 import { hash, root } from "./lab.js";
 
 const { name, plugin, production, verifier, target, files } = JSON.parse(readFileSync(0, "utf8"));
-const isBlood = production && (name === "blood" || name === "baseline");
+const isBlood = production && (name === "blood" || name === "baseline" || name.startsWith("baseline-") || name === "zerolang");
 const legacy = !isBlood;
 const profile = legacy && name !== "slimdeer" ? { coreMs: 0 } : null;
 let engine, current, legacyModule, bloodModules, bloodApi;

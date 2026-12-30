@@ -10,11 +10,13 @@
     --line: color-mix(in srgb, CanvasText 14%, Canvas);
     --muted: color-mix(in srgb, CanvasText 70%, Canvas);
     --slimdeer: light-dark(#556379, #a9b8d3);
+    --historical: light-dark(#7d5a8a, #cfa6e0);
     --baseline: light-dark(#8a5a14, #ebb562);
     --blood: light-dark(#b0422a, #ff9276);
     --ftlc: light-dark(#00786d, #5ad6c5);
+    --zerolang: light-dark(#2b5ea7, #7cb2ff);
   }
-  body { margin: auto; max-width: 1080px; padding: clamp(12px, 4vw, 44px); }
+  body { margin: auto; max-width: 1240px; padding: clamp(12px, 4vw, 44px); }
   h1, h2, p { margin: 0; }
   h1 { font-size: clamp(24px, 4vw, 36px); letter-spacing: -.035em; line-height: 1.14; }
   h2 { font-size: 19px; letter-spacing: -.02em; }
@@ -29,12 +31,14 @@
   @media (pointer: coarse) { select { font-size: 16px; min-height: 44px; } }
   table { width: 100%; table-layout: fixed; border-collapse: collapse; font-variant-numeric: tabular-nums; }
   td, th { border-bottom: 1px solid var(--line); text-align: right; padding: 10px 8px; overflow-wrap: anywhere; }
-  th:first-child { width: 28%; padding-left: 0; text-align: left; }
+  th:first-child { width: 22%; padding-left: 0; text-align: left; }
   th { font-weight: 550; }
   .eng-slimdeer { --ink: var(--slimdeer); }
+  [class^="eng-baseline-"] { --ink: var(--historical); }
   .eng-baseline { --ink: var(--baseline); }
   .eng-blood { --ink: var(--blood); }
   .eng-ftlc { --ink: var(--ftlc); }
+  .eng-zerolang { --ink: var(--zerolang); }
   thead th { color: var(--ink, var(--muted)); }
   td { position: relative; }
   td::after { content: ""; position: absolute; left: 8px; width: calc((100% - 16px) * var(--bar, 0));
@@ -102,12 +106,16 @@
     const sorted = [...xs].sort((a, b) => a - b);
     return (sorted[Math.floor((xs.length - 1) / 2)] + sorted[Math.floor(xs.length / 2)]) / 2;
   };
-  const labelFor = (r, name) => ({
-    slimdeer: "Slimdeer 0.3.1",
-    baseline: r.baseline ? "Blood (" + r.baseline.short + ")" : "Blood baseline",
-    blood: r.production ? (r.baseline ? "Blood (optimized)" : "Blood") : "Blood pilot",
-    ftlc: "FTLC pilot",
-  }[name] || name);
+  const labelFor = (r, name) => {
+    if (name.startsWith("baseline-")) return "Blood (" + name.slice(9) + ")";
+    return {
+      slimdeer: "Slimdeer 0.3.1",
+      baseline: r.baseline ? "Blood (" + r.baseline.short + ")" : "Blood baseline",
+      blood: r.production ? (r.baseline ? "Blood (optimized)" : "Blood") : "Blood pilot",
+      ftlc: "FTLC pilot",
+      zerolang: r.zerolang ? "Zerolang " + r.zerolang.version : "Zerolang",
+    }[name] || name;
+  };
   const deltaPct = (cur, ref) => {
     const pct = ((cur - ref) / ref) * 100;
     return (pct > 0 ? "+" : "") + pct.toFixed(1) + "%";
@@ -157,7 +165,9 @@
     if (speedOpt.disabled && metric.value === "speed") metric.value = "time";
     const build = r.production ? "Blood " + r.build.outputIdentity : "Pilot comparison";
     const parts = [r.cpu, "Node " + r.node, "Oxlint " + r.oxlint, "Plugin " + r.plugin, build];
+    if (r.historical?.length) parts.push("Historical " + r.historical.map(h => h.short).join(", "));
     if (r.baseline) parts.push("Baseline " + r.baseline.short + " (" + r.baseline.outputIdentity + ")");
+    if (r.zerolang) parts.push("Zerolang " + r.zerolang.version + " (" + r.zerolang.outputIdentity + ")");
     parts.push(r.date.slice(0, 10));
     byId("host").textContent = parts.join(" · ");
     const scopeParts = [rounds, r.components + " components", bytes(r.inputBytes)];
@@ -168,7 +178,7 @@
     const cmpTime = (values, v, i) => {
       if (i === 0) return "Reference";
       const vsSlim = (values[0] / v).toFixed(2) + "× vs Slimdeer";
-      if (baseIdx >= 0 && i !== baseIdx && engines[i] === "blood") {
+      if (baseIdx >= 0 && i !== baseIdx && (engines[i] === "blood" || engines[i] === "zerolang")) {
         return deltaPct(v, values[baseIdx]) + " vs " + r.baseline.short + " · " + (values[0] / v).toFixed(2) + "× Slim";
       }
       return vsSlim;
@@ -202,7 +212,7 @@
       line(body, label, engines, rows.map((x, i) => {
         const v = x[key];
         let sub = "";
-        if (v && baseIdx >= 0 && engines[i] === "blood" && rows[baseIdx][key]) sub = deltaPct(v, rows[baseIdx][key]) + " vs " + r.baseline.short;
+        if (v && baseIdx >= 0 && (engines[i] === "blood" || engines[i] === "zerolang") && rows[baseIdx][key]) sub = deltaPct(v, rows[baseIdx][key]) + " vs " + r.baseline.short;
         else if (v && i > 0 && rows[0][key]) sub = deltaPct(v, rows[0][key]) + " vs Slimdeer";
         return [v || 0, memory(v), sub];
       }), maxVal);

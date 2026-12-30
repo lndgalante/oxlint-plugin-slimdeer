@@ -380,13 +380,6 @@ fn lin_row_to_xyb(lin: &[&[f32]; 3], dst: [&mut [f32]; 3], w: usize) {
         let y_ptr = dst[1].as_mut_ptr().add(PAD);
         let bb_ptr = dst[2].as_mut_ptr().add(PAD);
 
-        let mut prev_r = i32x4_splat(0);
-        let mut prev_g = i32x4_splat(0);
-        let mut prev_b = i32x4_splat(0);
-        let mut prev_x = f32x4_splat(0.0);
-        let mut prev_y = f32x4_splat(0.0);
-        let mut prev_bb = f32x4_splat(0.0);
-
         let mut i = 0usize;
         let w4 = w & !3;
         while i < w4 {
@@ -396,13 +389,16 @@ fn lin_row_to_xyb(lin: &[&[f32]; 3], dst: [&mut [f32]; 3], w: usize) {
 
             if i > 0
                 && !v128_any_true(v128_or(
-                    v128_or(v128_xor(rv, prev_r), v128_xor(gv, prev_g)),
-                    v128_xor(bv, prev_b),
+                    v128_or(
+                        v128_xor(rv, v128_load(r_ptr.add(i - 4) as *const v128)),
+                        v128_xor(gv, v128_load(g_ptr.add(i - 4) as *const v128)),
+                    ),
+                    v128_xor(bv, v128_load(b_ptr.add(i - 4) as *const v128)),
                 ))
             {
-                v128_store(x_ptr.add(i) as *mut v128, prev_x);
-                v128_store(y_ptr.add(i) as *mut v128, prev_y);
-                v128_store(bb_ptr.add(i) as *mut v128, prev_bb);
+                v128_store(x_ptr.add(i) as *mut v128, v128_load(x_ptr.add(i - 4) as *const v128));
+                v128_store(y_ptr.add(i) as *mut v128, v128_load(y_ptr.add(i - 4) as *const v128));
+                v128_store(bb_ptr.add(i) as *mut v128, v128_load(bb_ptr.add(i - 4) as *const v128));
                 i += 4;
                 continue;
             }
@@ -440,12 +436,6 @@ fn lin_row_to_xyb(lin: &[&[f32]; 3], dst: [&mut [f32]; 3], w: usize) {
             v128_store(y_ptr.add(i) as *mut v128, oy);
             v128_store(bb_ptr.add(i) as *mut v128, ob);
 
-            prev_r = rv;
-            prev_g = gv;
-            prev_b = bv;
-            prev_x = ox;
-            prev_y = oy;
-            prev_bb = ob;
             i += 4;
         }
         while i < w {
@@ -852,6 +842,309 @@ unsafe fn horiz_blur_2rows<const HAS_B: bool>(
     }
 }
 
+
+/// Horizontal FastGaussian across 4 rows in parallel (two interleaved `f64x2` row-pairs),
+/// matching `horiz_blur_2rows` / `fast-ssim2` bit-for-bit while hiding the 2-FMA
+/// loop-carried recurrence latency with 2× ILP and sharing all polynomial constants.
+#[cfg(target_arch = "wasm32")]
+#[inline]
+unsafe fn horiz_blur_4rows_exact<const HAS_B: bool, const WRITE_FOURTH: bool>(
+    gc: &GaussCoeffs,
+    a0: &[f32],
+    a1: &[f32],
+    a2: &[f32],
+    a3: &[f32],
+    b0: &[f32],
+    b1: &[f32],
+    b2: &[f32],
+    b3: &[f32],
+    op0: *mut f32,
+    op1: *mut f32,
+    op2: *mut f32,
+    op3: *mut f32,
+    w: usize,
+) {
+    let zero = f64x2_splat(0.0);
+    let zero_f = f32x4_splat(0.0);
+    let (mut p0a, mut q0a) = (zero, zero);
+    let (mut p0b, mut q0b) = (zero, zero);
+    let (mut p1a, mut q1a) = (zero, zero);
+    let (mut p1b, mut q1b) = (zero, zero);
+    let (mut p2a_f, mut q2a_f) = (zero_f, zero_f);
+    let (mut p2b_f, mut q2b_f) = (zero_f, zero_f);
+
+    let n2_0 = f64x2_splat(gc.n2[0]);
+    let n2_1 = f64x2_splat(gc.n2[1]);
+    let n2_2 = f64x2_splat(gc.n2[2]);
+    let n2_2_f = f32x4_splat(gc.n2[2] as f32);
+    let nd1_0 = f64x2_splat(gc.neg_d1[0]);
+    let nd1_1 = f64x2_splat(gc.neg_d1[1]);
+    let neg_one = f64x2_splat(-1.0);
+
+    let ap0 = a0.as_ptr();
+    let ap1 = a1.as_ptr();
+    let ap2 = a2.as_ptr();
+    let ap3 = a3.as_ptr();
+    let bp0 = b0.as_ptr();
+    let bp1 = b1.as_ptr();
+    let bp2 = b2.as_ptr();
+    let bp3 = b3.as_ptr();
+
+    let w_i = w as isize;
+    let first_aligned = 8isize.min(w_i);
+
+    macro_rules! scalar_col {
+        ($n:expr) => {{
+            let loff = (6 + $n) as usize;
+            let roff = (16 + $n) as usize;
+            let s0 = if HAS_B { *ap0.add(loff) * *bp0.add(loff) + *ap0.add(roff) * *bp0.add(roff) } else { *ap0.add(loff) + *ap0.add(roff) };
+            let s1 = if HAS_B { *ap1.add(loff) * *bp1.add(loff) + *ap1.add(roff) * *bp1.add(roff) } else { *ap1.add(loff) + *ap1.add(roff) };
+            let s2 = if HAS_B { *ap2.add(loff) * *bp2.add(loff) + *ap2.add(roff) * *bp2.add(roff) } else { *ap2.add(loff) + *ap2.add(roff) };
+            let s3 = if HAS_B { *ap3.add(loff) * *bp3.add(loff) + *ap3.add(roff) * *bp3.add(roff) } else { *ap3.add(loff) + *ap3.add(roff) };
+            let sa = f64x2(s0 as f64, s1 as f64);
+            let sb = f64x2(s2 as f64, s3 as f64);
+
+            let v0a = fma_d2(neg_one, q0a, mul_f32_d2(sa, n2_0));
+            let v0b = fma_d2(neg_one, q0b, mul_f32_d2(sb, n2_0));
+            q0a = p0a; q0b = p0b;
+            let y0af = fma_d2_to_f32(nd1_0, p0a, v0a);
+            let y0bf = fma_d2_to_f32(nd1_0, p0b, v0b);
+            p0a = f64x2_promote_low_f32x4(y0af);
+            p0b = f64x2_promote_low_f32x4(y0bf);
+
+            let v1a = fma_d2(neg_one, q1a, mul_f32_d2(sa, n2_1));
+            let v1b = fma_d2(neg_one, q1b, mul_f32_d2(sb, n2_1));
+            q1a = p1a; q1b = p1b;
+            let y1af = fma_d2_to_f32(nd1_1, p1a, v1a);
+            let y1bf = fma_d2_to_f32(nd1_1, p1b, v1b);
+            p1a = f64x2_promote_low_f32x4(y1af);
+            p1b = f64x2_promote_low_f32x4(y1bf);
+
+            let y2af = f32x4_sub(f32x4_mul(f32x4(s0, s1, 0.0, 0.0), n2_2_f), q2a_f);
+            let y2bf = f32x4_sub(f32x4_mul(f32x4(s2, s3, 0.0, 0.0), n2_2_f), q2b_f);
+            q2a_f = p2a_f; p2a_f = y2af;
+            q2b_f = p2b_f; p2b_f = y2bf;
+
+            if $n >= 0 {
+                let oa = f32x4_add(y0af, f32x4_add(y1af, y2af));
+                let ob = f32x4_add(y0bf, f32x4_add(y1bf, y2bf));
+                let x = $n as usize;
+                *op0.add(x) = f32x4_extract_lane::<0>(oa);
+                *op1.add(x) = f32x4_extract_lane::<1>(oa);
+                *op2.add(x) = f32x4_extract_lane::<0>(ob);
+                if WRITE_FOURTH {
+                    *op3.add(x) = f32x4_extract_lane::<1>(ob);
+                }
+            }
+        }};
+    }
+
+    let mut n: isize = -4;
+    while n < first_aligned {
+        scalar_col!(n);
+        n += 1;
+    }
+
+    let fast_end = w_i - 7;
+    if n < fast_end {
+        let mut q0a_f = f32x4_demote_f64x2_zero(q0a);
+        let mut q0b_f = f32x4_demote_f64x2_zero(q0b);
+        let mut q1a_f = f32x4_demote_f64x2_zero(q1a);
+        let mut q1b_f = f32x4_demote_f64x2_zero(q1b);
+
+        let mi0_01_f = f32x4(gc.mul_in[0][0] as f32, gc.mul_in[0][0] as f32, gc.mul_in[0][1] as f32, gc.mul_in[0][1] as f32);
+        let mi0_23_f = f32x4(gc.mul_in[0][2] as f32, gc.mul_in[0][2] as f32, gc.mul_in[0][3] as f32, gc.mul_in[0][3] as f32);
+        let mi0_0 = n2_0;
+        let mi0_1 = f64x2_splat(gc.mul_in[0][1]);
+        let mi0_2 = f64x2_splat(gc.mul_in[0][2]);
+        let mp0 = [
+            f64x2_splat(gc.mul_prev[0][0]), f64x2_splat(gc.mul_prev[0][1]),
+            f64x2_splat(gc.mul_prev[0][2]), f64x2_splat(gc.mul_prev[0][3]),
+        ];
+        let mp20_1 = f64x2_splat(gc.mul_prev2[0][1]);
+        let mp20_2 = f64x2_splat(gc.mul_prev2[0][2]);
+        let mp20_3 = f64x2_splat(gc.mul_prev2[0][3]);
+
+        let mi1_01_f = f32x4(gc.mul_in[1][0] as f32, gc.mul_in[1][0] as f32, gc.mul_in[1][1] as f32, gc.mul_in[1][1] as f32);
+        let mi1_23_f = f32x4(gc.mul_in[1][2] as f32, gc.mul_in[1][2] as f32, gc.mul_in[1][3] as f32, gc.mul_in[1][3] as f32);
+        let mi1_0 = n2_1;
+        let mi1_1 = f64x2_splat(gc.mul_in[1][1]);
+        let mi1_2 = f64x2_splat(gc.mul_in[1][2]);
+        let mp1 = [
+            f64x2_splat(gc.mul_prev[1][0]), f64x2_splat(gc.mul_prev[1][1]),
+            f64x2_splat(gc.mul_prev[1][2]), f64x2_splat(gc.mul_prev[1][3]),
+        ];
+        let mp21_1 = f64x2_splat(gc.mul_prev2[1][1]);
+        let mp21_2 = f64x2_splat(gc.mul_prev2[1][2]);
+        let mp21_3 = f64x2_splat(gc.mul_prev2[1][3]);
+
+        let mut p01a_buf = [zero_f; 16];
+        let mut p23a_buf = [zero_f; 16];
+        let mut p01b_buf = [zero_f; 16];
+        let mut p23b_buf = [zero_f; 16];
+
+        while n < fast_end {
+            let tile_quads = (((fast_end - n + 3) / 4) as usize).min(16);
+            let tile_start = n;
+
+            // Subpass 1: sums + interleaved Osc 1 & Osc 2 for Pair A (rows 0,1) and Pair B (rows 2,3).
+            for q in 0..tile_quads {
+                let col = tile_start + (q as isize) * 4;
+                let loff = (6 + col) as usize;
+                let roff = (16 + col) as usize;
+                let (s0, s1, s2, s3) = if HAS_B {
+                    (
+                        f32x4_add(
+                            f32x4_mul(v128_load(ap0.add(loff) as *const v128), v128_load(bp0.add(loff) as *const v128)),
+                            f32x4_mul(v128_load(ap0.add(roff) as *const v128), v128_load(bp0.add(roff) as *const v128)),
+                        ),
+                        f32x4_add(
+                            f32x4_mul(v128_load(ap1.add(loff) as *const v128), v128_load(bp1.add(loff) as *const v128)),
+                            f32x4_mul(v128_load(ap1.add(roff) as *const v128), v128_load(bp1.add(roff) as *const v128)),
+                        ),
+                        f32x4_add(
+                            f32x4_mul(v128_load(ap2.add(loff) as *const v128), v128_load(bp2.add(loff) as *const v128)),
+                            f32x4_mul(v128_load(ap2.add(roff) as *const v128), v128_load(bp2.add(roff) as *const v128)),
+                        ),
+                        f32x4_add(
+                            f32x4_mul(v128_load(ap3.add(loff) as *const v128), v128_load(bp3.add(loff) as *const v128)),
+                            f32x4_mul(v128_load(ap3.add(roff) as *const v128), v128_load(bp3.add(roff) as *const v128)),
+                        ),
+                    )
+                } else {
+                    (
+                        f32x4_add(v128_load(ap0.add(loff) as *const v128), v128_load(ap0.add(roff) as *const v128)),
+                        f32x4_add(v128_load(ap1.add(loff) as *const v128), v128_load(ap1.add(roff) as *const v128)),
+                        f32x4_add(v128_load(ap2.add(loff) as *const v128), v128_load(ap2.add(roff) as *const v128)),
+                        f32x4_add(v128_load(ap3.add(loff) as *const v128), v128_load(ap3.add(roff) as *const v128)),
+                    )
+                };
+                let pair01a = i32x4_shuffle::<0, 4, 1, 5>(s0, s1);
+                let pair23a = i32x4_shuffle::<2, 6, 3, 7>(s0, s1);
+                let pair01b = i32x4_shuffle::<0, 4, 1, 5>(s2, s3);
+                let pair23b = i32x4_shuffle::<2, 6, 3, 7>(s2, s3);
+                *p01a_buf.get_unchecked_mut(q) = pair01a;
+                *p23a_buf.get_unchecked_mut(q) = pair23a;
+                *p01b_buf.get_unchecked_mut(q) = pair01b;
+                *p23b_buf.get_unchecked_mut(q) = pair23b;
+
+                // Pair A Osc 1 input terms
+                let c0a_dup = i32x4_shuffle::<0, 1, 0, 1>(pair01a, pair01a);
+                let c1a = f64x2_promote_low_f32x4(i32x4_shuffle::<2, 3, 2, 3>(pair01a, pair01a));
+                let c2a = f64x2_promote_low_f32x4(pair23a);
+                let c3a = f64x2_promote_low_f32x4(i32x4_shuffle::<2, 3, 2, 3>(pair23a, pair23a));
+                let m1a_01 = f32x4_mul(c0a_dup, mi1_01_f);
+                let m1a_23 = f32x4_mul(c0a_dup, mi1_23_f);
+
+                // Pair B Osc 1 input terms
+                let c0b_dup = i32x4_shuffle::<0, 1, 0, 1>(pair01b, pair01b);
+                let c1b = f64x2_promote_low_f32x4(i32x4_shuffle::<2, 3, 2, 3>(pair01b, pair01b));
+                let c2b = f64x2_promote_low_f32x4(pair23b);
+                let c3b = f64x2_promote_low_f32x4(i32x4_shuffle::<2, 3, 2, 3>(pair23b, pair23b));
+                let m1b_01 = f32x4_mul(c0b_dup, mi1_01_f);
+                let m1b_23 = f32x4_mul(c0b_dup, mi1_23_f);
+
+                let o10a = fma_d2_to_f32(mp1[0], p1a, f64x2_promote_low_f32x4(f32x4_sub(m1a_01, q1a_f)));
+                let o10b = fma_d2_to_f32(mp1[0], p1b, f64x2_promote_low_f32x4(f32x4_sub(m1b_01, q1b_f)));
+                let o11a = fma_d2_to_f32(mp1[1], p1a, fma_d2(mp21_1, q1a, fma_d2(mi1_0, c1a, f64x2_promote_low_f32x4(i32x4_shuffle::<2, 3, 2, 3>(m1a_01, m1a_01)))));
+                let o11b = fma_d2_to_f32(mp1[1], p1b, fma_d2(mp21_1, q1b, fma_d2(mi1_0, c1b, f64x2_promote_low_f32x4(i32x4_shuffle::<2, 3, 2, 3>(m1b_01, m1b_01)))));
+                let o12a = fma_d2_to_f32(mp1[2], p1a, fma_d2(mp21_2, q1a, fma_d2(mi1_0, c2a, fma_d2(mi1_1, c1a, f64x2_promote_low_f32x4(m1a_23)))));
+                let o12b = fma_d2_to_f32(mp1[2], p1b, fma_d2(mp21_2, q1b, fma_d2(mi1_0, c2b, fma_d2(mi1_1, c1b, f64x2_promote_low_f32x4(m1b_23)))));
+                let o13a = fma_d2_to_f32(mp1[3], p1a, fma_d2(mp21_3, q1a, fma_d2(mi1_0, c3a, fma_d2(mi1_1, c2a, fma_d2(mi1_2, c1a, f64x2_promote_low_f32x4(i32x4_shuffle::<2, 3, 2, 3>(m1a_23, m1a_23)))))));
+                let o13b = fma_d2_to_f32(mp1[3], p1b, fma_d2(mp21_3, q1b, fma_d2(mi1_0, c3b, fma_d2(mi1_1, c2b, fma_d2(mi1_2, c1b, f64x2_promote_low_f32x4(i32x4_shuffle::<2, 3, 2, 3>(m1b_23, m1b_23)))))));
+                q1a_f = o12a; q1a = f64x2_promote_low_f32x4(o12a); p1a = f64x2_promote_low_f32x4(o13a);
+                q1b_f = o12b; q1b = f64x2_promote_low_f32x4(o12b); p1b = f64x2_promote_low_f32x4(o13b);
+
+                // Osc 2 Pair A
+                let c01a_n2 = f32x4_mul(pair01a, n2_2_f);
+                let c1a_n2 = i32x4_shuffle::<2, 3, 2, 3>(c01a_n2, c01a_n2);
+                let o20a = f32x4_sub(c01a_n2, q2a_f);
+                let o21a = f32x4_sub(c1a_n2, p2a_f);
+                let neg_c01a_n2 = f32x4_neg(c01a_n2);
+                let o22a = f32x4_add(fma_d2_to_f32(n2_2, c2a, f64x2_promote_low_f32x4(neg_c01a_n2)), q2a_f);
+                let o23a = f32x4_add(fma_d2_to_f32(n2_2, c3a, f64x2_promote_low_f32x4(i32x4_shuffle::<2, 3, 2, 3>(neg_c01a_n2, neg_c01a_n2))), p2a_f);
+                q2a_f = o22a; p2a_f = o23a;
+
+                // Osc 2 Pair B
+                let c01b_n2 = f32x4_mul(pair01b, n2_2_f);
+                let c1b_n2 = i32x4_shuffle::<2, 3, 2, 3>(c01b_n2, c01b_n2);
+                let o20b = f32x4_sub(c01b_n2, q2b_f);
+                let o21b = f32x4_sub(c1b_n2, p2b_f);
+                let neg_c01b_n2 = f32x4_neg(c01b_n2);
+                let o22b = f32x4_add(fma_d2_to_f32(n2_2, c2b, f64x2_promote_low_f32x4(neg_c01b_n2)), q2b_f);
+                let o23b = f32x4_add(fma_d2_to_f32(n2_2, c3b, f64x2_promote_low_f32x4(i32x4_shuffle::<2, 3, 2, 3>(neg_c01b_n2, neg_c01b_n2))), p2b_f);
+                q2b_f = o22b; p2b_f = o23b;
+
+                let x = col as usize;
+                let p01a = i32x4_shuffle::<0, 1, 4, 5>(f32x4_add(o10a, o20a), f32x4_add(o11a, o21a));
+                let p23a = i32x4_shuffle::<0, 1, 4, 5>(f32x4_add(o12a, o22a), f32x4_add(o13a, o23a));
+                v128_store(op0.add(x) as *mut v128, i32x4_shuffle::<0, 2, 4, 6>(p01a, p23a));
+                v128_store(op1.add(x) as *mut v128, i32x4_shuffle::<1, 3, 5, 7>(p01a, p23a));
+
+                let p01b = i32x4_shuffle::<0, 1, 4, 5>(f32x4_add(o10b, o20b), f32x4_add(o11b, o21b));
+                let p23b = i32x4_shuffle::<0, 1, 4, 5>(f32x4_add(o12b, o22b), f32x4_add(o13b, o23b));
+                v128_store(op2.add(x) as *mut v128, i32x4_shuffle::<0, 2, 4, 6>(p01b, p23b));
+                if WRITE_FOURTH {
+                    v128_store(op3.add(x) as *mut v128, i32x4_shuffle::<1, 3, 5, 7>(p01b, p23b));
+                }
+            }
+
+            // Subpass 2: interleaved Osc 0 for Pair A and Pair B -> add into op0..op3.
+            for q in 0..tile_quads {
+                let col = tile_start + (q as isize) * 4;
+                let pair01a = *p01a_buf.get_unchecked(q);
+                let pair23a = *p23a_buf.get_unchecked(q);
+                let pair01b = *p01b_buf.get_unchecked(q);
+                let pair23b = *p23b_buf.get_unchecked(q);
+
+                let c0a_dup = i32x4_shuffle::<0, 1, 0, 1>(pair01a, pair01a);
+                let c1a = f64x2_promote_low_f32x4(i32x4_shuffle::<2, 3, 2, 3>(pair01a, pair01a));
+                let c2a = f64x2_promote_low_f32x4(pair23a);
+                let c3a = f64x2_promote_low_f32x4(i32x4_shuffle::<2, 3, 2, 3>(pair23a, pair23a));
+                let m0a_01 = f32x4_mul(c0a_dup, mi0_01_f);
+                let m0a_23 = f32x4_mul(c0a_dup, mi0_23_f);
+
+                let c0b_dup = i32x4_shuffle::<0, 1, 0, 1>(pair01b, pair01b);
+                let c1b = f64x2_promote_low_f32x4(i32x4_shuffle::<2, 3, 2, 3>(pair01b, pair01b));
+                let c2b = f64x2_promote_low_f32x4(pair23b);
+                let c3b = f64x2_promote_low_f32x4(i32x4_shuffle::<2, 3, 2, 3>(pair23b, pair23b));
+                let m0b_01 = f32x4_mul(c0b_dup, mi0_01_f);
+                let m0b_23 = f32x4_mul(c0b_dup, mi0_23_f);
+
+                let o00a = fma_d2_to_f32(mp0[0], p0a, f64x2_promote_low_f32x4(f32x4_sub(m0a_01, q0a_f)));
+                let o00b = fma_d2_to_f32(mp0[0], p0b, f64x2_promote_low_f32x4(f32x4_sub(m0b_01, q0b_f)));
+                let o01a = fma_d2_to_f32(mp0[1], p0a, fma_d2(mp20_1, q0a, fma_d2(mi0_0, c1a, f64x2_promote_low_f32x4(i32x4_shuffle::<2, 3, 2, 3>(m0a_01, m0a_01)))));
+                let o01b = fma_d2_to_f32(mp0[1], p0b, fma_d2(mp20_1, q0b, fma_d2(mi0_0, c1b, f64x2_promote_low_f32x4(i32x4_shuffle::<2, 3, 2, 3>(m0b_01, m0b_01)))));
+                let o02a = fma_d2_to_f32(mp0[2], p0a, fma_d2(mp20_2, q0a, fma_d2(mi0_0, c2a, fma_d2(mi0_1, c1a, f64x2_promote_low_f32x4(m0a_23)))));
+                let o02b = fma_d2_to_f32(mp0[2], p0b, fma_d2(mp20_2, q0b, fma_d2(mi0_0, c2b, fma_d2(mi0_1, c1b, f64x2_promote_low_f32x4(m0b_23)))));
+                let o03a = fma_d2_to_f32(mp0[3], p0a, fma_d2(mp20_3, q0a, fma_d2(mi0_0, c3a, fma_d2(mi0_1, c2a, fma_d2(mi0_2, c1a, f64x2_promote_low_f32x4(i32x4_shuffle::<2, 3, 2, 3>(m0a_23, m0a_23)))))));
+                let o03b = fma_d2_to_f32(mp0[3], p0b, fma_d2(mp20_3, q0b, fma_d2(mi0_0, c3b, fma_d2(mi0_1, c2b, fma_d2(mi0_2, c1b, f64x2_promote_low_f32x4(i32x4_shuffle::<2, 3, 2, 3>(m0b_23, m0b_23)))))));
+                q0a_f = o02a; q0a = f64x2_promote_low_f32x4(o02a); p0a = f64x2_promote_low_f32x4(o03a);
+                q0b_f = o02b; q0b = f64x2_promote_low_f32x4(o02b); p0b = f64x2_promote_low_f32x4(o03b);
+
+                let x = col as usize;
+                let p01a = i32x4_shuffle::<0, 1, 4, 5>(o00a, o01a);
+                let p23a = i32x4_shuffle::<0, 1, 4, 5>(o02a, o03a);
+                v128_store(op0.add(x) as *mut v128, f32x4_add(i32x4_shuffle::<0, 2, 4, 6>(p01a, p23a), v128_load(op0.add(x) as *const v128)));
+                v128_store(op1.add(x) as *mut v128, f32x4_add(i32x4_shuffle::<1, 3, 5, 7>(p01a, p23a), v128_load(op1.add(x) as *const v128)));
+
+                let p01b = i32x4_shuffle::<0, 1, 4, 5>(o00b, o01b);
+                let p23b = i32x4_shuffle::<0, 1, 4, 5>(o02b, o03b);
+                v128_store(op2.add(x) as *mut v128, f32x4_add(i32x4_shuffle::<0, 2, 4, 6>(p01b, p23b), v128_load(op2.add(x) as *const v128)));
+                if WRITE_FOURTH {
+                    v128_store(op3.add(x) as *mut v128, f32x4_add(i32x4_shuffle::<1, 3, 5, 7>(p01b, p23b), v128_load(op3.add(x) as *const v128)));
+                }
+            }
+            n = tile_start + (tile_quads as isize) * 4;
+        }
+    }
+
+    while n < w_i {
+        scalar_col!(n);
+        n += 1;
+    }
+}
+
 fn horiz_blur_4rows<const HAS_B: bool>(
     gc: &GaussCoeffs,
     a: [&[f32]; 4],
@@ -875,19 +1168,25 @@ fn horiz_blur_4rows<const HAS_B: bool>(
     #[cfg(target_arch = "wasm32")]
     unsafe {
         let base = out_ring.as_mut_ptr();
-        if nu >= 1 {
+        if nu == 4 {
+            let (k0, k1, k2, k3) = (uniq[0], uniq[1], uniq[2], uniq[3]);
+            let op0 = base.add(((y0 + k0) & 15) * aligned_w);
+            let op1 = base.add(((y0 + k1) & 15) * aligned_w);
+            let op2 = base.add(((y0 + k2) & 15) * aligned_w);
+            let op3 = base.add(((y0 + k3) & 15) * aligned_w);
+            horiz_blur_4rows_exact::<HAS_B, true>(gc, a[k0], a[k1], a[k2], a[k3], b[k0], b[k1], b[k2], b[k3], op0, op1, op2, op3, w);
+        } else if nu == 3 {
+            let (k0, k1, k2) = (uniq[0], uniq[1], uniq[2]);
+            let op0 = base.add(((y0 + k0) & 15) * aligned_w);
+            let op1 = base.add(((y0 + k1) & 15) * aligned_w);
+            let op2 = base.add(((y0 + k2) & 15) * aligned_w);
+            horiz_blur_4rows_exact::<HAS_B, false>(gc, a[k0], a[k1], a[k2], a[k2], b[k0], b[k1], b[k2], b[k2], op0, op1, op2, op2, w);
+        } else if nu >= 1 {
             let k0 = uniq[0];
             let k1 = if nu >= 2 { uniq[1] } else { k0 };
             let op0 = base.add(((y0 + k0) & 15) * aligned_w);
             let op1 = base.add(((y0 + k1) & 15) * aligned_w);
             horiz_blur_2rows::<HAS_B>(gc, a[k0], a[k1], b[k0], b[k1], op0, op1, nu >= 2, w);
-        }
-        if nu >= 3 {
-            let k2 = uniq[2];
-            let k3 = if nu >= 4 { uniq[3] } else { k2 };
-            let op2 = base.add(((y0 + k2) & 15) * aligned_w);
-            let op3 = base.add(((y0 + k3) & 15) * aligned_w);
-            horiz_blur_2rows::<HAS_B>(gc, a[k2], a[k3], b[k2], b[k3], op2, op3, nu >= 4, w);
         }
     }
     #[cfg(not(target_arch = "wasm32"))]
@@ -1203,6 +1502,15 @@ impl ChannelMask {
         }
     }
     #[inline(always)]
+    fn bits(self) -> u8 {
+        (self.ssim_l1 as u8)
+            | ((self.ssim_l4 as u8) << 1)
+            | ((self.art_l1 as u8) << 2)
+            | ((self.art_l4 as u8) << 3)
+            | ((self.det_l1 as u8) << 4)
+            | ((self.det_l4 as u8) << 5)
+    }
+    #[inline(always)]
     fn need_ssim(self) -> bool {
         self.ssim_l1 || self.ssim_l4
     }
@@ -1222,9 +1530,59 @@ fn to4(x: f64) -> f64 {
     x2 * x2
 }
 
-/// Fused SSIM + EdgeDiff row accumulation for one channel, skipping zero-weight terms.
+/// Fused SSIM + EdgeDiff row accumulation for one channel, const-specialized by active mask.
 #[allow(clippy::too_many_arguments)]
 fn accumulate_maps_row(
+    mask: ChannelMask,
+    img1: &[f32],
+    img2: &[f32],
+    m1: &[f32],
+    m2: &[f32],
+    s11: &[f32],
+    s22: &[f32],
+    s12: &[f32],
+    w: usize,
+    ssim_sum: &mut [f64; 2],
+    edge_sum: &mut [f64; 4],
+) {
+    match mask.bits() {
+        4 => accumulate_maps_row_const::<4>(img1, img2, m1, m2, s11, s22, s12, w, ssim_sum, edge_sum),
+        12 => accumulate_maps_row_const::<12>(img1, img2, m1, m2, s11, s22, s12, w, ssim_sum, edge_sum),
+        34 => accumulate_maps_row_const::<34>(img1, img2, m1, m2, s11, s22, s12, w, ssim_sum, edge_sum),
+        43 => accumulate_maps_row_const::<43>(img1, img2, m1, m2, s11, s22, s12, w, ssim_sum, edge_sum),
+        46 => accumulate_maps_row_const::<46>(img1, img2, m1, m2, s11, s22, s12, w, ssim_sum, edge_sum),
+        47 => accumulate_maps_row_const::<47>(img1, img2, m1, m2, s11, s22, s12, w, ssim_sum, edge_sum),
+        _ => accumulate_maps_row_dyn(mask, img1, img2, m1, m2, s11, s22, s12, w, ssim_sum, edge_sum),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn accumulate_maps_row_const<const M: u8>(
+    img1: &[f32],
+    img2: &[f32],
+    m1: &[f32],
+    m2: &[f32],
+    s11: &[f32],
+    s22: &[f32],
+    s12: &[f32],
+    w: usize,
+    ssim_sum: &mut [f64; 2],
+    edge_sum: &mut [f64; 4],
+) {
+    let mask = ChannelMask {
+        ssim_l1: (M & 1) != 0,
+        ssim_l4: (M & 2) != 0,
+        art_l1: (M & 4) != 0,
+        art_l4: (M & 8) != 0,
+        det_l1: (M & 16) != 0,
+        det_l4: (M & 32) != 0,
+    };
+    accumulate_maps_row_dyn(mask, img1, img2, m1, m2, s11, s22, s12, w, ssim_sum, edge_sum);
+}
+
+#[allow(clippy::too_many_arguments)]
+#[inline(always)]
+fn accumulate_maps_row_dyn(
     mask: ChannelMask,
     img1: &[f32],
     img2: &[f32],
@@ -1414,15 +1772,20 @@ fn accumulate_maps_row(
 enum ChannelRefCache {
     Inactive,
     EdgeOnly { a1: Vec<f32> },
-    Full { xyb1: Vec<f32>, mu1: Vec<f32>, var1: Vec<f32> },
+    Full { xyb1: Vec<f32>, mu1: Vec<f32>, var1: Vec<f32>, eq1: Vec<u8> },
 }
 
 impl ChannelRefCache {
-    fn new(mask: ChannelMask, n: usize) -> Self {
+    fn new(mask: ChannelMask, n: usize, h: usize) -> Self {
         if mask.need_ssim() {
-            Self::Full { xyb1: vec![0.0; n], mu1: vec![0.0; n], var1: vec![0.0; n] }
+            Self::Full {
+                xyb1: Vec::with_capacity(n),
+                mu1: Vec::with_capacity(n),
+                var1: Vec::with_capacity(n),
+                eq1: vec![0u8; h],
+            }
         } else if mask.need_edge() {
-            Self::EdgeOnly { a1: vec![0.0; n] }
+            Self::EdgeOnly { a1: Vec::with_capacity(n) }
         } else {
             Self::Inactive
         }
@@ -1433,19 +1796,55 @@ impl ChannelRefCache {
         match self {
             ChannelRefCache::Inactive => {}
             ChannelRefCache::EdgeOnly { a1 } => {
-                let dst = &mut a1[off..off + w];
-                for x in 0..w {
-                    dst[x] = (img1[x] - mu1_row[x]).abs();
+                debug_assert_eq!(a1.len(), off);
+                let spare = a1.spare_capacity_mut();
+                let dst = &mut spare[..w];
+                let mut x = 0usize;
+                #[cfg(target_arch = "wasm32")]
+                unsafe {
+                    let w4 = w & !3;
+                    let pi = img1.as_ptr();
+                    let pm = mu1_row.as_ptr();
+                    let pd = dst.as_mut_ptr() as *mut f32;
+                    while x < w4 {
+                        let iv = v128_load(pi.add(x) as *const v128);
+                        let mv = v128_load(pm.add(x) as *const v128);
+                        v128_store(pd.add(x) as *mut v128, f32x4_abs(f32x4_sub(iv, mv)));
+                        x += 4;
+                    }
                 }
+                while x < w {
+                    dst[x].write((img1[x] - mu1_row[x]).abs());
+                    x += 1;
+                }
+                unsafe { a1.set_len(off + w); }
             }
-            ChannelRefCache::Full { xyb1, mu1, var1 } => {
-                xyb1[off..off + w].copy_from_slice(&img1[..w]);
-                mu1[off..off + w].copy_from_slice(&mu1_row[..w]);
-                let dst = &mut var1[off..off + w];
-                for x in 0..w {
-                    let m = mu1_row[x];
-                    dst[x] = s11_row[x] - m * m;
+            ChannelRefCache::Full { xyb1, mu1, var1, .. } => {
+                debug_assert_eq!(xyb1.len(), off);
+                xyb1.extend_from_slice(&img1[..w]);
+                mu1.extend_from_slice(&mu1_row[..w]);
+                let spare = var1.spare_capacity_mut();
+                let dst = &mut spare[..w];
+                let mut x = 0usize;
+                #[cfg(target_arch = "wasm32")]
+                unsafe {
+                    let w4 = w & !3;
+                    let ps = s11_row.as_ptr();
+                    let pm = mu1_row.as_ptr();
+                    let pd = dst.as_mut_ptr() as *mut f32;
+                    while x < w4 {
+                        let sv = v128_load(ps.add(x) as *const v128);
+                        let mv = v128_load(pm.add(x) as *const v128);
+                        v128_store(pd.add(x) as *mut v128, f32x4_sub(sv, f32x4_mul(mv, mv)));
+                        x += 4;
+                    }
                 }
+                while x < w {
+                    let m = mu1_row[x];
+                    dst[x].write(s11_row[x] - m * m);
+                    x += 1;
+                }
+                unsafe { var1.set_len(off + w); }
             }
         }
     }
@@ -1491,10 +1890,11 @@ impl PassRefCache {
             .iter()
             .map(|s| {
                 let n = s.w * s.h;
+                let h = s.h;
                 [
-                    ChannelRefCache::new(s.blurs[0].mask, n),
-                    ChannelRefCache::new(s.blurs[1].mask, n),
-                    ChannelRefCache::new(s.blurs[2].mask, n),
+                    ChannelRefCache::new(s.blurs[0].mask, n, h),
+                    ChannelRefCache::new(s.blurs[1].mask, n, h),
+                    ChannelRefCache::new(s.blurs[2].mask, n, h),
                 ]
             })
             .collect();
@@ -1515,9 +1915,58 @@ impl RefMode<'_> {
     }
 }
 
-/// Fused SSIM + EdgeDiff row accumulation reading precomputed reference data from `ChannelRefCache`.
+/// Fused SSIM + EdgeDiff row accumulation reading precomputed reference data from `ChannelRefCache`,
+/// const-specialized for hot Scale 0/1 masks to eliminate inner-loop mask branches.
 #[allow(clippy::too_many_arguments)]
 fn accumulate_maps_row_cached(
+    mask: ChannelMask,
+    ref_ch: &ChannelRefCache,
+    y: usize,
+    img2: &[f32],
+    m2: &[f32],
+    s22: &[f32],
+    s12: &[f32],
+    w: usize,
+    ssim_sum: &mut [f64; 2],
+    edge_sum: &mut [f64; 4],
+) {
+    match mask.bits() {
+        4 => accumulate_maps_row_cached_const::<4>(ref_ch, y, img2, m2, s22, s12, w, ssim_sum, edge_sum),
+        12 => accumulate_maps_row_cached_const::<12>(ref_ch, y, img2, m2, s22, s12, w, ssim_sum, edge_sum),
+        34 => accumulate_maps_row_cached_const::<34>(ref_ch, y, img2, m2, s22, s12, w, ssim_sum, edge_sum),
+        43 => accumulate_maps_row_cached_const::<43>(ref_ch, y, img2, m2, s22, s12, w, ssim_sum, edge_sum),
+        46 => accumulate_maps_row_cached_const::<46>(ref_ch, y, img2, m2, s22, s12, w, ssim_sum, edge_sum),
+        47 => accumulate_maps_row_cached_const::<47>(ref_ch, y, img2, m2, s22, s12, w, ssim_sum, edge_sum),
+        _ => accumulate_maps_row_cached_dyn(mask, ref_ch, y, img2, m2, s22, s12, w, ssim_sum, edge_sum),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn accumulate_maps_row_cached_const<const M: u8>(
+    ref_ch: &ChannelRefCache,
+    y: usize,
+    img2: &[f32],
+    m2: &[f32],
+    s22: &[f32],
+    s12: &[f32],
+    w: usize,
+    ssim_sum: &mut [f64; 2],
+    edge_sum: &mut [f64; 4],
+) {
+    let mask = ChannelMask {
+        ssim_l1: (M & 1) != 0,
+        ssim_l4: (M & 2) != 0,
+        art_l1: (M & 4) != 0,
+        art_l4: (M & 8) != 0,
+        det_l1: (M & 16) != 0,
+        det_l4: (M & 32) != 0,
+    };
+    accumulate_maps_row_cached_dyn(mask, ref_ch, y, img2, m2, s22, s12, w, ssim_sum, edge_sum);
+}
+
+#[allow(clippy::too_many_arguments)]
+#[inline(always)]
+fn accumulate_maps_row_cached_dyn(
     mask: ChannelMask,
     ref_ch: &ChannelRefCache,
     y: usize,
@@ -1618,7 +2067,7 @@ fn accumulate_maps_row_cached(
                 }
             }
         }
-        ChannelRefCache::Full { xyb1, mu1, var1 } => {
+        ChannelRefCache::Full { xyb1, mu1, var1, .. } => {
             let img1 = &xyb1[off..off + w];
             let m1 = &mu1[off..off + w];
             let v1 = &var1[off..off + w];
@@ -1923,12 +2372,38 @@ impl ScaleState {
             let need_r1 = !cached || cb.mask.need_ssim();
             let mut eq1 = [false; 4];
             if need_r1 {
-                for k in 0..count {
-                    let y = y0 + k;
-                    if y > 0 {
-                        let prev = ((y - 1) & 7) * pw + PAD;
-                        let cur = (y & 7) * pw + PAD;
-                        eq1[k] = r1[cur..cur + w] == r1[prev..prev + w];
+                match mode {
+                    RefMode::Cached(cache) => {
+                        if let ChannelRefCache::Full { eq1: cached_eq1, .. } = &cache.scales[scale_idx][c] {
+                            for k in 0..count {
+                                eq1[k] = cached_eq1[y0 + k] != 0;
+                            }
+                        }
+                    }
+                    RefMode::Build(cache) => {
+                        for k in 0..count {
+                            let y = y0 + k;
+                            if y > 0 {
+                                let prev = ((y - 1) & 7) * pw + PAD;
+                                let cur = (y & 7) * pw + PAD;
+                                eq1[k] = r1[cur..cur + w] == r1[prev..prev + w];
+                            }
+                        }
+                        if let ChannelRefCache::Full { eq1: cached_eq1, .. } = &mut cache.scales[scale_idx][c] {
+                            for k in 0..count {
+                                cached_eq1[y0 + k] = eq1[k] as u8;
+                            }
+                        }
+                    }
+                    RefMode::StreamOnly => {
+                        for k in 0..count {
+                            let y = y0 + k;
+                            if y > 0 {
+                                let prev = ((y - 1) & 7) * pw + PAD;
+                                let cur = (y & 7) * pw + PAD;
+                                eq1[k] = r1[cur..cur + w] == r1[prev..prev + w];
+                            }
+                        }
                     }
                 }
             }
@@ -2431,11 +2906,17 @@ impl SideLut {
             (ImageInput::Rgb(bytes), SideLut::Rgb) => {
                 let row = &bytes[sy * ow * 3..(sy + 1) * ow * 3];
                 if direct {
-                    for x in 0..ow {
-                        let p = x * 3;
-                        lin[0][x] = LINEAR_LUT_U8[row[p] as usize];
-                        lin[1][x] = LINEAR_LUT_U8[row[p + 1] as usize];
-                        lin[2][x] = LINEAR_LUT_U8[row[p + 2] as usize];
+                    let [ref mut l0, ref mut l1, ref mut l2] = *lin;
+                    let (p0, p1, p2) = (l0.as_mut_ptr(), l1.as_mut_ptr(), l2.as_mut_ptr());
+                    let rp = row.as_ptr();
+                    let lut = LINEAR_LUT_U8.as_ptr();
+                    unsafe {
+                        for x in 0..ow {
+                            let p = x * 3;
+                            *p0.add(x) = *lut.add(*rp.add(p) as usize);
+                            *p1.add(x) = *lut.add(*rp.add(p + 1) as usize);
+                            *p2.add(x) = *lut.add(*rp.add(p + 2) as usize);
+                        }
                     }
                 } else {
                     for x in 0..pw {
@@ -2478,11 +2959,17 @@ impl SideLut {
             (ImageInput::Rgba(pixels), SideLut::RgbaOpaque) => {
                 let row = &pixels[sy * ow..(sy + 1) * ow];
                 if direct {
-                    for x in 0..ow {
-                        let c = row[x];
-                        lin[0][x] = LINEAR_LUT_U8[c.r as usize];
-                        lin[1][x] = LINEAR_LUT_U8[c.g as usize];
-                        lin[2][x] = LINEAR_LUT_U8[c.b as usize];
+                    let [ref mut l0, ref mut l1, ref mut l2] = *lin;
+                    let (p0, p1, p2) = (l0.as_mut_ptr(), l1.as_mut_ptr(), l2.as_mut_ptr());
+                    let rp = row.as_ptr();
+                    let lut = LINEAR_LUT_U8.as_ptr();
+                    unsafe {
+                        for x in 0..ow {
+                            let c = *rp.add(x);
+                            *p0.add(x) = *lut.add(c.r as usize);
+                            *p1.add(x) = *lut.add(c.g as usize);
+                            *p2.add(x) = *lut.add(c.b as usize);
+                        }
                     }
                 } else {
                     for x in 0..pw {
@@ -2547,16 +3034,23 @@ impl SideLut {
             (ImageInput::Indexed { indices, .. }, SideLut::Indexed { lin: pal_lin, xyb: pal_xyb }) => {
                 let row = &indices[sy * ow..(sy + 1) * ow];
                 if direct {
-                    for x in 0..ow {
-                        let idx = row[x] as usize;
-                        let l = pal_lin[idx];
-                        let p = pal_xyb[idx];
-                        lin[0][x] = l[0];
-                        lin[1][x] = l[1];
-                        lin[2][x] = l[2];
-                        xyb_ring[0][xyb_off + x] = p[0];
-                        xyb_ring[1][xyb_off + x] = p[1];
-                        xyb_ring[2][xyb_off + x] = p[2];
+                    let [ref mut l0, ref mut l1, ref mut l2] = *lin;
+                    let [ref mut x0, ref mut x1, ref mut x2] = *xyb_ring;
+                    unsafe {
+                        let (pl0, pl1, pl2) = (l0.as_mut_ptr(), l1.as_mut_ptr(), l2.as_mut_ptr());
+                        let (px0, px1, px2) = (x0.as_mut_ptr().add(xyb_off), x1.as_mut_ptr().add(xyb_off), x2.as_mut_ptr().add(xyb_off));
+                        let rp = row.as_ptr();
+                        for x in 0..ow {
+                            let idx = *rp.add(x) as usize;
+                            let l = *pal_lin.get_unchecked(idx);
+                            let p = *pal_xyb.get_unchecked(idx);
+                            *pl0.add(x) = l[0];
+                            *pl1.add(x) = l[1];
+                            *pl2.add(x) = l[2];
+                            *px0.add(x) = p[0];
+                            *px1.add(x) = p[1];
+                            *px2.add(x) = p[2];
+                        }
                     }
                 } else {
                     for x in 0..pw {
@@ -2698,9 +3192,9 @@ impl RefSlot {
         ow: usize,
         oh: usize,
         factor: usize,
+        has_alpha: bool,
         allow_cache: bool,
     ) -> f64 {
-        let has_alpha = src.has_alpha() || dst.has_alpha();
         if !allow_cache {
             let mut mode = RefMode::StreamOnly;
             return if has_alpha {
@@ -2773,9 +3267,14 @@ impl Scratch {
 
     /// Score `dst` against fixed single-frame `src`, caching reference planes within `REF_CACHE_MAX_BYTES`.
     pub(crate) fn score(&mut self, src: ImageInput<'_>, dst: ImageInput<'_>) -> f64 {
-        let passes = if src.has_alpha() || dst.has_alpha() { 2 } else { 1 };
+        let has_alpha = src.has_alpha() || dst.has_alpha();
+        self.score_known_alpha(src, dst, has_alpha)
+    }
+
+    pub(crate) fn score_known_alpha(&mut self, src: ImageInput<'_>, dst: ImageInput<'_>, has_alpha: bool) -> f64 {
+        let passes = if has_alpha { 2 } else { 1 };
         let allow = self.pass_bytes.saturating_mul(passes) <= REF_CACHE_MAX_BYTES;
-        self.single_ref.score_with(&mut self.ws, src, dst, self.ow, self.oh, self.factor, allow)
+        self.single_ref.score_with(&mut self.ws, src, dst, self.ow, self.oh, self.factor, has_alpha, allow)
     }
 
     /// Score one frame of an animation, caching per-frame reference planes within `APNG_CACHE_MAX_BYTES`.
@@ -2786,7 +3285,8 @@ impl Scratch {
         src: ImageInput<'_>,
         dst: ImageInput<'_>,
     ) -> f64 {
-        let passes = if src.has_alpha() || dst.has_alpha() { 2 } else { 1 };
+        let has_alpha = src.has_alpha() || dst.has_alpha();
+        let passes = if has_alpha { 2 } else { 1 };
         let total = self.pass_bytes.saturating_mul(passes).saturating_mul(total_frames);
         if total > APNG_CACHE_MAX_BYTES {
             return self.score_uncached(src, dst);
@@ -2794,7 +3294,7 @@ impl Scratch {
         if self.frame_refs.len() < total_frames {
             self.frame_refs.resize_with(total_frames, RefSlot::new);
         }
-        self.frame_refs[frame_idx].score_with(&mut self.ws, src, dst, self.ow, self.oh, self.factor, true)
+        self.frame_refs[frame_idx].score_with(&mut self.ws, src, dst, self.ow, self.oh, self.factor, has_alpha, true)
     }
 
     /// One-off score without allocating or updating any reference cache (used by `verify()`).

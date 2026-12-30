@@ -26,7 +26,7 @@ export function manifest(directory) {
   const wasm = (name) => new WebAssembly.Module(readFileSync(join(directory, name)));
   const blood = wasm("blood.wasm");
   const codecs = wasm("codecs.wasm");
-  const callbacks = ["sd_encode", "sd_minimum", "sd_optimize", "sd_result", "sd_save", "sd_score", "sd_size", "sd_trial"];
+  const callbacks = ["sd_encode", "sd_load_indices", "sd_load_pixels", "sd_minimum", "sd_optimize", "sd_result", "sd_save", "sd_score", "sd_size", "sd_store_indices", "sd_trial"];
   const imports = WebAssembly.Module.imports(blood).map(({ module, name, kind }) => [module, name, kind]);
   assert.deepEqual(imports.sort(), callbacks.map((name) => ["env", name, "function"]));
   assert.deepEqual(WebAssembly.Module.imports(codecs), []);

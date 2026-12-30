@@ -1,78 +1,54 @@
 namespace deer
 
-// Two rolling rows carry Floyd–Steinberg errors. Never diffuse across
-// frames. A pixel that hasn't changed keeps its previous frame's index.
-// Cache entries pack ((stamp << 8) | index) in the high 32 bits and key
-// in the low 32 bits so resetting between remaps is O(1).
+// Single rolling SIMD error-diffusion row (width + 1 entries; index 0 is a
+// sentinel so column x reads errors[x + 1] and finalizes column x - 1 into
+// errors[x] without branching or zeroing between calls). Never diffuse across
+// frames. Unchanged animation pixels reuse their previous frame's index.
+// Cache entries pack (stamp:4 << 60) | (dist:20 << 40) | (index:8 << 32) | key:32
+// so resetting between remaps is O(1) and nearest distance is cached for free.
 @overflow(wrap)
 priv fn remap(
     data: [u32],
     width: u64,
     height: u64,
-    colors: [Color],
     lut: Lookup,
     strength: i32,
     flat: bool,
+    all_opaque: bool,
     stamp: u32,
     mut cache: [u64],
-    mut errors: [Color],
+    mut errors: [simd<i32, 4>],
     mut indices: [u8],
 ) {
-    if data.len == 0 || colors.len == 0 || width == 0 || height == 0 { return }
+    let n = data.len
+    if n == 0 || lut.len == 0 || width == 0 || height == 0 { return }
+    if indices.len < n || cache.len < 131072 || errors.len < width + 1 { return }
     let frame = width * height
-    let clear_index = (colors.len - 1).to_u8()
-    let rows = data.len / width
-    let mask = cache.len - 1
-    let tag_base = (stamp.to_u64()) << 40
+    let clear_index = (lut.len - 1).to_u8()
+    let rows = n / width
+    let tag_base = (stamp.to_u64() & 15) << 60
     let hint: u64 = 0
 
+    // Path A: undithered (flat art & sharp graphics).
     if strength == 0 {
-        let prev_rgba: u32 = data[0] ^ 1u32
-        let prev_idx: u8 = 0
-        for y: u64 in 0..rows {
-            let row_off = y * width
-            let top_of_frame = y % height == 0
-            for x: u64 in 0..width {
-                let i = row_off + x
+        if flat && all_opaque && rows == height {
+            let prev_rgba: u32 = data[0] ^ 1u32
+            let prev_idx: u8 = 0
+            for i: u64 in 0..n {
                 let rgba = data[i]
-                if rgba >> 24 == 0 {
-                    indices[i] = clear_index
-                    prev_rgba = rgba
-                    prev_idx = clear_index
-                    continue
-                }
-                if i >= frame && rgba == data[i - frame] {
-                    let idx = indices[i - frame]
-                    indices[i] = idx
-                    prev_rgba = rgba
-                    prev_idx = idx
-                    hint = idx.to_u64()
-                    continue
-                }
-                if flat && rgba == prev_rgba {
+                if rgba == prev_rgba {
                     indices[i] = prev_idx
                     continue
                 }
-                let c = feature(rgba)
-                let key = c.v[0].to_u32() | (c.v[1].to_u32() << 8) | (c.v[2].to_u32() << 16) | (c.v[3].to_u32() << 24)
-                let j = ((key * 2654435761u32) >> 17).to_u64() & mask
+                let j = ((rgba * 2654435761u32) >> 15).to_u64()
                 let entry = cache[j]
                 let index: u64 = 0
-                if (entry >> 40) == stamp.to_u64() && (entry & 0xffffffffu64) == key.to_u64() {
+                if ((entry ^ (tag_base | rgba.to_u64())) & 0xf0000000ffffffffu64) == 0 {
                     index = (entry >> 32) & 255
                 } else {
-                    index = nearest_lut(c, lut, hint)
-                    cache[j] = tag_base | (index << 32) | key.to_u64()
-                }
-                if !flat && x > 0 && !top_of_frame {
-                    let left = indices[i - 1].to_u64()
-                    let up = indices[i - width].to_u64()
-                    let ld = distance(c, colors[left])
-                    let ud = distance(c, colors[up])
-                    let limit = distance(c, colors[index]) + 40
-                    if ld < limit || ud < limit {
-                        index = if ld < ud { left } else { up }
-                    }
+                    let (ni, nd) = nearest_packed_dist(rgba, lut, hint)
+                    index = ni
+                    cache[j] = tag_base | (nd.to_u64() << 40) | (index << 32) | rgba.to_u64()
                 }
                 hint = index
                 let out_idx = index.to_u8()
@@ -80,97 +56,799 @@ priv fn remap(
                 prev_rgba = rgba
                 prev_idx = out_idx
             }
+            return
+        }
+        let prev_rgba: u32 = data[0] ^ 1u32
+        let prev_idx_u8: u8 = 0
+        for y: u64 in 0..rows {
+            let row_off = y * width
+            let top_of_frame = y % height == 0
+            let left_idx: u64 = 0
+            for x: u64 in 0..width {
+                let i = row_off + x
+                let rgba = data[i]
+                if rgba >> 24 == 0 {
+                    indices[i] = clear_index
+                    prev_rgba = rgba
+                    prev_idx_u8 = clear_index
+                    left_idx = clear_index.to_u64()
+                    continue
+                }
+                if i >= frame && rgba == data[i - frame] {
+                    let idx = indices[i - frame]
+                    indices[i] = idx
+                    prev_rgba = rgba
+                    prev_idx_u8 = idx
+                    let idx_u64 = idx.to_u64()
+                    left_idx = idx_u64
+                    hint = idx_u64
+                    continue
+                }
+                if flat && rgba == prev_rgba {
+                    indices[i] = prev_idx_u8
+                    left_idx = prev_idx_u8.to_u64()
+                    continue
+                }
+                let key = feature_packed(rgba)
+                let j = ((key * 2654435761u32) >> 15).to_u64()
+                let entry = cache[j]
+                let index: u64 = 0
+                let dist: i32 = 0
+                if ((entry ^ (tag_base | key.to_u64())) & 0xf0000000ffffffffu64) == 0 {
+                    index = (entry >> 32) & 255
+                    dist = ((entry >> 40) & 0xfffffu64).to_i32()
+                } else {
+                    let (ni, nd) = nearest_packed_dist(key, lut, hint)
+                    index = ni
+                    dist = nd
+                    cache[j] = tag_base | (dist.to_u64() << 40) | (index << 32) | key.to_u64()
+                }
+                if !flat && x > 0 && !top_of_frame {
+                    let up = indices[i - width].to_u64()
+                    if left_idx == up {
+                        if left_idx != index {
+                            let ld = distance_packed(key, lut.packed[left_idx])
+                            if ld < dist + 40 { index = left_idx }
+                        }
+                    } else {
+                        let limit = dist + 40
+                        let ld = if left_idx == index { dist } else { distance_packed(key, lut.packed[left_idx]) }
+                        let ud = if up == index { dist } else { distance_packed(key, lut.packed[up]) }
+                        if ld < limit || ud < limit {
+                            index = if ld < ud { left_idx } else { up }
+                        }
+                    }
+                }
+                hint = index
+                left_idx = index
+                let out_idx = index.to_u8()
+                indices[i] = out_idx
+                prev_rgba = rgba
+                prev_idx_u8 = out_idx
+            }
         }
         return
     }
 
-    for k: u64 in 0..errors.len { errors[k] = Color {} }
+    let v0 = std.simd.i32x4.splat(0i32)
+    let v255 = std.simd.i32x4.splat(255i32)
+    let v_neg32 = std.simd.i32x4.splat(-32i32)
+    let v_pos32 = std.simd.i32x4.splat(32i32)
+    let v_str = std.simd.i32x4.splat(strength)
+    let v3 = std.simd.i32x4.splat(3i32)
+    let v5 = std.simd.i32x4.splat(5i32)
+    let v7 = std.simd.i32x4.splat(7i32)
+    let v8 = std.simd.i32x4.splat(8i32)
+    let v31 = std.simd.i32x4.splat(31i32)
+
+    // Path B1: dithered opaque single-frame photo (no clear/alpha/frame/row checks inside inner loop).
+    if all_opaque && rows == height && height >= 2 {
+        // Row 0: no incoming error from above, no neighbor run preference.
+        let left_d = v0
+        let partial = v0
+        for x: u64 in 0..width {
+            let rgba = data[x]
+            let err = left_d * v7
+            let prod = err * v_str
+            let adj = (prod + ((prod >> v31) & v255)) >> v8
+            let base_v = std.simd.i32x4.from_array([
+                (rgba & 255).to_i32(),
+                ((rgba >> 8) & 255).to_i32(),
+                ((rgba >> 16) & 255).to_i32(),
+                255i32,
+            ])
+            let cv = std.simd.i32x4.min(std.simd.i32x4.max(base_v + adj, v0), v255)
+            let key = 0xff000000u32
+                | std.simd.i32x4.lane(cv, 0).to_u32()
+                | (std.simd.i32x4.lane(cv, 1).to_u32() << 8)
+                | (std.simd.i32x4.lane(cv, 2).to_u32() << 16)
+            let j = ((key * 2654435761u32) >> 15).to_u64()
+            let entry = cache[j]
+            let index: u64 = 0
+            if ((entry ^ (tag_base | key.to_u64())) & 0xf0000000ffffffffu64) == 0 {
+                index = (entry >> 32) & 255
+            } else {
+                let (ni, nd) = nearest_packed_dist(key, lut, hint)
+                index = ni & 255
+                cache[j] = tag_base | (nd.to_u64() << 40) | (index << 32) | key.to_u64()
+            }
+            hint = index
+            indices[x] = index.to_u8()
+            let delta = std.simd.i32x4.min(std.simd.i32x4.max(cv - lut.color_vec[index], v_neg32), v_pos32)
+            errors[x] = partial + delta * v3
+            partial = left_d + delta * v5
+            left_d = delta
+        }
+        errors[width] = partial
+
+        let last_y = height - 1
+        if flat {
+            // Flat opaque single-frame dithered (e.g. screenshots, gradients): skip neighbor
+            // run preference and fast-path exact zero-error runs.
+            for y: u64 in 1..last_y {
+                let row_off = y * width
+                let left_d = v0
+                let partial = v0
+                let prev_rgba: u32 = data[row_off] ^ 1u32
+                let prev_idx: u8 = 0
+                let prev_exact = false
+                for x: u64 in 0..width {
+                    let i = row_off + x
+                    let rgba = data[i]
+                    let above = errors[x + 1]
+                    if prev_exact && rgba == prev_rgba {
+                        if !std.simd.boolx4.any(above != v0) {
+                            indices[i] = prev_idx
+                            errors[x] = partial
+                            partial = v0
+                            continue
+                        }
+                    }
+                    let err = above + left_d * v7
+                    let prod = err * v_str
+                    let adj = (prod + ((prod >> v31) & v255)) >> v8
+                    let base_v = std.simd.i32x4.from_array([
+                        (rgba & 255).to_i32(),
+                        ((rgba >> 8) & 255).to_i32(),
+                        ((rgba >> 16) & 255).to_i32(),
+                        255i32,
+                    ])
+                    let cv = std.simd.i32x4.min(std.simd.i32x4.max(base_v + adj, v0), v255)
+                    let key = 0xff000000u32
+                        | std.simd.i32x4.lane(cv, 0).to_u32()
+                        | (std.simd.i32x4.lane(cv, 1).to_u32() << 8)
+                        | (std.simd.i32x4.lane(cv, 2).to_u32() << 16)
+                    let j = ((key * 2654435761u32) >> 15).to_u64()
+                    let entry = cache[j]
+                    let index: u64 = 0
+                    if ((entry ^ (tag_base | key.to_u64())) & 0xf0000000ffffffffu64) == 0 {
+                        index = (entry >> 32) & 255
+                    } else {
+                        let (ni, nd) = nearest_packed_dist(key, lut, hint)
+                        index = ni & 255
+                        cache[j] = tag_base | (nd.to_u64() << 40) | (index << 32) | key.to_u64()
+                    }
+                    hint = index
+                    let out_idx = index.to_u8()
+                    indices[i] = out_idx
+                    let exact_hit = key == rgba && lut.packed[index] == rgba
+                    prev_rgba = rgba
+                    prev_idx = out_idx
+                    prev_exact = exact_hit
+                    if exact_hit {
+                        errors[x] = partial
+                        partial = left_d
+                        left_d = v0
+                    } else {
+                        let delta = std.simd.i32x4.min(std.simd.i32x4.max(cv - lut.color_vec[index], v_neg32), v_pos32)
+                        errors[x] = partial + delta * v3
+                        partial = left_d + delta * v5
+                        left_d = delta
+                    }
+                }
+                errors[width] = partial
+            }
+            let row_off = last_y * width
+            let left_d = v0
+            let prev_rgba: u32 = data[row_off] ^ 1u32
+            let prev_idx: u8 = 0
+            let prev_exact = false
+            for x: u64 in 0..width {
+                let i = row_off + x
+                let rgba = data[i]
+                let above = errors[x + 1]
+                if prev_exact && rgba == prev_rgba {
+                    if !std.simd.boolx4.any(above != v0) {
+                        indices[i] = prev_idx
+                        continue
+                    }
+                }
+                let err = above + left_d * v7
+                let prod = err * v_str
+                let adj = (prod + ((prod >> v31) & v255)) >> v8
+                let base_v = std.simd.i32x4.from_array([
+                    (rgba & 255).to_i32(),
+                    ((rgba >> 8) & 255).to_i32(),
+                    ((rgba >> 16) & 255).to_i32(),
+                    255i32,
+                ])
+                let cv = std.simd.i32x4.min(std.simd.i32x4.max(base_v + adj, v0), v255)
+                let key = 0xff000000u32
+                    | std.simd.i32x4.lane(cv, 0).to_u32()
+                    | (std.simd.i32x4.lane(cv, 1).to_u32() << 8)
+                    | (std.simd.i32x4.lane(cv, 2).to_u32() << 16)
+                let j = ((key * 2654435761u32) >> 15).to_u64()
+                let entry = cache[j]
+                let index: u64 = 0
+                if ((entry ^ (tag_base | key.to_u64())) & 0xf0000000ffffffffu64) == 0 {
+                    index = (entry >> 32) & 255
+                } else {
+                    let (ni, nd) = nearest_packed_dist(key, lut, hint)
+                    index = ni & 255
+                    cache[j] = tag_base | (nd.to_u64() << 40) | (index << 32) | key.to_u64()
+                }
+                hint = index
+                let out_idx = index.to_u8()
+                indices[i] = out_idx
+                let exact_hit = key == rgba && lut.packed[index] == rgba
+                prev_rgba = rgba
+                prev_idx = out_idx
+                prev_exact = exact_hit
+                left_d = if exact_hit { v0 } else { std.simd.i32x4.min(std.simd.i32x4.max(cv - lut.color_vec[index], v_neg32), v_pos32) }
+            }
+            return
+        }
+
+        // Middle rows 1..(height - 1): full incoming error + neighbor preference + rolling write.
+        for y: u64 in 1..last_y {
+            let row_off = y * width
+            let left_d = v0
+            let partial = v0
+            let left_idx: u64 = 0
+            for x: u64 in 0..width {
+                let i = row_off + x
+                let rgba = data[i]
+                let err = errors[x + 1] + left_d * v7
+                let prod = err * v_str
+                let adj = (prod + ((prod >> v31) & v255)) >> v8
+                let base_v = std.simd.i32x4.from_array([
+                    (rgba & 255).to_i32(),
+                    ((rgba >> 8) & 255).to_i32(),
+                    ((rgba >> 16) & 255).to_i32(),
+                    255i32,
+                ])
+                let cv = std.simd.i32x4.min(std.simd.i32x4.max(base_v + adj, v0), v255)
+                let key = 0xff000000u32
+                    | std.simd.i32x4.lane(cv, 0).to_u32()
+                    | (std.simd.i32x4.lane(cv, 1).to_u32() << 8)
+                    | (std.simd.i32x4.lane(cv, 2).to_u32() << 16)
+                let j = ((key * 2654435761u32) >> 15).to_u64()
+                let entry = cache[j]
+                let index: u64 = 0
+                let dist: i32 = 0
+                if ((entry ^ (tag_base | key.to_u64())) & 0xf0000000ffffffffu64) == 0 {
+                    index = (entry >> 32) & 255
+                    dist = ((entry >> 40) & 0xfffffu64).to_i32()
+                } else {
+                    let (ni, nd) = nearest_packed_dist(key, lut, hint)
+                    index = ni & 255
+                    dist = nd
+                    cache[j] = tag_base | (dist.to_u64() << 40) | (index << 32) | key.to_u64()
+                }
+                if x > 0 {
+                    let up = indices[i - width].to_u64()
+                    if left_idx == up {
+                        if left_idx != index {
+                            let ld = distance_packed_rgb(key, lut.packed[left_idx])
+                            if ld < dist + 40 { index = left_idx }
+                        }
+                    } else {
+                        let limit = dist + 40
+                        let ld = if left_idx == index { dist } else { distance_packed_rgb(key, lut.packed[left_idx]) }
+                        let ud = if up == index { dist } else { distance_packed_rgb(key, lut.packed[up]) }
+                        if ld < limit || ud < limit {
+                            index = if ld < ud { left_idx } else { up }
+                        }
+                    }
+                }
+                index = index & 255
+                hint = index
+                left_idx = index
+                indices[i] = index.to_u8()
+                let delta = std.simd.i32x4.min(std.simd.i32x4.max(cv - lut.color_vec[index], v_neg32), v_pos32)
+                errors[x] = partial + delta * v3
+                partial = left_d + delta * v5
+                left_d = delta
+            }
+            errors[width] = partial
+        }
+
+        // Last row: incoming error + neighbor preference, no writes to errors[].
+        let row_off = last_y * width
+        let left_d = v0
+        let left_idx: u64 = 0
+        for x: u64 in 0..width {
+            let i = row_off + x
+            let rgba = data[i]
+            let err = errors[x + 1] + left_d * v7
+            let prod = err * v_str
+            let adj = (prod + ((prod >> v31) & v255)) >> v8
+            let base_v = std.simd.i32x4.from_array([
+                (rgba & 255).to_i32(),
+                ((rgba >> 8) & 255).to_i32(),
+                ((rgba >> 16) & 255).to_i32(),
+                255i32,
+            ])
+            let cv = std.simd.i32x4.min(std.simd.i32x4.max(base_v + adj, v0), v255)
+            let key = 0xff000000u32
+                | std.simd.i32x4.lane(cv, 0).to_u32()
+                | (std.simd.i32x4.lane(cv, 1).to_u32() << 8)
+                | (std.simd.i32x4.lane(cv, 2).to_u32() << 16)
+            let j = ((key * 2654435761u32) >> 15).to_u64()
+            let entry = cache[j]
+            let index: u64 = 0
+            let dist: i32 = 0
+            if ((entry ^ (tag_base | key.to_u64())) & 0xf0000000ffffffffu64) == 0 {
+                index = (entry >> 32) & 255
+                dist = ((entry >> 40) & 0xfffffu64).to_i32()
+            } else {
+                let (ni, nd) = nearest_packed_dist(key, lut, hint)
+                index = ni & 255
+                dist = nd
+                cache[j] = tag_base | (dist.to_u64() << 40) | (index << 32) | key.to_u64()
+            }
+            if x > 0 {
+                let up = indices[i - width].to_u64()
+                if left_idx == up {
+                    if left_idx != index {
+                        let ld = distance_packed_rgb(key, lut.packed[left_idx])
+                        if ld < dist + 40 { index = left_idx }
+                    }
+                } else {
+                    let limit = dist + 40
+                    let ld = if left_idx == index { dist } else { distance_packed_rgb(key, lut.packed[left_idx]) }
+                    let ud = if up == index { dist } else { distance_packed_rgb(key, lut.packed[up]) }
+                    if ld < limit || ud < limit {
+                        index = if ld < ud { left_idx } else { up }
+                    }
+                }
+            }
+            index = index & 255
+            hint = index
+            left_idx = index
+            indices[i] = index.to_u8()
+            left_d = std.simd.i32x4.min(std.simd.i32x4.max(cv - lut.color_vec[index], v_neg32), v_pos32)
+        }
+        return
+    }
+
+    // Path C: general dithered (translucent, flat, multi-frame APNG, or height == 1).
+    let v_alpha_mask = std.simd.i32x4.from_array([0i32, 0i32, 0i32, 255i32])
     for y: u64 in 0..rows {
-        let row = (y & 1) * (width + 2) + 1
-        let next = (1 - (y & 1)) * (width + 2) + 1
         let row_off = y * width
         let top_of_frame = y % height == 0
         let not_last_row = (y + 1) % height != 0
+        let left_d = v0
+        let partial = v0
+        let left_idx: u64 = 0
+        let prev_rgba: u32 = data[row_off] ^ 1u32
+        let prev_idx: u8 = 0
+        let prev_exact = false
         for x: u64 in 0..width {
             let i = row_off + x
             let rgba = data[i]
             // Only zero alpha in the source guarantees a clear palette
-            // entry. If diffusion drives alpha to zero, use nearest_lut().
-            if rgba >> 24 == 0 || (i >= frame && rgba == data[i - frame]) {
-                errors[row + x] = Color {}
-                indices[i] = if rgba >> 24 == 0 { clear_index } else { indices[i - frame] }
+            // entry. If diffusion drives alpha to zero, use nearest_packed_dist().
+            let a_raw = rgba >> 24
+            if a_raw == 0 || (i >= frame && rgba == data[i - frame]) {
+                let out_idx = if a_raw == 0 { clear_index } else { indices[i - frame] }
+                indices[i] = out_idx
+                left_idx = out_idx.to_u64()
+                prev_exact = false
+                if not_last_row {
+                    errors[x] = partial
+                    partial = left_d
+                }
+                left_d = v0
                 continue
             }
-            let e = errors[row + x]
-            errors[row + x] = Color {}
-            let c = feature(rgba)
-            let e0 = e.v[0]
-            let e1 = e.v[1]
-            let e2 = e.v[2]
-            let e3 = e.v[3]
-            if (e0 | e1 | e2 | e3) != 0 {
-                c.v[0] = std.num.clamp(c.v[0] + e0 * strength / 256, 0, 255)
-                c.v[1] = std.num.clamp(c.v[1] + e1 * strength / 256, 0, 255)
-                c.v[2] = std.num.clamp(c.v[2] + e2 * strength / 256, 0, 255)
-                if c.v[3] != 255 {
-                    c.v[3] = std.num.clamp(c.v[3] + e3 * strength / 256, 0, 255)
+            let from_above = if top_of_frame { v0 } else { errors[x + 1] }
+            if flat && prev_exact && rgba == prev_rgba {
+                if !std.simd.boolx4.any(from_above != v0) {
+                    indices[i] = prev_idx
+                    left_idx = prev_idx.to_u64()
+                    if not_last_row {
+                        errors[x] = partial
+                        partial = v0
+                    }
+                    continue
                 }
             }
-            let key = c.v[0].to_u32() | (c.v[1].to_u32() << 8) | (c.v[2].to_u32() << 16) | (c.v[3].to_u32() << 24)
-            let j = ((key * 2654435761u32) >> 17).to_u64() & mask
+            let err = from_above + left_d * v7
+            let prod = err * v_str
+            let adj = (prod + ((prod >> v31) & v255)) >> v8
+            let f = feature_packed(rgba)
+            let base_v = std.simd.i32x4.from_array([
+                (f & 255).to_i32(),
+                ((f >> 8) & 255).to_i32(),
+                ((f >> 16) & 255).to_i32(),
+                (f >> 24).to_i32(),
+            ])
+            let cv = std.simd.i32x4.min(std.simd.i32x4.max(base_v + adj, v0), v255)
+            if a_raw == 255 { cv = cv | v_alpha_mask }
+            let key = std.simd.i32x4.lane(cv, 0).to_u32()
+                | (std.simd.i32x4.lane(cv, 1).to_u32() << 8)
+                | (std.simd.i32x4.lane(cv, 2).to_u32() << 16)
+                | (std.simd.i32x4.lane(cv, 3).to_u32() << 24)
+            let j = ((key * 2654435761u32) >> 15).to_u64()
             let entry = cache[j]
             let index: u64 = 0
-            if (entry >> 40) == stamp.to_u64() && (entry & 0xffffffffu64) == key.to_u64() {
+            let dist: i32 = 0
+            if ((entry ^ (tag_base | key.to_u64())) & 0xf0000000ffffffffu64) == 0 {
                 index = (entry >> 32) & 255
+                dist = ((entry >> 40) & 0xfffffu64).to_i32()
             } else {
-                index = nearest_lut(c, lut, hint)
-                cache[j] = tag_base | (index << 32) | key.to_u64()
+                let (ni, nd) = nearest_packed_dist(key, lut, hint)
+                index = ni & 255
+                dist = nd
+                cache[j] = tag_base | (dist.to_u64() << 40) | (index << 32) | key.to_u64()
             }
-            // Longer runs compress better. Prefer a neighbor if its
-            // weighted squared distance is within 40 of the nearest.
-            // Leave edges in flat graphics alone.
             if !flat && x > 0 && !top_of_frame {
-                let left = indices[i - 1].to_u64()
                 let up = indices[i - width].to_u64()
-                let ld = distance(c, colors[left])
-                let ud = distance(c, colors[up])
-                let limit = distance(c, colors[index]) + 40
-                if ld < limit || ud < limit {
-                    index = if ld < ud { left } else { up }
+                if left_idx == up {
+                    if left_idx != index {
+                        let ld = distance_packed(key, lut.packed[left_idx])
+                        if ld < dist + 40 { index = left_idx }
+                    }
+                } else {
+                    let limit = dist + 40
+                    let ld = if left_idx == index { dist } else { distance_packed(key, lut.packed[left_idx]) }
+                    let ud = if up == index { dist } else { distance_packed(key, lut.packed[up]) }
+                    if ld < limit || ud < limit {
+                        index = if ld < ud { left_idx } else { up }
+                    }
                 }
             }
+            index = index & 255
             hint = index
-            indices[i] = index.to_u8()
-            let chosen = colors[index]
-            let d0 = std.num.clamp(c.v[0] - chosen.v[0], -32, 32)
-            let d1 = std.num.clamp(c.v[1] - chosen.v[1], -32, 32)
-            let d2 = std.num.clamp(c.v[2] - chosen.v[2], -32, 32)
-            let d3 = std.num.clamp(c.v[3] - chosen.v[3], -32, 32)
-            if (d0 | d1 | d2 | d3) == 0 { continue }
-            if x + 1 < width {
-                errors[row + x + 1].v[0] += d0 * 7
-                errors[row + x + 1].v[1] += d1 * 7
-                errors[row + x + 1].v[2] += d2 * 7
-                errors[row + x + 1].v[3] += d3 * 7
-            }
-            if not_last_row {
-                if x != 0 {
-                    errors[next + x - 1].v[0] += d0 * 3
-                    errors[next + x - 1].v[1] += d1 * 3
-                    errors[next + x - 1].v[2] += d2 * 3
-                    errors[next + x - 1].v[3] += d3 * 3
+            left_idx = index
+            let out_idx = index.to_u8()
+            indices[i] = out_idx
+            let exact_hit = flat && key == f && lut.packed[index] == f
+            prev_rgba = rgba
+            prev_idx = out_idx
+            prev_exact = exact_hit
+            if exact_hit {
+                if not_last_row {
+                    errors[x] = partial
+                    partial = left_d
                 }
-                errors[next + x].v[0] += d0 * 5
-                errors[next + x].v[1] += d1 * 5
-                errors[next + x].v[2] += d2 * 5
-                errors[next + x].v[3] += d3 * 5
-                if x + 1 < width {
-                    errors[next + x + 1].v[0] += d0
-                    errors[next + x + 1].v[1] += d1
-                    errors[next + x + 1].v[2] += d2
-                    errors[next + x + 1].v[3] += d3
+                left_d = v0
+            } else {
+                let delta = std.simd.i32x4.min(std.simd.i32x4.max(cv - lut.color_vec[index], v_neg32), v_pos32)
+                if not_last_row {
+                    errors[x] = partial + delta * v3
+                    partial = left_d + delta * v5
                 }
+                left_d = delta
             }
         }
+        if not_last_row {
+            errors[width] = partial
+        }
     }
+}
+
+// Process a row-aligned strip within one frame, preserving exact bit-identical
+// parity with resident `remap()`. `indices` has `width` sentinel bytes prepended
+// holding the previous strip's final scanline so `indices[width + i - width]`
+// reads the row above seamlessly even at local row 0.
+@overflow(wrap)
+priv fn remap_strip_chunk(
+    data: [u32],
+    prev_frame_px: [u32],
+    prev_frame_idx: [u8],
+    in_later_frame: bool,
+    width: u64,
+    height: u64,
+    y0: u64,
+    strip_rows: u64,
+    lut: Lookup,
+    strength: i32,
+    flat: bool,
+    all_opaque: bool,
+    stamp: u32,
+    mut hint_box: [u64],
+    mut prev_rgba_box: [u32],
+    mut prev_idx_box: [u8],
+    mut cache: [u64],
+    mut errors: [simd<i32, 4>],
+    mut indices: [u8],
+) {
+    let n = strip_rows * width
+    if n == 0 || data.len < n || indices.len < width + n || cache.len < 131072 || errors.len < width + 1 { return }
+    let clear_index = (lut.len - 1).to_u8()
+    let tag_base = (stamp.to_u64() & 15) << 60
+    let hint = hint_box[0]
+
+    if strength == 0 {
+        let prev_rgba = prev_rgba_box[0]
+        let prev_idx_u8 = prev_idx_box[0]
+        for ly: u64 in 0..strip_rows {
+            let y = y0 + ly
+            let row_off = ly * width
+            let top_of_frame = y == 0
+            let left_idx: u64 = 0
+            for x: u64 in 0..width {
+                let i = row_off + x
+                let out_pos = width + i
+                let rgba = data[i]
+                if rgba >> 24 == 0 {
+                    indices[out_pos] = clear_index
+                    prev_rgba = rgba
+                    prev_idx_u8 = clear_index
+                    left_idx = clear_index.to_u64()
+                    continue
+                }
+                if in_later_frame && rgba == prev_frame_px[i] {
+                    let idx = prev_frame_idx[i]
+                    indices[out_pos] = idx
+                    prev_rgba = rgba
+                    prev_idx_u8 = idx
+                    let idx_u64 = idx.to_u64()
+                    left_idx = idx_u64
+                    hint = idx_u64
+                    continue
+                }
+                if flat && rgba == prev_rgba {
+                    indices[out_pos] = prev_idx_u8
+                    left_idx = prev_idx_u8.to_u64()
+                    continue
+                }
+                let key = if all_opaque { rgba } else { feature_packed(rgba) }
+                let j = ((key * 2654435761u32) >> 15).to_u64()
+                let entry = cache[j]
+                let index: u64 = 0
+                let dist: i32 = 0
+                if ((entry ^ (tag_base | key.to_u64())) & 0xf0000000ffffffffu64) == 0 {
+                    index = (entry >> 32) & 255
+                    dist = ((entry >> 40) & 0xfffffu64).to_i32()
+                } else {
+                    let (ni, nd) = nearest_packed_dist(key, lut, hint)
+                    index = ni & 255
+                    dist = nd
+                    cache[j] = tag_base | (dist.to_u64() << 40) | (index << 32) | key.to_u64()
+                }
+                if !flat && x > 0 && !top_of_frame {
+                    let up = indices[out_pos - width].to_u64()
+                    if left_idx == up {
+                        if left_idx != index {
+                            let ld = if all_opaque { distance_packed_rgb(key, lut.packed[left_idx]) } else { distance_packed(key, lut.packed[left_idx]) }
+                            if ld < dist + 40 { index = left_idx }
+                        }
+                    } else {
+                        let limit = dist + 40
+                        let ld = if left_idx == index { dist } else if all_opaque { distance_packed_rgb(key, lut.packed[left_idx]) } else { distance_packed(key, lut.packed[left_idx]) }
+                        let ud = if up == index { dist } else if all_opaque { distance_packed_rgb(key, lut.packed[up]) } else { distance_packed(key, lut.packed[up]) }
+                        if ld < limit || ud < limit {
+                            index = if ld < ud { left_idx } else { up }
+                        }
+                    }
+                }
+                index = index & 255
+                hint = index
+                left_idx = index
+                let out_idx = index.to_u8()
+                indices[out_pos] = out_idx
+                prev_rgba = rgba
+                prev_idx_u8 = out_idx
+            }
+        }
+        hint_box[0] = hint
+        prev_rgba_box[0] = prev_rgba
+        prev_idx_box[0] = prev_idx_u8
+        return
+    }
+
+    let v0 = std.simd.i32x4.splat(0i32)
+    let v255 = std.simd.i32x4.splat(255i32)
+    let v_neg32 = std.simd.i32x4.splat(-32i32)
+    let v_pos32 = std.simd.i32x4.splat(32i32)
+    let v_str = std.simd.i32x4.splat(strength)
+    let v3 = std.simd.i32x4.splat(3i32)
+    let v5 = std.simd.i32x4.splat(5i32)
+    let v7 = std.simd.i32x4.splat(7i32)
+    let v8 = std.simd.i32x4.splat(8i32)
+    let v31 = std.simd.i32x4.splat(31i32)
+
+    // Opaque single-frame photo strip fast path (e.g. photo-macro, large photographic PNGs).
+    if all_opaque && !flat && !in_later_frame {
+        for ly: u64 in 0..strip_rows {
+            let y = y0 + ly
+            let row_off = ly * width
+            let top_of_frame = y == 0
+            let not_last_row = y + 1 < height
+            let left_d = v0
+            let partial = v0
+            let left_idx: u64 = 0
+            for x: u64 in 0..width {
+                let i = row_off + x
+                let out_pos = width + i
+                let rgba = data[i]
+                let from_above = if top_of_frame { v0 } else { errors[x + 1] }
+                let err = from_above + left_d * v7
+                let prod = err * v_str
+                let adj = (prod + ((prod >> v31) & v255)) >> v8
+                let base_v = std.simd.i32x4.from_array([
+                    (rgba & 255).to_i32(),
+                    ((rgba >> 8) & 255).to_i32(),
+                    ((rgba >> 16) & 255).to_i32(),
+                    255i32,
+                ])
+                let cv = std.simd.i32x4.min(std.simd.i32x4.max(base_v + adj, v0), v255)
+                let key = 0xff000000u32
+                    | std.simd.i32x4.lane(cv, 0).to_u32()
+                    | (std.simd.i32x4.lane(cv, 1).to_u32() << 8)
+                    | (std.simd.i32x4.lane(cv, 2).to_u32() << 16)
+                let j = ((key * 2654435761u32) >> 15).to_u64()
+                let entry = cache[j]
+                let index: u64 = 0
+                let dist: i32 = 0
+                if ((entry ^ (tag_base | key.to_u64())) & 0xf0000000ffffffffu64) == 0 {
+                    index = (entry >> 32) & 255
+                    dist = ((entry >> 40) & 0xfffffu64).to_i32()
+                } else {
+                    let (ni, nd) = nearest_packed_dist(key, lut, hint)
+                    index = ni & 255
+                    dist = nd
+                    cache[j] = tag_base | (dist.to_u64() << 40) | (index << 32) | key.to_u64()
+                }
+                if x > 0 && !top_of_frame {
+                    let up = indices[out_pos - width].to_u64()
+                    if left_idx == up {
+                        if left_idx != index {
+                            let ld = distance_packed_rgb(key, lut.packed[left_idx])
+                            if ld < dist + 40 { index = left_idx }
+                        }
+                    } else {
+                        let limit = dist + 40
+                        let ld = if left_idx == index { dist } else { distance_packed_rgb(key, lut.packed[left_idx]) }
+                        let ud = if up == index { dist } else { distance_packed_rgb(key, lut.packed[up]) }
+                        if ld < limit || ud < limit {
+                            index = if ld < ud { left_idx } else { up }
+                        }
+                    }
+                }
+                index = index & 255
+                hint = index
+                left_idx = index
+                indices[out_pos] = index.to_u8()
+                let delta = std.simd.i32x4.min(std.simd.i32x4.max(cv - lut.color_vec[index], v_neg32), v_pos32)
+                if not_last_row {
+                    errors[x] = partial + delta * v3
+                    partial = left_d + delta * v5
+                }
+                left_d = delta
+            }
+            if not_last_row { errors[width] = partial }
+        }
+        hint_box[0] = hint
+        return
+    }
+
+    let v_alpha_mask = std.simd.i32x4.from_array([0i32, 0i32, 0i32, 255i32])
+    for ly: u64 in 0..strip_rows {
+        let y = y0 + ly
+        let row_off = ly * width
+        let top_of_frame = y == 0
+        let not_last_row = y + 1 < height
+        let left_d = v0
+        let partial = v0
+        let left_idx: u64 = 0
+        let prev_rgba: u32 = data[row_off] ^ 1u32
+        let prev_idx: u8 = 0
+        let prev_exact = false
+        for x: u64 in 0..width {
+            let i = row_off + x
+            let out_pos = width + i
+            let rgba = data[i]
+            let a_raw = rgba >> 24
+            if a_raw == 0 || (in_later_frame && rgba == prev_frame_px[i]) {
+                let out_idx = if a_raw == 0 { clear_index } else { prev_frame_idx[i] }
+                indices[out_pos] = out_idx
+                left_idx = out_idx.to_u64()
+                prev_exact = false
+                if not_last_row {
+                    errors[x] = partial
+                    partial = left_d
+                }
+                left_d = v0
+                continue
+            }
+            let from_above = if top_of_frame { v0 } else { errors[x + 1] }
+            if flat && prev_exact && rgba == prev_rgba {
+                if !std.simd.boolx4.any(from_above != v0) {
+                    indices[out_pos] = prev_idx
+                    left_idx = prev_idx.to_u64()
+                    if not_last_row {
+                        errors[x] = partial
+                        partial = v0
+                    }
+                    continue
+                }
+            }
+            let err = from_above + left_d * v7
+            let prod = err * v_str
+            let adj = (prod + ((prod >> v31) & v255)) >> v8
+            let f = if all_opaque { rgba } else { feature_packed(rgba) }
+            let base_v = std.simd.i32x4.from_array([
+                (f & 255).to_i32(),
+                ((f >> 8) & 255).to_i32(),
+                ((f >> 16) & 255).to_i32(),
+                (f >> 24).to_i32(),
+            ])
+            let cv = std.simd.i32x4.min(std.simd.i32x4.max(base_v + adj, v0), v255)
+            if a_raw == 255 { cv = cv | v_alpha_mask }
+            let key = std.simd.i32x4.lane(cv, 0).to_u32()
+                | (std.simd.i32x4.lane(cv, 1).to_u32() << 8)
+                | (std.simd.i32x4.lane(cv, 2).to_u32() << 16)
+                | (std.simd.i32x4.lane(cv, 3).to_u32() << 24)
+            let j = ((key * 2654435761u32) >> 15).to_u64()
+            let entry = cache[j]
+            let index: u64 = 0
+            let dist: i32 = 0
+            if ((entry ^ (tag_base | key.to_u64())) & 0xf0000000ffffffffu64) == 0 {
+                index = (entry >> 32) & 255
+                dist = ((entry >> 40) & 0xfffffu64).to_i32()
+            } else {
+                let (ni, nd) = nearest_packed_dist(key, lut, hint)
+                index = ni & 255
+                dist = nd
+                cache[j] = tag_base | (dist.to_u64() << 40) | (index << 32) | key.to_u64()
+            }
+            if !flat && x > 0 && !top_of_frame {
+                let up = indices[out_pos - width].to_u64()
+                if left_idx == up {
+                    if left_idx != index {
+                        let ld = distance_packed(key, lut.packed[left_idx])
+                        if ld < dist + 40 { index = left_idx }
+                    }
+                } else {
+                    let limit = dist + 40
+                    let ld = if left_idx == index { dist } else { distance_packed(key, lut.packed[left_idx]) }
+                    let ud = if up == index { dist } else { distance_packed(key, lut.packed[up]) }
+                    if ld < limit || ud < limit {
+                        index = if ld < ud { left_idx } else { up }
+                    }
+                }
+            }
+            index = index & 255
+            hint = index
+            left_idx = index
+            let out_idx = index.to_u8()
+            indices[out_pos] = out_idx
+            let exact_hit = flat && key == f && lut.packed[index] == f
+            prev_rgba = rgba
+            prev_idx = out_idx
+            prev_exact = exact_hit
+            if exact_hit {
+                if not_last_row {
+                    errors[x] = partial
+                    partial = left_d
+                }
+                left_d = v0
+            } else {
+                let delta = std.simd.i32x4.min(std.simd.i32x4.max(cv - lut.color_vec[index], v_neg32), v_pos32)
+                if not_last_row {
+                    errors[x] = partial + delta * v3
+                    partial = left_d + delta * v5
+                }
+                left_d = delta
+            }
+        }
+        if not_last_row {
+            errors[width] = partial
+        }
+    }
+    hint_box[0] = hint
 }

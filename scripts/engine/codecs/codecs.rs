@@ -24,6 +24,7 @@ struct Photo {
 struct Session {
     input: Vec<u8>,
     pixels: Vec<RGBA>,
+    pixels_has_alpha: bool,
     width: usize,
     height: usize,
     animation: Option<apng::Timing>,
@@ -225,6 +226,7 @@ pub fn decode(copy: u32) -> u32 {
             s.pixels = p.pixels;
         }
         if !s.pixels.is_empty() {
+            s.pixels_has_alpha = s.pixels.iter().any(|p| p.a < 255);
             s.palette.resize(256, RGBA::default());
             s.indices.resize(s.pixels.len(), 0);
         }
@@ -237,7 +239,7 @@ impl Session {
         if colors == 0 || colors > self.palette.len() {
             return Err("invalid palette size".into());
         }
-        if self.indices.is_empty() || self.indices.iter().any(|&i| i as usize >= colors) {
+        if self.indices.is_empty() || (colors < 256 && self.indices.iter().any(|&i| i as usize >= colors)) {
             return Err("invalid palette index".into());
         }
         Ok(())
@@ -287,9 +289,11 @@ impl Session {
             }
             return Ok(worst);
         }
-        Ok(scratch.score(
+        let has_alpha = self.pixels_has_alpha || palette.iter().any(|p| p.a < 255);
+        Ok(scratch.score_known_alpha(
             ImageInput::Rgba(&self.pixels),
             ImageInput::Indexed { palette, indices: &self.indices },
+            has_alpha,
         ))
     }
 

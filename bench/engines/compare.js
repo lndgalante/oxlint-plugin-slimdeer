@@ -12,24 +12,30 @@ import { THRESHOLDS, RULE } from "../../src/options.js";
 import { dimensions, kind } from "../../src/images.js";
 import { previewName } from "../../src/previews.js";
 import { extendedApp, extendedImages } from "./extended.js";
-import { baselineMeta, digest, engineNames, hash, here, manifest, provenance, root, stage } from "./lab.js";
+import { baselineMeta, digest, engineNames, hash, here, manifest, provenance, root, stage, zeroMeta } from "./lab.js";
 import { trialApp, trialImages } from "./trials.js";
 
 const { values } = parseArgs({ options: {
-  production: { type: "boolean" }, ftlc: { type: "boolean" }, baseline: { type: "string" },
+  production: { type: "boolean" }, ftlc: { type: "boolean" }, baseline: { type: "string" }, zero: { type: "string" },
   size: { type: "string", default: "small" }, runs: { type: "string", default: "3" },
   target: { type: "string", default: "both" }, jobs: { type: "string", default: "8" },
   json: { type: "string" }, resume: { type: "boolean" }, help: { type: "boolean" },
 } });
 if (values.help) {
-  console.log("npm run bench:engines -- [--size small|medium|large|trials|extended] [--runs 3] [--target both|all|auto|70|80|90|100|auto,70,80,90,100] [--baseline <rev>] [--jobs 8] [--json file] [--resume]");
+  console.log("npm run bench:engines -- [--size small|medium|large|trials|extended] [--runs 3] [--target both|all|auto|70|80|90|100|auto,70,80,90,100] [--baseline <rev[,rev]>] [--zero <dir>] [--jobs 8] [--json file] [--resume]");
   console.log("Use bench:blood for Blood vs Slimdeer alone, or bench:pilots for the original prototype comparison.");
   process.exit(0);
 }
-const { size, production = false, ftlc = false, baseline = null } = values;
+const { size, production = false, ftlc = false, baseline = null, zero = null } = values;
 assert.ok(production || !ftlc, "Use --production --ftlc to include the FTLC pilot alongside the shipped Blood engine");
 assert.ok(production || !baseline, "Use --production --baseline <rev> to include a historical Blood checkout");
-const names = engineNames(production, ftlc, baseline);
+assert.ok(production || !zero, "Use --production --zero <dir> to include the experimental Zerolang engine");
+const baselineRefs = baseline ? baseline.split(",").map((part) => part.trim()).filter(Boolean) : [];
+assert.ok(!baseline || baselineRefs.length > 0, "Empty --baseline");
+const primaryBaseline = baselineRefs.length ? baselineMeta(baselineRefs.at(-1)) : null;
+const historical = baselineRefs.slice(0, -1).map((ref) => baselineMeta(ref));
+const zerolang = zero ? zeroMeta(zero) : null;
+const names = engineNames(production, ftlc, primaryBaseline, historical, zerolang);
 assert.ok(!values.resume || values.json, "--resume needs --json with an incomplete run");
 const runs = Number(values.runs);
 const jobs = Number(values.jobs);
@@ -55,7 +61,8 @@ const result = {
   date: new Date().toISOString(), size, runs, jobs, cpu: cpus()[0]?.model, cores: cpus().length, memory: totalmem(),
   os: platform() + " " + release() + " " + process.arch, node: process.version, oxlint: version("node_modules/oxlint"),
   plugin: version("."), reference: provenance.files["slimdeer_wasm_bg.wasm"], build: manifest(production, ftlc),
-  production, ftlc, ...(baseline ? { baseline: baselineMeta(baseline) } : {}),
+  production, ftlc, ...(primaryBaseline ? { baseline: primaryBaseline } : {}),
+  ...(historical.length ? { historical } : {}), ...(zerolang ? { zerolang } : {}),
   pluginSource: hash(readdirSync(join(root, "src")).filter((name) => name.endsWith(".js")).sort()
     .map((file) => file + ":" + digest(join(root, "src", file))).join("\n")),
   harness: Object.fromEntries(["../app.js", "compare.js", "standalone.js", "lab.js", "trials.js", "extended.js", "legacy.js", "verify.js"].map((file) => [file, digest(join(here, file))])),
@@ -76,7 +83,7 @@ const percentile = (xs, p) => {
 const sum = (xs, get) => xs.reduce((n, x, index) => n + get(x, index), 0);
 const log = (message) => console.error("engines: " + message);
 try {
-  const plugins = stage(scratch, production, ftlc, baseline);
+  const plugins = stage(scratch, production, ftlc, primaryBaseline, { historical, zeroDir: zero, zerolang });
   const app = size === "trials" ? trialApp(cwd, images) : size === "extended" ? extendedApp(cwd, images) : build(cwd, images, SIZES[size]);
   const config = JSON.parse(readFileSync(join(cwd, ".oxlintrc.json")));
   const original = readFileSync(app.changed);

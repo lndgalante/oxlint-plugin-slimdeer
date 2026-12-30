@@ -82,7 +82,7 @@ const runs = files.map((file) => {
   assert.equal(run.inputBytes, sum(run.inputSizes));
   if (run.imagePixels) assert.equal(run.inputPixels, sum(run.imagePixels));
   assert.equal(run.baselineMs.length, run.runs);
-  const expected = engineNames(run.production, run.ftlc, run.baseline);
+  const expected = engineNames(run.production, run.ftlc, run.baseline, run.historical, run.zerolang);
   assert.equal(run.results.length, run.targets.length * expected.length);
   assert.equal(run.summary.length, run.results.length);
   for (const target of run.targets) {
@@ -101,7 +101,7 @@ if (!args.length) {
   const outputs = new Map();
   for (const run of runs) {
     assert.ok(run.production && run.ftlc);
-    for (const key of ["build", "reference", "pluginSource", "baseline"]) assert.deepEqual(run[key], runs[0][key]);
+    for (const key of ["build", "reference", "pluginSource", "baseline", "historical", "zerolang"]) assert.deepEqual(run[key], runs[0][key]);
     for (const [file, sha] of Object.entries(run.harness)) {
       if (file !== "standalone.js") assert.equal(sha, runs[0].harness[file], "Changed harness file " + file);
     }

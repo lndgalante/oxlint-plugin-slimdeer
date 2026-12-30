@@ -17,15 +17,22 @@ priv struct Region {
 }
 priv const SCALE: [i32; 4] = [2, 5, 1, 4]
 
-// Exact nearest-color lookup accelerated by Cauchy–Schwarz projection
-// bounds (key = 2r + 5g + b + 4a) and Voronoi safety radii (alone).
+// Exact nearest-color lookup using precomputed SIMD128 weighted palette
+// coefficients (-16 * W * y and (|y|^2_W << 8) | index) with 4-color
+// signed dot products (i32x4.dot_i16x8_s) unrolled 2x, plus Voronoi
+// safety radii (alone) for O(1) hint hits.
 priv struct Lookup {
-    sorted: [Color; 256] = [Color {}; 256]
-    keys: [i32; 256] = [0; 256]
+    rg: [simd<i16, 8>; 64] = [std.simd.i16x8.splat(0i16); 64]
+    ba: [simd<i16, 8>; 64] = [std.simd.i16x8.splat(0i16); 64]
+    norm: [simd<i32, 4>; 64] = [std.simd.i32x4.splat(2147483647i32); 64]
+    min_l: [i32; 64] = [0; 64]
+    max_l: [i32; 64] = [0; 64]
+    bucket: [u8; 256] = [0; 256]
+    color_vec: [simd<i32, 4>; 256] = [std.simd.i32x4.splat(0i32); 256]
     alone: [i32; 256] = [0; 256]
-    orig: [u8; 256] = [0; 256]
-    pos: [u8; 256] = [0; 256]
-    jump: [u8; 385] = [0; 385]
+    packed: [u32; 256] = [0; 256]
+    colors: [Color; 256] = [Color {}; 256]
+    chunks: u32 = 0
     len: u64 = 0
     opaque: bool = true
 }
@@ -112,6 +119,203 @@ priv fn exact(data: [u32], mut palette: [u32], mut indices: [u8]) -> u64 {
     count
 }
 
+@overflow(wrap)
+priv fn exact_striped(
+    total: u64,
+    width: u64,
+    height: u64,
+    cap: u64,
+    mut palette: [u32],
+    mut buf_px: [u32],
+    mut buf_idx: [u8],
+) -> u64 needs { Codec } {
+    if total == 0 { return 0 }
+    let slots: [u64; 1024] = [0; 1024]
+    let count: u64 = 0
+    let frame = width * height
+    let max_rows = cap / width
+    let prev_rgba: u32 = 0
+    let prev_idx: u8 = 0
+    let have_prev = false
+    let start: u64 = 0
+    while start < total {
+        let y_in_frame = (start % frame) / width
+        let rem = height - y_in_frame
+        let strip_rows = if rem < max_rows { rem } else { max_rows }
+        let len = strip_rows * width
+        Codec.load_pixels(mut buf_px[..len], start.to_u32())
+        if !have_prev {
+            prev_rgba = buf_px[0] ^ 1u32
+            have_prev = true
+        }
+        for i: u64 in 0..len {
+            let rgba = buf_px[i]
+            if rgba == prev_rgba {
+                buf_idx[i] = prev_idx
+                continue
+            }
+            let j = slot(rgba) & 1023
+            while slots[j] != 0 && palette[slots[j] - 1] != rgba { j = (j + 1) & 1023 }
+            if slots[j] == 0 {
+                if count == 256 { return 0 }
+                palette[count] = rgba
+                count += 1
+                slots[j] = count
+            }
+            let idx = (slots[j] - 1).to_u8()
+            buf_idx[i] = idx
+            prev_rgba = rgba
+            prev_idx = idx
+        }
+        Codec.store_indices(buf_idx[..len], start.to_u32())
+        start += len
+    }
+    count
+}
+
+@overflow(wrap)
+priv fn indexed_striped(
+    total: u64,
+    width: u64,
+    height: u64,
+    cap: u64,
+    palette: [u32],
+    mut buf_idx: [u8],
+) -> (Vec<Point>, u64, bool, bool) needs { Codec } {
+    let counts: [u64; 256] = [0; 256]
+    let frame = width * height
+    let max_rows = cap / width
+    let start: u64 = 0
+    while start < total {
+        let y_in_frame = (start % frame) / width
+        let rem = height - y_in_frame
+        let strip_rows = if rem < max_rows { rem } else { max_rows }
+        let len = strip_rows * width
+        Codec.load_indices(mut buf_idx[..len], start.to_u32())
+        for i: u64 in 0..len { counts[buf_idx[i].to_u64()] += 1 }
+        start += len
+    }
+    let points: Vec<Point> = Vec.with_capacity(palette.len)
+    let clear: u64 = 0
+    let opaque = true
+    for i: u64 in 0..palette.len {
+        let color = feature(palette[i])
+        if color.v[3] == 0 {
+            clear = 1
+            opaque = false
+        } else {
+            if color.v[3] != 255 { opaque = false }
+            points.push(Point { color, weight: frequency(counts[i]) })
+        }
+    }
+    (move points, clear, true, opaque)
+}
+
+@overflow(wrap)
+priv fn histogram_striped(
+    total: u64,
+    width: u64,
+    height: u64,
+    cap: u64,
+    linear: bool,
+    mut buf_px: [u32],
+) -> (Vec<Point>, u64, bool, bool) needs { Codec } {
+    let clear: u64 = 0
+    let opaque = true
+    let repeats: u64 = 0
+    let opaque_slots = Vec.filled(262144, 0u32)
+    let alpha_slots: Vec<u32> = []
+    let bins: Vec<Bin> = []
+    let frame = width * height
+    let max_rows = cap / width
+    let have_prev = false
+    let prev_rgba: u32 = 0
+    let start: u64 = 0
+    while start < total {
+        let y_in_frame = (start % frame) / width
+        let rem = height - y_in_frame
+        let strip_rows = if rem < max_rows { rem } else { max_rows }
+        let len = strip_rows * width
+        Codec.load_pixels(mut buf_px[..len], start.to_u32())
+        if have_prev && buf_px[0] == prev_rgba { repeats += 1 }
+        let i: u64 = 0
+        while i < len {
+            let rgba = buf_px[i]
+            let run: u64 = 1
+            i += 1
+            while i < len && buf_px[i] == rgba {
+                run += 1
+                i += 1
+            }
+            repeats += run - 1
+            let a = (rgba >> 24).to_i32()
+            if a == 0 {
+                clear = 1
+                opaque = false
+                continue
+            }
+            if a == 255 {
+                let r = (rgba & 255).to_u64()
+                let g = ((rgba >> 8) & 255).to_u64()
+                let b = ((rgba >> 16) & 255).to_u64()
+                let key = (r >> 2) | ((g >> 2) << 6) | ((b >> 2) << 12)
+                let s = opaque_slots[key]
+                if s == 0 {
+                    bins.push(Bin { sum: [r * run, g * run, b * run, 255 * run], count: run })
+                    opaque_slots[key] = bins.len().to_u32()
+                } else {
+                    let j = s.to_u64() - 1
+                    bins[j].sum[0] += r * run
+                    bins[j].sum[1] += g * run
+                    bins[j].sum[2] += b * run
+                    bins[j].sum[3] += 255 * run
+                    bins[j].count += run
+                }
+                continue
+            }
+            opaque = false
+            if alpha_slots.len() == 0 {
+                alpha_slots = Vec.filled(524288, 0u32)
+            }
+            let v = feature(rgba).v
+            let key = ((v[0] >> 3) + ((v[1] >> 3) << 5) + ((v[2] >> 3) << 10) + ((v[3] >> 4) << 15)).to_u64()
+            let s = alpha_slots[key]
+            let j: u64 = 0
+            if s == 0 {
+                bins.push(Bin {})
+                alpha_slots[key] = bins.len().to_u32()
+                j = bins.len() - 1
+            } else {
+                j = s.to_u64() - 1
+            }
+            bins[j].sum[0] += v[0].to_u64() * run
+            bins[j].sum[1] += v[1].to_u64() * run
+            bins[j].sum[2] += v[2].to_u64() * run
+            bins[j].sum[3] += v[3].to_u64() * run
+            bins[j].count += run
+        }
+        prev_rgba = buf_px[len - 1]
+        have_prev = true
+        start += len
+    }
+    let flat = repeats >= total / 2
+    let points: Vec<Point> = Vec.with_capacity(bins.len())
+    for b in bins {
+        let half = b.count / 2
+        let c = Color {
+            v: [
+                ((b.sum[0] + half) / b.count).to_i32(),
+                ((b.sum[1] + half) / b.count).to_i32(),
+                ((b.sum[2] + half) / b.count).to_i32(),
+                ((b.sum[3] + half) / b.count).to_i32(),
+            ]
+        }
+        let weight = if linear { b.count.to_i32() } else { frequency(b.count) }
+        points.push(Point { color: c, weight })
+    }
+    (move points, clear, flat, opaque)
+}
+
 // Temper frequent colors so that small details have a say in the
 // palette. Use 16 * count^(3/4) to keep useful precision as an integer.
 priv fn frequency(count: u64) -> i32 {
@@ -123,24 +327,31 @@ priv fn frequency(count: u64) -> i32 {
 // hand. Binning it would merge shades of anti-aliased text before the
 // search can decide which ones matter.
 @overflow(wrap)
-priv fn indexed(palette: [u32], indices: [u8]) -> (Vec<Point>, u64, bool) {
+priv fn indexed(palette: [u32], indices: [u8]) -> (Vec<Point>, u64, bool, bool) {
     let counts: [u64; 256] = [0; 256]
     for i in indices { counts[i.to_u64()] += 1 }
     let points: Vec<Point> = Vec.with_capacity(palette.len)
     let clear: u64 = 0
+    let opaque = true
     for i: u64 in 0..palette.len {
         let color = feature(palette[i])
-        if color.v[3] == 0 { clear = 1 }
-        else { points.push(Point { color, weight: frequency(counts[i]) }) }
+        if color.v[3] == 0 {
+            clear = 1
+            opaque = false
+        } else {
+            if color.v[3] != 255 { opaque = false }
+            points.push(Point { color, weight: frequency(counts[i]) })
+        }
     }
-    (move points, clear, true)
+    (move points, clear, true, opaque)
 }
 
 // Index the opaque 6/6/6 grid separately from the translucent 5/5/5/4
 // grid. Reserve one palette entry for fully transparent pixels.
 @overflow(wrap)
-priv fn histogram(data: [u32], linear: bool) -> (Vec<Point>, u64, bool) {
+priv fn histogram(data: [u32], linear: bool) -> (Vec<Point>, u64, bool, bool) {
     let clear: u64 = 0
+    let opaque = true
     let repeats: u64 = 0
     let opaque_slots = Vec.filled(262144, 0u32)
     let alpha_slots: Vec<u32> = []
@@ -159,33 +370,42 @@ priv fn histogram(data: [u32], linear: bool) -> (Vec<Point>, u64, bool) {
         let a = (rgba >> 24).to_i32()
         if a == 0 {
             clear = 1
+            opaque = false
             continue
         }
-        let v = feature(rgba).v
-        let j: u64 = 0
         if a == 255 {
-            let key = ((v[0] >> 2) + ((v[1] >> 2) << 6) + ((v[2] >> 2) << 12)).to_u64()
+            let r = (rgba & 255).to_u64()
+            let g = ((rgba >> 8) & 255).to_u64()
+            let b = ((rgba >> 16) & 255).to_u64()
+            let key = (r >> 2) | ((g >> 2) << 6) | ((b >> 2) << 12)
             let s = opaque_slots[key]
             if s == 0 {
-                bins.push(Bin {})
+                bins.push(Bin { sum: [r * run, g * run, b * run, 255 * run], count: run })
                 opaque_slots[key] = bins.len().to_u32()
-                j = bins.len() - 1
             } else {
-                j = s.to_u64() - 1
+                let j = s.to_u64() - 1
+                bins[j].sum[0] += r * run
+                bins[j].sum[1] += g * run
+                bins[j].sum[2] += b * run
+                bins[j].sum[3] += 255 * run
+                bins[j].count += run
             }
+            continue
+        }
+        opaque = false
+        if alpha_slots.len() == 0 {
+            alpha_slots = Vec.filled(524288, 0u32)
+        }
+        let v = feature(rgba).v
+        let key = ((v[0] >> 3) + ((v[1] >> 3) << 5) + ((v[2] >> 3) << 10) + ((v[3] >> 4) << 15)).to_u64()
+        let s = alpha_slots[key]
+        let j: u64 = 0
+        if s == 0 {
+            bins.push(Bin {})
+            alpha_slots[key] = bins.len().to_u32()
+            j = bins.len() - 1
         } else {
-            if alpha_slots.len() == 0 {
-                alpha_slots = Vec.filled(524288, 0u32)
-            }
-            let key = ((v[0] >> 3) + ((v[1] >> 3) << 5) + ((v[2] >> 3) << 10) + ((v[3] >> 4) << 15)).to_u64()
-            let s = alpha_slots[key]
-            if s == 0 {
-                bins.push(Bin {})
-                alpha_slots[key] = bins.len().to_u32()
-                j = bins.len() - 1
-            } else {
-                j = s.to_u64() - 1
-            }
+            j = s.to_u64() - 1
         }
         bins[j].sum[0] += v[0].to_u64() * run
         bins[j].sum[1] += v[1].to_u64() * run
@@ -208,7 +428,7 @@ priv fn histogram(data: [u32], linear: bool) -> (Vec<Point>, u64, bool) {
         let weight = if linear { b.count.to_i32() } else { frequency(b.count) }
         points.push(Point { color: c, weight })
     }
-    (move points, clear, flat)
+    (move points, clear, flat, opaque)
 }
 
 @inline
@@ -270,146 +490,295 @@ priv fn distance(a: Color, b: Color) -> i32 {
 
 @overflow(wrap)
 @inline
-priv fn proj_key(c: Color) -> i32 {
-    2 * c.v[0] + 5 * c.v[1] + c.v[2] + 4 * c.v[3]
+priv fn distance_packed(a: u32, b: u32) -> i32 {
+    let d0 = (a & 255).to_i32() - (b & 255).to_i32()
+    let d1 = ((a >> 8) & 255).to_i32() - ((b >> 8) & 255).to_i32()
+    let d2 = ((a >> 16) & 255).to_i32() - ((b >> 16) & 255).to_i32()
+    let d3 = (a >> 24).to_i32() - (b >> 24).to_i32()
+    2 * d0 * d0 + 5 * d1 * d1 + d2 * d2 + 4 * d3 * d3
+}
+
+@overflow(wrap)
+@inline
+priv fn distance_packed_rgb(a: u32, b: u32) -> i32 {
+    let d0 = (a & 255).to_i32() - (b & 255).to_i32()
+    let d1 = ((a >> 8) & 255).to_i32() - ((b >> 8) & 255).to_i32()
+    let d2 = ((a >> 16) & 255).to_i32() - ((b >> 16) & 255).to_i32()
+    2 * d0 * d0 + 5 * d1 * d1 + d2 * d2
+}
+
+@overflow(wrap)
+@inline
+priv fn feature_packed(rgba: u32) -> u32 {
+    let a = (rgba >> 24).to_i32()
+    if a == 255 { return rgba }
+    if a == 0 { return 0x00808080u32 }
+    let inv = 128 * (255 - a) + 127
+    let t0 = (rgba & 255).to_i32() * a + inv
+    let t1 = ((rgba >> 8) & 255).to_i32() * a + inv
+    let t2 = ((rgba >> 16) & 255).to_i32() * a + inv
+    let r = ((t0 + 1 + (t0 >> 8)) >> 8).to_u32()
+    let g = ((t1 + 1 + (t1 >> 8)) >> 8).to_u32()
+    let b = ((t2 + 1 + (t2 >> 8)) >> 8).to_u32()
+    (a.to_u32() << 24) | r | (g << 8) | (b << 16)
+}
+
+@overflow(wrap)
+@inline
+priv fn hmin_i32x4(v: simd<i32, 4>) -> i32 {
+    let m0 = std.simd.i32x4.lane(v, 0)
+    let m1 = std.simd.i32x4.lane(v, 1)
+    let m2 = std.simd.i32x4.lane(v, 2)
+    let m3 = std.simd.i32x4.lane(v, 3)
+    let a0 = if m0 < m1 { m0 } else { m1 }
+    let a1 = if m2 < m3 { m2 } else { m3 }
+    if a0 < a1 { a0 } else { a1 }
+}
+
+// Exact Cauchy-Schwarz luminance-pruned SIMD128 nearest-color search.
+// Palette chunks are sorted by L = 2*r + 5*g + b while keeping each color's
+// original palette index in the low 8 bits of `norm` for exact tie-breaking.
+// By Cauchy-Schwarz:
+//   (L(q) - L(y))^2 <= (2 + 5 + 1) * (2*dr^2 + 5*dg^2 + db^2) <= 8 * D(q, y)
+// so chunks with (gap_L)^2 > 8 * best_d are provably pruned, and chunks inside
+// the window that cannot beat `best_v` are rejected in 2 SIMD instructions
+// without extracting lanes.
+@overflow(wrap)
+@inline
+priv fn nearest_simd_pruned(r: i32, g: i32, b: i32, a: i32, sq: i32, init_rank: i32, lut: Lookup) -> i32 {
+    let chunks = lut.chunks
+    if chunks == 0 || chunks > 64 { return 0 }
+    let r5 = (r << 5).to_i16()
+    let g5 = (g << 5).to_i16()
+    let b5 = (b << 5).to_i16()
+    let a5 = (a << 5).to_i16()
+    let qrg = std.simd.i16x8.from_array([r5, g5, r5, g5, r5, g5, r5, g5])
+    let qba = std.simd.i16x8.from_array([b5, a5, b5, a5, b5, a5, b5, a5])
+
+    // For small palettes (<= 8 chunks = 32 colors), a straight linear SIMD scan
+    // avoids outward loop overhead.
+    if chunks <= 8 {
+        let best0 = std.simd.i32x4.splat(2147483647i32)
+        let best1 = std.simd.i32x4.splat(2147483647i32)
+        let i: u32 = 0
+        let pairs = chunks & 126u32
+        while i < pairs {
+            let idx0 = i.to_u64()
+            let idx1 = idx0 + 1
+            let r0 = std.simd.i32x4.wrapping_add(
+                std.simd.i32x4.wrapping_add(std.simd.i16x8.madd(lut.rg[idx0], qrg), std.simd.i16x8.madd(lut.ba[idx0], qba)),
+                lut.norm[idx0]
+            )
+            let r1 = std.simd.i32x4.wrapping_add(
+                std.simd.i32x4.wrapping_add(std.simd.i16x8.madd(lut.rg[idx1], qrg), std.simd.i16x8.madd(lut.ba[idx1], qba)),
+                lut.norm[idx1]
+            )
+            best0 = std.simd.i32x4.min(best0, r0)
+            best1 = std.simd.i32x4.min(best1, r1)
+            i += 2
+        }
+        if i < chunks {
+            let idx0 = i.to_u64()
+            let r0 = std.simd.i32x4.wrapping_add(
+                std.simd.i32x4.wrapping_add(std.simd.i16x8.madd(lut.rg[idx0], qrg), std.simd.i16x8.madd(lut.ba[idx0], qba)),
+                lut.norm[idx0]
+            )
+            best0 = std.simd.i32x4.min(best0, r0)
+        }
+        return hmin_i32x4(std.simd.i32x4.min(best0, best1))
+    }
+
+    let lum = 2 * r + 5 * g + b
+    let c0 = lut.bucket[(lum >> 3).to_u64()].to_i32()
+    let c0u = c0.to_u64()
+    let v0 = std.simd.i32x4.wrapping_add(
+        std.simd.i32x4.wrapping_add(std.simd.i16x8.madd(lut.rg[c0u], qrg), std.simd.i16x8.madd(lut.ba[c0u], qba)),
+        lut.norm[c0u]
+    )
+    let m0 = hmin_i32x4(v0)
+    let best_rank = if m0 < init_rank { m0 } else { init_rank }
+    let limit = ((best_rank >> 8) + sq) << 3
+
+    // Expand upward (increasing L)
+    let rc = c0 + 1
+    let chunks_i = chunks.to_i32()
+    while rc < chunks_i {
+        let rcu = rc.to_u64()
+        let dl = lut.min_l[rcu] - lum
+        if dl > 0 && dl * dl > limit { break }
+        let rv = std.simd.i32x4.wrapping_add(
+            std.simd.i32x4.wrapping_add(std.simd.i16x8.madd(lut.rg[rcu], qrg), std.simd.i16x8.madd(lut.ba[rcu], qba)),
+            lut.norm[rcu]
+        )
+        let rm = hmin_i32x4(rv)
+        if rm < best_rank {
+            best_rank = rm
+            limit = ((best_rank >> 8) + sq) << 3
+        }
+        rc += 1
+    }
+
+    // Expand downward (decreasing L)
+    let lc = c0 - 1
+    while lc >= 0 {
+        let lcu = lc.to_u64()
+        let dl = lum - lut.max_l[lcu]
+        if dl > 0 && dl * dl > limit { break }
+        let lv = std.simd.i32x4.wrapping_add(
+            std.simd.i32x4.wrapping_add(std.simd.i16x8.madd(lut.rg[lcu], qrg), std.simd.i16x8.madd(lut.ba[lcu], qba)),
+            lut.norm[lcu]
+        )
+        let lm = hmin_i32x4(lv)
+        if lm < best_rank {
+            best_rank = lm
+            limit = ((best_rank >> 8) + sq) << 3
+        }
+        lc -= 1
+    }
+    best_rank
 }
 
 @overflow(wrap)
 priv fn build_lookup(colors: [Color], mut lut: Lookup) {
     let n = colors.len
     lut.len = n
+    let chunks = ((n + 3) / 4).to_u32()
+    lut.chunks = chunks
     let opaque = true
+
+    let order: [u32; 256] = [0; 256]
+    let lums: [i32; 256] = [0; 256]
     for i: u64 in 0..n {
-        let c = colors[i]
-        if c.v[3] != 255 { opaque = false }
-        let k = proj_key(c)
-        // Insertion sort (n <= 256): deterministic, stable on equal keys, zero alloc.
-        let p = i
-        while p > 0 && lut.keys[p - 1] > k {
-            lut.keys[p] = lut.keys[p - 1]
-            lut.sorted[p] = lut.sorted[p - 1]
-            lut.orig[p] = lut.orig[p - 1]
-            p -= 1
+        let col = colors[i]
+        lut.colors[i] = col
+        let r = col.v[0]
+        let g = col.v[1]
+        let b = col.v[2]
+        let a = col.v[3]
+        if a != 255 { opaque = false }
+        lut.packed[i] = r.to_u32() | (g.to_u32() << 8) | (b.to_u32() << 16) | (a.to_u32() << 24)
+        lut.color_vec[i] = std.simd.i32x4.from_array([r, g, b, a])
+        let l = 2 * r + 5 * g + b
+        let pos = i
+        while pos > 0 && lums[pos - 1] > l {
+            lums[pos] = lums[pos - 1]
+            order[pos] = order[pos - 1]
+            pos -= 1
         }
-        lut.keys[p] = k
-        lut.sorted[p] = c
-        lut.orig[p] = i.to_u8()
+        lums[pos] = l
+        order[pos] = i.to_u32()
     }
     lut.opaque = opaque
-    for p: u64 in 0..n {
-        lut.pos[lut.orig[p].to_u64()] = p.to_u8()
-    }
-    // Precompute Voronoi safety radius: within (min_gap - 1) / 4, no other
-    // entry can be as close (strict triangle inequality).
-    let factor: i32 = if opaque { 8 } else { 12 }
-    for p: u64 in 0..n {
-        let c = lut.sorted[p]
-        let kp = lut.keys[p]
-        let gap: i32 = 1000000
-        let lo = p
-        while lo > 0 {
-            lo -= 1
-            let dk = kp - lut.keys[lo]
-            if dk * dk >= gap * factor { break }
-            let d = distance(c, lut.sorted[lo])
-            if d < gap {
-                gap = d
-                if gap == 0 { break }
+
+    let pos_of: [u32; 256] = [0; 256]
+    for c: u32 in 0..chunks {
+        let base = (c * 4).to_u64()
+        let rg_a: [i16; 8] = [0i16; 8]
+        let ba_a: [i16; 8] = [0i16; 8]
+        let nm_a: [i32; 4] = [2147483647i32; 4]
+        let mn = lums[base]
+        let mx = mn
+        for j: u64 in 0..4 {
+            let sidx = base + j
+            if sidx < n {
+                let orig = order[sidx].to_u64()
+                pos_of[orig] = sidx.to_u32()
+                let col = lut.colors[orig]
+                let r = col.v[0]
+                let g = col.v[1]
+                let b = col.v[2]
+                let a = col.v[3]
+                mx = lums[sidx]
+                rg_a[j * 2] = (-32 * r).to_i16()
+                rg_a[j * 2 + 1] = (-80 * g).to_i16()
+                ba_a[j * 2] = (-16 * b).to_i16()
+                ba_a[j * 2 + 1] = (-64 * a).to_i16()
+                let sq = 2 * r * r + 5 * g * g + b * b + 4 * a * a
+                nm_a[j] = (sq << 8) | orig.to_i32()
             }
         }
-        if gap > 0 {
-            let hi = p + 1
-            while hi < n {
-                let dk = lut.keys[hi] - kp
-                if dk * dk >= gap * factor { break }
-                let d = distance(c, lut.sorted[hi])
-                if d < gap {
-                    gap = d
-                    if gap == 0 { break }
-                }
-                hi += 1
-            }
-        }
-        lut.alone[p] = if gap == 0 { -1 } else { (gap - 1) / 4 }
+        let cu = c.to_u64()
+        lut.rg[cu] = std.simd.i16x8.from_array(rg_a)
+        lut.ba[cu] = std.simd.i16x8.from_array(ba_a)
+        lut.norm[cu] = std.simd.i32x4.from_array(nm_a)
+        lut.min_l[cu] = mn
+        lut.max_l[cu] = mx
     }
-    // Direct jump table by (key >> 3): first sorted index with keys[p] >= b * 8.
-    let p: u64 = 0
-    for b: u64 in 0..385 {
-        let threshold = (b.to_i32()) << 3
-        while p < n && lut.keys[p] < threshold { p += 1 }
-        lut.jump[b] = if p < n { p.to_u8() } else { n.to_u8() }
+
+    if chunks > 0 {
+        let cur: u32 = 0
+        for bk: u64 in 0..256 {
+            let target_l = (bk * 8 + 4).to_i32()
+            while cur + 1 < chunks && lut.max_l[cur.to_u64()] < target_l {
+                cur += 1
+            }
+            lut.bucket[bk] = cur.to_u8()
+        }
+    }
+
+    if n <= 1 {
+        if n == 1 { lut.alone[0] = 1000000 }
+        return
+    }
+    for i: u64 in 0..n {
+        let sidx = pos_of[i].to_u64()
+        let ci = sidx >> 2
+        let lane = sidx & 3
+        let old_nm = lut.norm[ci]
+        let nm_a = std.simd.i32x4.to_array(old_nm)
+        nm_a[lane] = 2147483647i32
+        lut.norm[ci] = std.simd.i32x4.from_array(nm_a)
+        let col = lut.colors[i]
+        let r = col.v[0]
+        let g = col.v[1]
+        let b = col.v[2]
+        let a = col.v[3]
+        let sq = 2 * r * r + 5 * g * g + b * b + 4 * a * a
+        let rank = nearest_simd_pruned(r, g, b, a, sq, 2147483647i32, lut)
+        let gap = (rank + (sq << 8)) >> 8
+        lut.norm[ci] = old_nm
+        lut.alone[i] = if gap <= 0 { -1 } else { (gap - 1) / 4 }
     }
 }
 
 @overflow(wrap)
 @inline
-priv fn nearest_lut(c: Color, lut: Lookup, hint: u64) -> u64 {
-    let n = lut.len
-    if n <= 1 { return 0 }
-    let hp = lut.pos[hint].to_u64()
-    let best = distance(c, lut.sorted[hp])
-    if best <= lut.alone[hp] { return hint }
-    let best_orig = lut.orig[hp]
-    let k = proj_key(c)
-    let factor: i32 = if lut.opaque && c.v[3] == 255 { 8 } else { 12 }
-    let bound = best * factor
-    let start = lut.jump[(k >> 3).to_u64()].to_u64()
-    while start < n && lut.keys[start] < k { start += 1 }
-    let lo = start
-    let hi = start
-    while lo > 0 || hi < n {
-        let progressed = false
-        if lo > 0 {
-            let dk = k - lut.keys[lo - 1]
-            if dk * dk <= bound {
-                lo -= 1
-                let q = lut.sorted[lo]
-                let d1 = c.v[1] - q.v[1]
-                let d3 = c.v[3] - q.v[3]
-                let d = 5 * d1 * d1 + 4 * d3 * d3
-                if d <= best {
-                    let d0 = c.v[0] - q.v[0]
-                    let d2 = c.v[2] - q.v[2]
-                    d += 2 * d0 * d0 + d2 * d2
-                    if d < best || (d == best && lut.orig[lo] < best_orig) {
-                        best = d
-                        best_orig = lut.orig[lo]
-                        if best == 0 && lut.alone[lo] >= 0 { return best_orig.to_u64() }
-                        bound = best * factor
-                    }
-                }
-                progressed = true
-            } else {
-                lo = 0
-            }
-        }
-        if hi < n {
-            let dk = lut.keys[hi] - k
-            if dk * dk <= bound {
-                let q = lut.sorted[hi]
-                let d1 = c.v[1] - q.v[1]
-                let d3 = c.v[3] - q.v[3]
-                let d = 5 * d1 * d1 + 4 * d3 * d3
-                if d <= best {
-                    let d0 = c.v[0] - q.v[0]
-                    let d2 = c.v[2] - q.v[2]
-                    d += 2 * d0 * d0 + d2 * d2
-                    if d < best || (d == best && lut.orig[hi] < best_orig) {
-                        best = d
-                        best_orig = lut.orig[hi]
-                        if best == 0 && lut.alone[hi] >= 0 { return best_orig.to_u64() }
-                        bound = best * factor
-                    }
-                }
-                hi += 1
-                progressed = true
-            } else {
-                hi = n
-            }
-        }
-        if !progressed { break }
+priv fn nearest_packed_dist(p: u32, lut: Lookup, hint: u64) -> (u64, i32) {
+    if lut.len <= 1 { return (0, distance_packed(p, lut.packed[0])) }
+    let h = hint & 255
+    let d = if lut.opaque {
+        distance_packed_rgb(p, lut.packed[h])
+    } else {
+        distance_packed(p, lut.packed[h])
     }
-    best_orig.to_u64()
+    if d <= lut.alone[h] { return (h, d) }
+    let r = (p & 255).to_i32()
+    let g = ((p >> 8) & 255).to_i32()
+    let b = ((p >> 16) & 255).to_i32()
+    let a = (p >> 24).to_i32()
+    let sq = 2 * r * r + 5 * g * g + b * b + 4 * a * a
+    let init_rank = ((d - sq) << 8) | h.to_i32()
+    let rank = nearest_simd_pruned(r, g, b, a, sq, init_rank, lut)
+    let idx = (rank & 255).to_u64()
+    (idx, (rank >> 8) + sq)
+}
+
+@overflow(wrap)
+@inline
+priv fn nearest_lut(c: Color, lut: Lookup, hint: u64) -> u64 {
+    if lut.len <= 1 { return 0 }
+    let r = c.v[0]
+    let g = c.v[1]
+    let b = c.v[2]
+    let a = c.v[3]
+    let init_rank = 2147483647i32
+    let sq = 2 * r * r + 5 * g * g + b * b + 4 * a * a
+    if hint < lut.len {
+        let d = distance(c, lut.colors[hint])
+        if d <= lut.alone[hint] { return hint }
+        init_rank = ((d - sq) << 8) | hint.to_i32()
+    }
+    (nearest_simd_pruned(r, g, b, a, sq, init_rank, lut) & 255).to_u64()
 }
 
 // Split the region with the greatest weighted error, then use Lloyd
