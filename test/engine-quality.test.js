@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { deflateSync } from "node:zlib";
 import { verifier } from "../bench/engines/verify.js";
 import { compress, convert } from "../src/engine.js";
-import { board, chunk, flatJpeg } from "./helpers.js";
+import { animate, board, chunk, flatJpeg } from "./helpers.js";
 
 const { verify, pixels } = verifier();
 const clamp = (v) => Math.max(0, Math.min(1, v));
@@ -83,14 +83,16 @@ test("a lossless file wins over a lossy one that is bigger", () => {
   }
 });
 
-test("a JPEG of one color keeps it", () => {
-  // The score calls a shifted background good, and an exact one costs a few bytes
+test("a JPEG of one color keeps it, small or grainy", () => {
+  // The score calls a shifted background good, and an exact one costs little
   for (const color of [[120, 113, 108], [236, 72, 153], [17, 24, 39]]) {
-    const input = flatJpeg(1600, 1200, color);
-    for (const target of [undefined, 80, 90]) {
-      const { outcome, score } = checked(input, target);
-      assert.equal(outcome, "hit");
-      assert.ok(score > 99, `rgb(${color}) at ${target}: quality ${score}`);
+    for (const [width, height, grain] of [[1600, 1200, 0], [200, 200, 0], [1600, 1200, 1]]) {
+      const input = flatJpeg(width, height, color, grain);
+      for (const target of [undefined, 80, 90]) {
+        const { outcome, score } = checked(input, target);
+        assert.equal(outcome, "hit");
+        assert.ok(score > 99, `rgb(${color}), ${width}×${height}, grain ${grain} at ${target}: quality ${score}`);
+      }
     }
   }
 });
@@ -100,9 +102,11 @@ test("a miss stays a miss when keeping every pixel saves under a tenth", () => {
   let state = 7;
   const next = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) >>> 24;
   const input = picture(128, 128, () => [next(), next(), next()], { alpha: false, level: 1 });
-  const { outcome, score } = checked(input, 80);
-  assert.equal(outcome, "miss");
-  assert.ok(score < 80);
+  for (const image of [input, animate(input)]) {
+    const { outcome, score } = checked(image, 80);
+    assert.equal(outcome, "miss");
+    assert.ok(score < 80);
+  }
 });
 
 test("a strip too thin to score keeps every pixel", () => {

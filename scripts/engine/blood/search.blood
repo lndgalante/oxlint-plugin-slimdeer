@@ -325,7 +325,6 @@ priv fn finish_png(mut best: Best, size: u32, few_colors: bool, data: [u32], tot
     // miss: reporting it as done would hide that a lower target saves more.
     if best.outcome == MISS {
         let lossless = Codec.optimize(1)
-        if lossless < size { Codec.save() }
         if lossless.to_f64() > 0.9 * size.to_f64() {
             let output = Codec.optimize(0)
             if output < size {
@@ -333,9 +332,14 @@ priv fn finish_png(mut best: Best, size: u32, few_colors: bool, data: [u32], tot
                 best.bytes = output
                 return
             }
+            if lossless < size { let _ = Codec.optimize(1) }
         }
-        best = if lossless < size { Best { outcome: LOSSLESS, score: 100.0, bytes: lossless } }
-            else { Best { outcome: ORIGINAL, score: 100.0, bytes: size } }
+        if lossless < size {
+            Codec.save()
+            best = Best { outcome: LOSSLESS, score: 100.0, bytes: lossless }
+        } else {
+            best = Best { outcome: ORIGINAL, score: 100.0, bytes: size }
+        }
         return
     }
     let output = Codec.optimize(0)

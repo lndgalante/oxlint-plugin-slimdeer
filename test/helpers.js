@@ -373,8 +373,9 @@ export function fade() {
  * 4:2:0, every quantizer 1, and each 8 × 8 block only its DC coefficient, the same as the block
  * before it. 1200 × 800 is 8.7 kB, about the size of the 1200 × 400 #3366CC banner macOS's sips
  * saved for slimdeer#10 (8.5 kB). slimdeer 0.3.1 fails on it at the automatic target, as on that one.
+ * With `grain`, the brightness of each block strays up to that many levels from the color.
  */
-export function flatJpeg(width = 1200, height = 800, [r, g, b] = [51, 102, 204]) {
+export function flatJpeg(width = 1200, height = 800, [r, g, b] = [51, 102, 204], grain = 0) {
   // each component's DC coefficient: 8 times its level, less 128, with quantizers of 1
   const levels = [0.299 * r + 0.587 * g + 0.114 * b, 128 - 0.168736 * r - 0.331264 * g + 0.5 * b, 128 + 0.5 * r - 0.418688 * g - 0.081312 * b];
   const dcs = levels.map((level) => Math.round(8 * (level - 128)));
@@ -413,9 +414,14 @@ export function flatJpeg(width = 1200, height = 800, [r, g, b] = [51, 102, 204])
     put(0, 1);
   };
   const mcus = Math.ceil(width / 16) * Math.ceil(height / 16);
+  let last = 0;
   for (let i = 0; i < mcus; i++) {
-    // the first block of each component carries its value, and every later one the same again
-    for (let y = 0; y < 4; y++) block(0, i === 0 && y === 0 ? dcs[0] : 0);
+    // the first block of each component carries its value, and every later one its change from the last
+    for (let y = 0; y < 4; y++) {
+      const level = dcs[0] + Math.round(8 * grain * Math.sin((4 * i + y) ** 2));
+      block(0, level - last);
+      last = level;
+    }
     block(1, i === 0 ? dcs[1] : 0);
     block(1, i === 0 ? dcs[2] : 0);
   }

@@ -21,7 +21,7 @@ The compression search is new, and most images are measured several times faster
 ### Also fixed
 
 - An image under 16 pixels on one side and 256 or more on the other keeps every pixel, as PNG or WebP, and such a JPEG stays as it is. The score can't judge a strip that thin: 0.7.1 could turn a 1×1080 gradient into three flat colors and call it identical.
-- A JPEG cut short is turned down at every target and as WebP and AVIF. 0.7.1 let one pass where its shrink wasn't smaller, and could write a copy with the missing part gray.
+- A JPEG cut short is nearly always turned down, at every target and as WebP and AVIF. 0.7.1 let one pass where its shrink wasn't smaller, and could write a copy with the missing part gray. What still passes: most progressive JPEGs cut between two scans, which look blurred and not gray, some with other data after the cut, and cuts that cost only the last few rows.
 - A JPEG that samples colors more finely than brightness is turned down, with the reason, and `--check` exits 2 on it. Such files are rare. Earlier versions put black lines in their WebP copies.
 - Frames of an APNG that come out identical stay separate, each with its own delay. 0.7.1 merged them into one that lasted as long.
 - An image that missed the quality target, or a shrink without its orientation yet, can no longer make the lint take a different image for one that is already shrunk.

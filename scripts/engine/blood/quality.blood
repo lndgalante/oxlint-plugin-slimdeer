@@ -151,12 +151,21 @@ priv fn rate(mode: u32, pixels: u32, size: u32, target: f64, mut best: Best) nee
         }
         // In a nearly empty picture quality costs next to nothing, and a low one
         // can shift the color of the whole background, which the score forgives.
-        if best.outcome == HIT && best.q < 95 && best.bytes < pixels / 100 {
-            let score = Codec.trial(95, 1)
-            let length = Codec.size()
-            if score >= best.score && length < size && length.to_f64() <= 1.1 * best.bytes.to_f64() {
-                best = Best { score, bytes: length, outcome: HIT, q: 95, prog: 1 }
-                Codec.save()
+        // From 65 up no color moves by more than a level. Scores also jump around
+        // there, so one of these can reach a target the search missed.
+        let found = best.bytes
+        let empty = found < pixels / 100
+        if best.q > 0 && (empty || found < 2048) {
+            for q: u32 in [95u32, 80, 65] {
+                if q <= best.q { break }
+                let score = Codec.trial(q, 1)
+                let length = Codec.size()
+                let cheap = best.outcome == MISS || length.to_f64() <= 1.1 * found.to_f64() || (empty && q == 65)
+                if score >= target && length < size && cheap {
+                    best = Best { score, bytes: length, outcome: HIT, q, prog: 1 }
+                    Codec.save()
+                    break
+                }
             }
         }
     } else if mode >= 4 {

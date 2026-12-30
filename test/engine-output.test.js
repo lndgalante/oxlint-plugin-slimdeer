@@ -28,7 +28,7 @@ const rows = [
 test("the cache's identity is the one these rows were recorded under", () => {
   const { outputIdentity } = JSON.parse(readFileSync(new URL("../engine/provenance.json", import.meta.url), "utf8"));
   assert.equal(outputIdentity, ENGINE, "engine/provenance.json's outputIdentity and ENGINE in src/cache.js name the same output");
-  assert.equal(ENGINE, "046c4ae5ffa7b008", MOVED);
+  assert.equal(ENGINE, "e3f2cf7c5114f05e", MOVED);
 });
 
 for (const [image, target, sha, outcome, score] of rows) {

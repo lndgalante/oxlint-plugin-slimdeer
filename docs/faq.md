@@ -10,12 +10,12 @@
 - **Does it need oxlint?** No. `--check`, `--review` and the shrink command run alone, and ESLint 9 and 10 run the same rule. Scripts can also call the engine directly ([API](api.md)).
 - **Where doesn't it work?** oxlint runs JS plugins only on 64-bit little-endian machines, and on some memory-constrained Linux machines any JS plugin can make oxlint run out of memory ([oxc#20331](https://github.com/oxc-project/oxc/issues/20331)). It can't load a JS plugin under Yarn's Plug'n'Play: set `nodeLinker: node-modules`, or use ESLint or the command, which work there. The engine handles flat-color JPEGs and PNG fades. It still skips grayscale PNGs with a color profile. A command-line lint names them on stderr. [What it skips](rules/compressible-image.md#what-it-skips)
 - **Is a WebP or AVIF copy safe everywhere?** Keep share images, app icons and images in email as PNG or JPEG; as AVIF, they can fail to show. In a [December 2024 test](https://joost.blog/use-avif-webp-share-images/), link previews on X, LinkedIn, Slack and iMessage didn't show AVIF (WebP showed on all 11 platforms tried), and [Outlook for Windows](https://www.caniemail.com/features/image-avif/) doesn't show AVIF either. [WebP](https://caniuse.com/webp) and [AVIF](https://caniuse.com/avif) each show in about 97% of browsers in use (caniuse, November 2026); AVIF needs Safari 16.4 or later to show on every Mac.
-- **Why does pnpm say "High-risk trust downgrade"?** Your project sets pnpm's [`trustPolicy: no-downgrade`](https://pnpm.io/settings/dependency-resolution#trustpolicy), which refuses a version published with weaker proof than an earlier one. 0.6.0 was approved on npm with two-factor authentication, and 0.6.1 to 0.7.0 weren't: GitHub Actions published them without it. Nobody took over the package. Versions after 0.7.0 are approved that way again. Until you can install one, except the version you use in `pnpm-workspace.yaml`, which keeps the check for every other package:
+- **Why does pnpm say "High-risk trust downgrade"?** Your project sets pnpm's [`trustPolicy: no-downgrade`](https://pnpm.io/settings/dependency-resolution#trustpolicy), which refuses a version published with weaker proof than an earlier one. 0.6.0 was approved on npm with two-factor authentication, and 0.6.1 to 0.7.0 weren't: GitHub Actions published them without it. Versions after 0.7.0 are approved that way again. 1.0.0 is too, but it was published by hand while GitHub Actions wasn't available, and pnpm before 11.5 counts only GitHub's proof, so it refuses that one. Nobody took over the package. Update pnpm, or except the version you use in `pnpm-workspace.yaml`, which keeps the check for every other package:
 
   ```yaml
   trustPolicy: no-downgrade
   trustPolicyExclude:
-    - "oxlint-plugin-slimdeer@0.7.0"
+    - "oxlint-plugin-slimdeer@1.0.0"
   ```
 
-  The same line works for `eslint-plugin-slimdeer`, which installs oxlint-plugin-slimdeer.
+  If you use `eslint-plugin-slimdeer`, which installs oxlint-plugin-slimdeer, add a line for it too: its 1.0.0 has neither proof, so every pnpm refuses it.

@@ -2,7 +2,7 @@
 
 ## The engine in 1.0.0
 
-A first lint, with nothing in the cache, with the two published packages as npm installs them: 0.7.1, which runs slimdeer 0.3.1, and 1.0.0, engine identity `046c4ae5ffa7b008`. Medians of three runs that took turns at going first, at the default quality with 8 workers, on December 30, 2026 on an Apple M3 Max (16 cores, 48 GiB, macOS 26.6.2, Node `v26.15.1`, Oxlint 1.98.0).
+A first lint, with nothing in the cache, with the two published packages as npm installs them: 0.7.1, which runs slimdeer 0.3.1, and 1.0.0, one build before the released one (engine identity `046c4ae5ffa7b008`). The released `e3f2cf7c5114f05e` differs only for nearly empty or very small JPEGs and for some animated PNGs, and writes the same bytes for each of these images. Medians of three runs that took turns at going first, at the default quality with 8 workers, on December 30, 2026 on an Apple M3 Max (16 cores, 48 GiB, macOS 26.6.2, Node `v26.15.1`, Oxlint 1.98.0).
 
 | App | Version | First lint (slowest) | Peak memory | Warnings | Smaller by | Mean score |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |

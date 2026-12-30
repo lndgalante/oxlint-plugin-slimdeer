@@ -22,9 +22,9 @@
     "pins.json": "6297c5c92c83b653dbcb5304c7ad98a04cce69c03399c209efe6378930620043",
     "blood/package.blood": "0034b6b75ff9aea7c3b26cc9a66dfa9d8f5f9a1dc7dc380df487a7a2ea1bcff1",
     "blood/palette.blood": "a9953027caeee2148fa6f45608de5087f8bec30aadc9b9147e6831e2120c3f04",
-    "blood/quality.blood": "b0730128e7bb40ab01e464c51532e0f87ebcb98b88c820ab9671c277734548d7",
+    "blood/quality.blood": "86acdaee59e6ad42941533e176b8c5b72120e386205a5544e66162227faf20fb",
     "blood/remap.blood": "e15e858a13242e748acb4e9da4cd8e49a9ca09776c80a5b735b85886ed4eb285",
-    "blood/search.blood": "7e027deeabfec38203d91b12f14e49b5249727ab1b3167c4805f030fe4195884",
+    "blood/search.blood": "9759b05288ebd8c957028caf4a999655fb1ccd8a923c4c66255e8841e77d9d77",
     "codecs/apng.patch": "7ec45d6bd576d7064d7ea26164a67ffd649f669d4d419ee5512d8973feff73cd",
     "codecs/avif.rs": "77333876be499bda85f96e86c851318aec10d5409e2bfff6320627f89316e34b",
     "codecs/codecs.rs": "4b71dd6628ff7891541f7a49af3ec3cfc99ed3540198700ce23d4353f000b97a",
@@ -37,10 +37,10 @@
     "src/engine.js": "0d12184d321ff1d7beba051288daef3160b71ee9162736da93be815173ef0f2b"
   },
   "files": {
-    "blood.wasm": "2b4bdea565ef5d4b79105ce5292450706513d02266c345e371ddac2160dd394c",
+    "blood.wasm": "7ade940d0ac2742810349d152cbaae5312b7545ad5d1243526e3116a2a1732f5",
     "codecs.wasm": "7d0720b2373c52d9975d46a18e08b7edb86e9530e5ed47b1d0abcb30b830efcd",
     "BLOOD_LICENSE.txt": "cf6649ba12f6f6dab4c2c666b911a712b9e1cbc428f1a4284df9fc1dae05bb12",
     "THIRD_PARTY_LICENSES.txt": "c87ddc19882afc2246fded2d13cdb27565079635f8787b46a0b1b7bea7aec8be"
   },
-  "outputIdentity": "046c4ae5ffa7b008"
+  "outputIdentity": "e3f2cf7c5114f05e"
 }
