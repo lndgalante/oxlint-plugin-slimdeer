@@ -391,7 +391,8 @@ test("with -o, a copy bigger than a shrink below quality 80 gets the review of t
   assert.match(slimdeer(dir, "--review", "mosaic.png").stdout, /^slimdeer: no image to compare, so no page was written\.$/m);
   const review = slimdeer(dir, "--review", "mosaic.png", "--min-saved-bytes", "0", "--min-saved-percent", "0");
   assert.equal(review.status, 0, review.stderr);
-  assert.match(review.stdout, /^slimdeer: 1 image could be 1\.3 kB smaller \(3\.4 kB → 2\.0 kB, 40% smaller\)\. Images unchanged\.$/m);
+  // the original's size depends on the zlib Node was built with, so only the shape is pinned
+  assert.match(review.stdout, /^slimdeer: 1 image could be 1\.\d kB smaller \(3\.\d kB → 2\.0 kB, 4\d% smaller\)\. Images unchanged\.$/m);
   assert.match(review.stdout, /^slimdeer: the page that compares it before and after: file:/m);
   assert.deepEqual(hashes(dir, ["mosaic.png"]), before);
 });

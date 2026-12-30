@@ -262,17 +262,21 @@ test("the check lists the flat JPEG and the transparent fade at automatic and ex
   assert.deepEqual(JSON.parse(filtered.stdout).images.map((item) => item.file).sort(), ["public/flat.jpg", "src/assets/crystal-ball.png"]);
 });
 
-test("a failed legacy entry is replaced in the local and shared cache", () => {
+test("a failed legacy entry is measured again, and replaced in the shared cache and where previews are kept", () => {
   const jpeg = flatJpeg();
-  const dir = project({ images: [], files: { "flat.jpg": jpeg } });
-  write(cacheDir(dir), key(jpeg), { skipped: "old failure", failed: true, known: "flat" });
-  const run = check(dir, "--cache-dir", ".slimdeer", "--json");
-  assert.equal(run.status, 1, run.stderr);
-  assert.equal(JSON.parse(run.stdout).counts.measured, 1);
-  for (const where of [cacheDir(dir), join(dir, ".slimdeer")]) {
-    const entry = read(where, key(jpeg));
-    assert.equal(entry.outcome, "hit");
-    assert.ok(entry.score >= 70);
+  // the local folder gets the measurement along with the preview, which CI keeps none of (keptPreviews())
+  for (const [CI, kept] of [["", true], ["true", false]]) {
+    const dir = project({ images: [], files: { "flat.jpg": jpeg } });
+    write(cacheDir(dir), key(jpeg), { skipped: "old failure", failed: true, known: "flat" });
+    const run = spawnSync(process.execPath, [join(plugin, "bin/slimdeer.js"), "--check", "--cache-dir", ".slimdeer", "--json"], { cwd: dir, env: { ...process.env, CI }, encoding: "utf8", timeout: 60_000 });
+    assert.equal(run.status, 1, run.stderr);
+    assert.equal(JSON.parse(run.stdout).counts.measured, 1);
+    const shared = read(join(dir, ".slimdeer"), key(jpeg));
+    assert.equal(shared.outcome, "hit");
+    assert.ok(shared.score >= 70);
+    const local = read(cacheDir(dir), key(jpeg));
+    if (kept) assert.deepEqual([local.outcome, local.score], ["hit", shared.score]);
+    else assert.equal(local, null);
   }
 });
 
