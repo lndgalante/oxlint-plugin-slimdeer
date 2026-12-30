@@ -4,6 +4,10 @@ import { readFileSync } from "node:fs";
 import { FLOOR } from "./cache.js";
 import { dimensions, kind, sizeLimit } from "./images.js";
 
+// The sum codecs.wasm's self_check() gives (ssim_stream.rs), the same on every machine that runs
+// WebAssembly as it should. An emulator may not: Rosetta 2 once made the scorer call ruined images
+// perfect.
+const SELF_CHECK = 90.28840376166806;
 const outcomes = ["original", "hit", "miss", "exact", "lossless"];
 const decoder = new TextDecoder();
 
@@ -29,6 +33,12 @@ export function instantiate(modules, options = {}) {
   let report, colors;
   let striped = false;
   let stopped = false;
+
+  // Before the first image, and again after each one: V8 replaces the scorer's code with an optimized
+  // version meanwhile. Takes under a millisecond by then.
+  function trust() {
+    if (c.self_check() !== SELF_CHECK) throw Object.assign(new Error(untrusted()), { broken: true });
+  }
 
   function check(value) {
     const length = c.error_len();
@@ -89,6 +99,7 @@ export function instantiate(modules, options = {}) {
   };
   const b = new WebAssembly.Instance(modules.blood, { env }).exports;
   b.__wasm_call_ctors();
+  trust();
 
   return (bytes, target, format) => {
     if (stopped) throw new WebAssembly.RuntimeError("engine instance must be replaced");
@@ -98,7 +109,8 @@ export function instantiate(modules, options = {}) {
     const copy = format === "webp" ? 2 : format === "avif" ? 4 : 0;
     if (copy && target === undefined) throw new TypeError("conversion requires a target score");
     const type = kind(bytes);
-    const limit = type && sizeLimit(...dimensions(bytes, type));
+    const header = type ? dimensions(bytes, type) : [];
+    const limit = type && sizeLimit(...header);
     if (limit) throw new Error(limit);
     if (bytes.length > 0x7fffffff) throw new Error("image file too large");
     report = undefined;
@@ -112,10 +124,12 @@ export function instantiate(modules, options = {}) {
       const count = c.count();
       const width = c.width();
       const height = c.height();
-      const frames = count / (width * height);
+      const images = count / (width * height);
       const indexed = mode === 0 || mode === 2;
-      if (mode !== copy + Number(type === "jpeg") || width <= 0 || height <= 0 ||
-        !Number.isInteger(frames) || (indexed ? frames < 1 : frames !== 0) || sizeLimit(width, height, frames)) {
+      // The header passed the size limit above. An orientation may have turned the picture since, and
+      // an APNG's separate default image comes along with its frames, which are all the limit counts.
+      if (mode !== copy + Number(type === "jpeg") || width <= 0 || width * height !== header[0] * header[1] ||
+        !Number.isInteger(images) || (indexed ? images < 1 || images > header[2] + 1 : images !== 0)) {
         throw new RangeError("invalid decoded dimensions or format");
       }
       striped = indexed && count > stripThreshold && width <= STRIP_MAX_WIDTH;
@@ -128,6 +142,7 @@ export function instantiate(modules, options = {}) {
       searching = true;
       b.sd_run(pointer, striped ? 0 : count, count, width, height, bytes.length, target ?? -1, mode, FLOOR);
       searching = false;
+      trust();
       if (!report) throw new RangeError("engine returned no report");
       if (report.outcome === "hit" && report.score < (target ?? FLOOR)) throw new RangeError("engine missed the quality target");
       const output = report.outcome === "original" ? Uint8Array.from(bytes) : view(c, c.output(), c.output_len()).slice();
@@ -148,4 +163,12 @@ export function instantiate(modules, options = {}) {
       }
     }
   };
+}
+
+/** Why this machine's scores can't be used, and what to do about it. */
+function untrusted() {
+  const advice = process.arch === "x64" ?
+    "x64 Node can do that on an ARM machine, through an emulator like Rosetta 2 on Apple silicon: use the arm64 build of Node (or a linux/arm64 container)" :
+    "please report it at https://github.com/lndgalante/oxlint-plugin-slimdeer/issues";
+  return `Node ${process.version} (${process.platform} ${process.arch}) computes wrong image scores here, so slimdeer stopped before using them; ${advice}`;
 }

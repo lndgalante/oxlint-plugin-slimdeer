@@ -59,7 +59,7 @@ export function shrink(input, output, target, lint, committed, reviewed) {
   if (marked(bytes)) return unchanged("already shrunk by this command", "marked", null);
   // --flagged compares the list with the images as it starts (flagged.js), but a long run leaves a
   // branch switch or an export time to land before an image's turn: these are the bytes it compresses
-  if (lint?.key && key(bytes, lint.target) !== lint.key) throw new Error("changed since the last lint here; left as is (lint again to check it)");
+  if (lint?.key && key(bytes, lint.target) !== lint.key) throw new Error("changed since the last lint here, or another version of the plugin made that lint; left as is (lint again to check it)");
   refuse(bytes);
 
   const folders = [...new Set([home(input), cacheDir(projectRoot(process.cwd(), process.cwd()))])];

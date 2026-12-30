@@ -33,7 +33,7 @@ export function manifest(directory) {
   for (const [module, functions] of [
     [blood, ["__wasm_call_ctors", "blood_alloc", "blood_free", "sd_run"]],
     [codecs, ["count", "decode", "encode_png", "error", "error_len", "height", "indices", "input", "minimum", "optimize", "output",
-      "output_len", "palette", "pixels", "reset", "save", "score_png", "size", "trial", "verification_buffer", "verify", "width"]],
+      "output_len", "palette", "pixels", "reset", "save", "score_png", "self_check", "size", "trial", "verification_buffer", "verify", "width"]],
   ]) {
     const exports = new Map(WebAssembly.Module.exports(module).map(({ name, kind }) => [name, kind]));
     assert.equal(exports.get("memory"), "memory");

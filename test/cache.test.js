@@ -60,22 +60,23 @@ test("a parseable broken measurement cannot suppress warnings or turn a WebP che
 });
 
 test("a miss or a result missing its original orientation cannot suppress another input", async () => {
-  const plain = noisy();
-  const rotated = turn(plain, 6);
   const target = 60;
-  const miss = compress(plain, target);
+  const missed = noisy();
+  const miss = compress(missed, target);
   assert.equal(miss.outcome, "miss");
+  const plain = Buffer.from(compress(board(), target).output);
+  const rotated = turn(plain, 6);
   // Before restoring eXIf, the optimized image is identical to plain.
   assert.deepEqual(Buffer.from(compress(rotated, target).output), plain);
-  const dir = project({ images: [], files: { "plain.png": plain, "rotated.png": rotated } });
-  const files = ["plain.png", "rotated.png"].map((name) => join(dir, name));
+  const dir = project({ images: [], files: { "missed.png": missed, "plain.png": plain, "rotated.png": rotated } });
+  const files = ["missed.png", "plain.png", "rotated.png"].map((name) => join(dir, name));
   for (const workers of [1, 2]) {
     const cache = join(dir, "cache-" + workers);
     const request = { dir: cache, files, target, workers };
-    assert.equal((await fill(request)).computed, 2);
-    assert.equal(read(cache, key(plain, target)).outcome, "miss");
+    assert.equal((await fill(request)).computed, 3);
+    assert.equal(read(cache, key(missed, target)).outcome, "miss");
     assert.equal(read(cache, key(miss.output, target)), null);
-    assert.equal((await fill(request)).cached, 2);
+    assert.equal((await fill(request)).cached, 3);
   }
 });
 
@@ -231,7 +232,7 @@ test("the engine, target, automatic floor and metadata version participate in ev
 test("a WebP or AVIF result's key names the engine, the target asked for, the cache format and the image format", () => {
   const bytes = Buffer.from("image");
   // a change here measures every conversion again
-  assert.equal(convertKey(bytes, 86.895, "webp"), "528542b121e8a7689dfec6bdeba481ddf36de84e47393e9b7232f3660cb476ee");
+  assert.equal(convertKey(bytes, 86.895, "webp"), "08447ca1ef15238e70e94d1bb963ccacc966daa2e9f11768d34d51ae8775acaf");
   assert.equal(convertKey(bytes, 86.895, "webp"), createHash("sha256").update(bytes).update(`\0${ENGINE}\0${86.895}\0${3}\0webp`).digest("hex"));
   // the target asked for, not the engine's rounded report of it; never a same-format key
   assert.notEqual(convertKey(bytes, 86.895, "webp"), convertKey(bytes, 86.89, "webp"));

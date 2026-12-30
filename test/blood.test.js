@@ -1,6 +1,6 @@
 // Engine regressions and verification against the decoded, final bytes.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { deflateSync } from "node:zlib";
@@ -8,8 +8,9 @@ import { verifier } from "../bench/engines/verify.js";
 import { fill } from "../src/batch.js";
 import { compile, instantiate } from "../src/blood.js";
 import { cacheDir, key, read, write } from "../src/cache.js";
-import { compress, convert, trapped } from "../src/engine.js";
-import { dimensions, kind, pngChunks } from "../src/images.js";
+import { compress, convert, setWasmModule, trapped } from "../src/engine.js";
+import { dimensions, kind, pngChunks, unsupported } from "../src/images.js";
+import { shrinkImages } from "../src/shrinks.js";
 import { animate, board, broken, chunk, cutPhoto, fade, flatJpeg, gradient, noisy, plugin, project, starved, withProfile } from "./helpers.js";
 
 const { verify, pixels } = verifier();
@@ -79,7 +80,7 @@ test("all PNG filters, grayscale and RGBA alpha, 8 and 16 bits, with and without
   }
 });
 
-test("the flat JPEG search stops at quality 1 and the transparent ramp compresses without a trap", () => {
+test("a JPEG of one color and a transparent ramp compress without a trap", () => {
   for (const [input, type] of [[flatJpeg(), "jpeg"], [fade(), "png"]]) {
     for (const target of [undefined, 0, 70, 85, 100]) {
       const { output, outcome, score } = compress(input, target);
@@ -151,6 +152,89 @@ test("APNG keeps repeated frames, changed frames, each delay, the play count and
       // The verifier checks the delays, play count and poster flag too.
       assert.ok(verify(input, output) > 99.99);
     }
+  }
+});
+
+/** codecs.wasm with the scorer's 14 (its color conversion multiplies by it) replaced by `value`: other scores, as an emulator's fault gives. */
+function faulty(value) {
+  const file = readFileSync(join(plugin, "engine/codecs.wasm"));
+  const four = (number) => Buffer.from(Float32Array.of(number, number, number, number).buffer);
+  const at = file.indexOf(four(14));
+  assert.ok(at > 0, "the scorer's constant is there");
+  four(value).copy(file, at);
+  return { ...compile(), codecs: new WebAssembly.Module(file) };
+}
+
+test("on a machine that computes other scores, nothing is measured, written or cached, and the run ends saying so", async (t) => {
+  const modules = faulty(15);
+  assert.throws(() => instantiate(modules), (error) => error.broken && /computes wrong image scores here, so slimdeer stopped before using them/.test(error.message));
+  const dir = project({ images: ["src/assets/crystal-ball.png"], files: { "flat.png": board() } });
+  const cache = cacheDir(dir);
+  const files = ["src/assets/crystal-ball.png", "flat.png"].map((file) => join(dir, file));
+  setWasmModule(modules);
+  try {
+    // once for the run, not as each image's own failure, which the next run would try again
+    await assert.rejects(fill({ files, dir: cache }), /computes wrong image scores here/);
+    const output = join(dir, "out.png");
+    const said = t.mock.method(console, "log", () => {});
+    t.mock.method(console, "error", () => {});
+    assert.equal(await shrinkImages([{ input: files[1] }], { output, workers: 1, json: true }), 1);
+    assert.match(JSON.parse(said.mock.calls[0].arguments[0]).error, /computes wrong image scores here/);
+    assert.equal(existsSync(output), false);
+  } finally {
+    setWasmModule(compile());
+  }
+  for (const file of files) assert.equal(read(cache, key(readFileSync(file))), null);
+  const after = await fill({ files, dir: cache });
+  assert.deepEqual([after.computed, after.failed], [2, 0]);
+});
+
+test("the scores are checked again after each image, by when V8 may have replaced the scorer's code", (t) => {
+  const { Instance } = WebAssembly;
+  let checks = 0;
+  t.mock.method(WebAssembly, "Instance", function (module, imports) {
+    const { exports } = new Instance(module, imports);
+    if (!exports.self_check) return { exports };
+    // right before the first image and after it, wrong after the second
+    return { exports: { ...exports, self_check: () => ++checks <= 2 ? exports.self_check() : -1012.6 } };
+  });
+  const run = instantiate(compile());
+  assert.ok(run(board(), 80, "png").output.length);
+  assert.equal(checks, 2);
+  assert.throws(() => run(board(), 80, "png"), (error) => error.broken && !(error instanceof WebAssembly.RuntimeError));
+});
+
+test("a score that isn't a number never becomes a perfect one", () => {
+  const { self_check: check } = new WebAssembly.Instance(faulty(NaN).codecs).exports;
+  assert.ok(Number.isNaN(check()));
+});
+
+test("an APNG's own default image doesn't count toward its size limit, as the header's check has it", () => {
+  const u32 = (...values) => Buffer.concat(values.map((value) => Buffer.from([value >>> 24, value >>> 16, value >>> 8, value])));
+  const frames = 14;
+  const [width, height] = [1920, 1080];
+  const idat = deflateSync(Buffer.alloc((width + 1) * height), { level: 1 });
+  const animation = (poster) => {
+    let sequence = 0;
+    const parts = [board().subarray(0, 8), chunk("IHDR", Buffer.concat([u32(width, height), Buffer.from([8, 0, 0, 0, 0])])), chunk("acTL", u32(frames, 0))];
+    if (poster) parts.push(chunk("IDAT", idat));
+    for (let i = 0; i < frames; i++) {
+      parts.push(chunk("fcTL", Buffer.concat([u32(sequence++, width, height, 0, 0), Buffer.from([0, 1, 0, 10, 0, 0])])));
+      parts.push(poster || i ? chunk("fdAT", Buffer.concat([u32(sequence++), idat])) : chunk("IDAT", idat));
+    }
+    return Buffer.concat([...parts, chunk("IEND", Buffer.alloc(0))]);
+  };
+  // only decoded: compressing 31 MP takes half a minute
+  const codecs = new WebAssembly.Instance(compile().codecs).exports;
+  for (const poster of [false, true]) {
+    const input = animation(poster);
+    assert.equal(unsupported(input), null);
+    const at = codecs.input(input.length);
+    new Uint8Array(codecs.memory.buffer, at, input.length).set(input);
+    codecs.decode(0);
+    assert.equal(codecs.error_len(), 0);
+    assert.equal(codecs.count(), width * height * (frames + Number(poster)));
+    codecs.reset();
   }
 });
 

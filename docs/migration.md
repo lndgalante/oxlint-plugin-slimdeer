@@ -1,10 +1,18 @@
 # Upgrading and Migration
 
-## Upgrading to the Blood engine
+## Upgrading to 1.0.0
 
-- The [Blood engine](../engine/README.md) can change measured savings, quality scores and the files that clear your thresholds. Regenerate any review pages and rerun the lint before using `--flagged`.
-- The first check refills the cache. For a committed cache, run `npx oxlint-plugin-slimdeer --check --cache-dir .slimdeer` with your configured path and target. Old entries are ignored. Images marked by earlier versions remain protected against another lossy pass.
-- The CLI, rule options and API are unchanged. The engine now measures flat-color JPEGs and PNG fades that used to be skipped. A repeated worker failure counts as a check error.
+The command, rule options, settings, API and JSON schema are the same as in 0.7.1. The [engine](../engine/README.md) is new.
+
+- **Package:** run `npm install --save-dev oxlint-plugin-slimdeer@1` (or `eslint-plugin-slimdeer@1`). `npm update` stays on 0.7.1.
+- **GitHub Action:** change `@v0` to `@v1`. `@v0` stays at 0.7.1. If you use the package too, update both together, as neither version reads the other's cache.
+- **Cache:** every image is measured again once. If you commit the cache, delete its files, run `npx oxlint-plugin-slimdeer --check --cache-dir .slimdeer` with your folder and target, and commit the new ones. Old entries are never read, so leaving them only takes up room.
+- **`measure: "never"`:** run `--check` once before the first lint, with the same cache directory and target as the rule, or images go unchecked and the lint still passes.
+- **Results:** sizes and scores change a little, so an image near your thresholds can start or stop being flagged. A new finding fails `--check`, the Action (unless `fail-on-findings` is `"false"`), and a lint with the rule set to `"error"`. If you keep an `eslint-suppressions.json` or `oxlint-suppressions.json`, a finding that goes away fails the lint too: run it once with `--prune-suppressions` and commit the file. Run the lint again before you use `--flagged`, and make review pages again.
+- **Targets you set yourself:** a file now has to reach `--target` exactly. 0.7.1 also took one up to half a point below. The best palette for a few icons and photos also scores a little lower than before. Where no palette gets there, the image gets a file with every pixel kept if that saves at least a tenth, and is listed as a miss otherwise.
+- **JPEGs with finer colors than brightness:** `--check` and the Action exit 2 on one, even with `fail-on-findings: "false"`. Save it again as 4:2:0 or 4:4:4, or exclude it. They are rare.
+- **Images already shrunk** by an earlier version carry its mark, and stay as they are.
+- **Scripts that read the JSON or call the API:** `leftOut[].bug` in the JSON and `known` on an error from `compress()` no longer appear, since the two engine bugs they named are gone. Those images now get an ordinary result.
 
 ## Upgrading to 0.7.1
 
@@ -12,7 +20,7 @@ Some images that earlier versions shrank need [restoring from Git](releases/0.7.
 
 ## Upgrading from 0.6.x to 0.7.0
 
-Update the package you use. The ESLint wrapper pins the matching version of the main package. The [GitHub Action](ci.md#0-zero-install-github-action) follows stable releases on `@v0`. If you pin a version or SHA, update that pin too.
+Update the package you use. The ESLint wrapper pins the matching version of the main package. The [GitHub Action](ci.md#0-zero-install-github-action) followed 0.x releases on `@v0`. If you pin a version or SHA, update that pin too.
 
 - Run a full lint without ESLint’s `--cache`, then copy the new command including `--lint-id`. Rebuild any local review pages and keep `--reviewed` in commands copied from them. These checks detect a different selection or preview.
 - Account for [CLI exit codes](cli.md) in scripts. A completed check with findings exits 1. An incomplete check exits 2. A failed measurement now produces a lint diagnostic at the configured severity.

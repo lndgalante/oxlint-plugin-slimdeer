@@ -22,7 +22,7 @@ test("warns on each reference to a compressible image, with the command that fix
   // missing.png (doesn't exist) or unused-fire.png (named nowhere)
   assert.deepEqual(names(first), ["crystal-ball.png", "diagram.png", "hero.png", "photo.jpg"]);
   const hero = first.found.find((d) => d.message.startsWith("hero.png"));
-  assert.match(hero.message, /^hero\.png could be 77% smaller \(509 kB → 115 kB\) and look the same side by side \(quality 86\/100\)\. Run: npx oxlint-plugin-slimdeer public\/hero\.png$/);
+  assert.match(hero.message, /^hero\.png could be 77% smaller \(509 kB → 119 kB\) and look the same side by side \(quality 87\/100\)\. Run: npx oxlint-plugin-slimdeer public\/hero\.png$/);
   // a photo that lands below 80 says so, and gives the page that shows it before the command that writes it
   const photo = first.found.find((d) => d.message.startsWith("photo.jpg"));
   assert.equal(photo.message, "photo.jpg could be 64% smaller (235 kB → 85 kB) and look close, with differences you might spot side by side (quality 76/100). Lossy, so see it first: npx oxlint-plugin-slimdeer --review public/photo.jpg; then, to shrink it, run: npx oxlint-plugin-slimdeer public/photo.jpg");
@@ -37,7 +37,7 @@ test("says what the first run is doing, and what the warnings add up to", () => 
   assert.match(stderr, /^slimdeer: measured 5 images in \d+\.\d s; later runs read the cache$/m);
   // off a terminal (a CI log), whole lines only: a count every 30 s, never one rewritten in place
   assert.doesNotMatch(stderr, /\r/);
-  assert.match(stderr, /^slimdeer: 4 flagged images could be 756 kB smaller in all \(1\.0 MB → 271 kB, 74% smaller\):$/m);
+  assert.match(stderr, /^slimdeer: 4 flagged images could be 753 kB smaller in all \(1\.0 MB → 275 kB, 73% smaller\):$/m);
   // a table, the biggest saving first; then what no code names; then what quality means, and the
   // one command for all the flagged images
   const rows = stderr.split("\n").filter((line) => line.startsWith("  ")).map((line) => line.trim().split(/\s+/)[0]);
@@ -450,7 +450,7 @@ test("an image code spells in two cases is one image: one full warning, one row,
   assert.equal(found.length, 2);
   assert.equal(found.filter((d) => /and look .* \(quality \d+\/100\)/.test(d.message)).length, 1);
   assert.equal(found.filter((d) => d.message.includes("as warned where it's first used")).length, 1);
-  assert.match(oxlintSummary(dir), /^slimdeer: 1 flagged image \(2 warnings\) could be 27 kB smaller in all/m);
+  assert.match(oxlintSummary(dir), /^slimdeer: 1 flagged image \(2 warnings\) could be 26 kB smaller in all/m);
   assert.equal(handled(slimdeer(dir, "--flagged").stdout).length, 1);
 });
 

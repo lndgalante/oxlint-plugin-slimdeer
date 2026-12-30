@@ -21,7 +21,7 @@ node bin/slimdeer.js --check example --target 90
 node bin/slimdeer.js --review example/src/assets/diagram.png --target 90 --open
 ```
 
-The check reports three of six images and 223,670 bytes of potential savings with the bundled engine. The diagram's proposed file is 71,079 bytes, down from 247,698. The 509,372-byte hero image misses the target. The public [demo](https://lndgalante.github.io/oxlint-plugin-slimdeer/) uses Auto and shows a different result. [Image sources and licenses](../example/SOURCES.md)
+The check reports four of six images and 236,525 bytes of potential savings with the bundled engine. The diagram's proposed file is 61,876 bytes, down from 247,698. The 509,372-byte hero image misses the target. The public [demo](https://lndgalante.github.io/oxlint-plugin-slimdeer/) uses Auto and shows a different result. [Image sources and licenses](../example/SOURCES.md)
 
 Before inviting teams, verify a text-only PR, an eligible screenshot and an unreadable image on a disposable test branch. The first two jobs should pass with outputs 0 and 1 respectively. The incomplete run should fail with output 2. Check the annotation, summary and copied review command on the contributor branch.
 
@@ -53,11 +53,11 @@ Expand if at least three of five teams keep the check **and** a later PR leads t
 
 > Which screenshot did you decide to leave alone?
 >
-> In our example a diagram went from 248 kB to a 71 kB preview. A larger image missed the same quality target. Try [one screenshot from a recent PR](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/check-screenshots-in-pull-requests.md). What made you accept or reject the smaller file? A reason is enough. Please leave out private screenshots and paths.
+> In our example a diagram went from 248 kB to a 62 kB preview. A larger image missed the same quality target. Try [one screenshot from a recent PR](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/check-screenshots-in-pull-requests.md). What made you accept or reject the smaller file? A reason is enough. Please leave out private screenshots and paths.
 
 ## Invitation drafts
 
-Share the [30-second walkthrough](https://lndgalante.github.io/oxlint-plugin-slimdeer/videos/screenshot-review.mp4), the [English clip](https://lndgalante.github.io/oxlint-plugin-slimdeer/videos/slimdeer-0.7.0-en.mp4) or the [Spanish clip](https://lndgalante.github.io/oxlint-plugin-slimdeer/videos/slimdeer-0.7.0-es.mp4) or show the [diagram](../example/src/assets/diagram.png) locally at 100%, the proposed 71 kB file at the same zoom, and the job summary. Use the public-domain example. Keep any team's images out of a recording unless they agreed to share them.
+Share the [30-second walkthrough](https://lndgalante.github.io/oxlint-plugin-slimdeer/videos/screenshot-review.mp4), the [English clip](https://lndgalante.github.io/oxlint-plugin-slimdeer/videos/slimdeer-0.7.0-en.mp4) or the [Spanish clip](https://lndgalante.github.io/oxlint-plugin-slimdeer/videos/slimdeer-0.7.0-es.mp4) or show the [diagram](../example/src/assets/diagram.png) locally at 100%, the proposed 62 kB file at the same zoom, and the job summary. Use the public-domain example. Keep any team's images out of a recording unless they agreed to share them.
 
 **Español**
 

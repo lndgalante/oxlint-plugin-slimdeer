@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { crc32, deflateRawSync, deflateSync } from "node:zlib";
 import { fill } from "../src/batch.js";
 import { cacheDir, key, read, reportable, write } from "../src/cache.js";
-import { compress } from "../src/engine.js";
+import { compress, convert } from "../src/engine.js";
 import { dimensions, jpegSegments, kind, unsupported } from "../src/images.js";
 import { keepMetadata, keepOrientation, losesProfile, mark, marked } from "../src/marker.js";
 import { THRESHOLDS } from "../src/options.js";
@@ -423,6 +423,18 @@ test("a JPEG cut short is turned down, not shrunk with the missing part gray, bu
   for (const share of [0.3, 0.99]) {
     assert.throws(() => compress(cutPhoto(share), 70), { message: "a damaged JPEG (cut short, so part of the picture is missing)", refused: true });
   }
+  // and one too small to shrink at the target asked for, or asked only as a copy
+  const small = compress(jpeg, 30).output;
+  const part = small.subarray(0, Math.floor(small.length * 0.6));
+  assert.equal(compress(small.subarray(0, -2), 90).outcome, "original");
+  assert.throws(() => compress(part, 90), { message: /cut short/, refused: true });
+  assert.throws(() => convert(part, "webp", 80), { message: /cut short/, refused: true });
+  // or with so little left that no JPEG of it is smaller
+  for (const share of [0.005, 0.01, 0.02]) {
+    assert.throws(() => compress(cutPhoto(share)), { message: /cut short/, refused: true }, `${share}`);
+    assert.throws(() => convert(cutPhoto(share), "webp", 80), { message: /cut short/, refused: true }, `${share}`);
+  }
+  assert.equal(convert(small.subarray(0, -2), "webp", 60).outcome, "hit");
   const dir = project({ images: [], files: { "half.jpg": cutPhoto() } });
   const file = join(dir, "half.jpg");
   assert.throws(() => shrink(file, file, 70), /^Error: a damaged JPEG/);
@@ -479,4 +491,11 @@ test("a JPEG whose colors are in separate scans, which the engine garbles, is tu
   assert.equal(unsupported(headers(0xc1, 2, 2)), why);
   // one scan for all, full height, and progressive, which always has separate scans
   for (const fine of [headers(0xc0, 2, 3), headers(0xc0, 1, 1), headers(0xc2, 2, 1)]) assert.equal(unsupported(fine), null);
+});
+
+test("a JPEG with finer colors than brightness, which the engine garbles, is turned down, but not other samplings", () => {
+  const frame = (...sampling) => Buffer.from([0xff, 0xd8, 0xff, 0xc2, 0, 17, 8, 0, 64, 0, 64, 3, ...sampling.flatMap((size, i) => [i + 1, size, Number(i > 0)]), 0xff, 0xd9]);
+  const why = "a JPEG with finer colors than brightness, which slimdeer misreads (save it again as 4:2:0 or 4:4:4)";
+  for (const odd of [[0x11, 0x22, 0x22], [0x12, 0x21, 0x11], [0x11, 0x11, 0x21]]) assert.equal(unsupported(frame(...odd)), why);
+  for (const usual of [[0x11, 0x11, 0x11], [0x22, 0x11, 0x11], [0x21, 0x11, 0x11], [0x12, 0x11, 0x11], [0x41, 0x11, 0x11], [0x22, 0x22, 0x22], [0x11, 0x12, 0x12]]) assert.equal(unsupported(frame(...usual)), null);
 });

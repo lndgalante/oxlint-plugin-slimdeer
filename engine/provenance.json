@@ -21,26 +21,26 @@
     "build.sh": "3f5035981a62e9cb8b4ceffc4fe8596938d7f0204cf0bb86e0ae2d1cd221ecf1",
     "pins.json": "6297c5c92c83b653dbcb5304c7ad98a04cce69c03399c209efe6378930620043",
     "blood/package.blood": "0034b6b75ff9aea7c3b26cc9a66dfa9d8f5f9a1dc7dc380df487a7a2ea1bcff1",
-    "blood/palette.blood": "cca115069f04e7b55bf4c711d1897604b0d7ea9c15a6a469d363983963a12d4c",
-    "blood/quality.blood": "a9dd20e084bca390df020ff783a9f2988d0b0c6c7be0d806bb55a466fcd2a9e1",
-    "blood/remap.blood": "6fc35247aaa9d4f17ed083d2663ac0ca0aad40c88a51b4523c65aad6fa2aa2ea",
-    "blood/search.blood": "65f0f30c489fa15d8c2b51c020bfeab002e0ef65e8551d923864ffa26c5258d4",
-    "codecs/apng.patch": "b31a0beb8c3d7b3db70ee6d8b21f0d24eb1c13dd78c53cf6cd5f63decd104378",
+    "blood/palette.blood": "a9953027caeee2148fa6f45608de5087f8bec30aadc9b9147e6831e2120c3f04",
+    "blood/quality.blood": "b0730128e7bb40ab01e464c51532e0f87ebcb98b88c820ab9671c277734548d7",
+    "blood/remap.blood": "e15e858a13242e748acb4e9da4cd8e49a9ca09776c80a5b735b85886ed4eb285",
+    "blood/search.blood": "7e027deeabfec38203d91b12f14e49b5249727ab1b3167c4805f030fe4195884",
+    "codecs/apng.patch": "7ec45d6bd576d7064d7ea26164a67ffd649f669d4d419ee5512d8973feff73cd",
     "codecs/avif.rs": "77333876be499bda85f96e86c851318aec10d5409e2bfff6320627f89316e34b",
-    "codecs/codecs.rs": "777272054ab049feb8ecdfd269cfce2109697b87bd58188ba3f7b61896a720a9",
+    "codecs/codecs.rs": "4b71dd6628ff7891541f7a49af3ec3cfc99ed3540198700ce23d4353f000b97a",
     "codecs/search.patch": "91eaeba97af12c6714e0d2f2ce6afd06effecd15b5576b50b6f086e7f621613c",
-    "codecs/ssim_stream.rs": "899f9e140287b7fa106e85e61c1801088f3f5d539bb872b7c5a7664cd5d2e881",
+    "codecs/ssim_stream.rs": "6273c1f6804957fa50c132fecbf8bf7def68c9598d919cf1ef8436f1857859ea",
     "codecs/webp.rs": "872d1df10da9d1bacab98d13b1dd0e685dadd69dc5c25c7fd09e7c8500b9723e"
   },
   "runtime": {
-    "src/blood.js": "e3e739a972fd95bb05b2b11080ad4d9e91207ee908177487b8b304b813eca826",
-    "src/engine.js": "215576e6fe285d8f3f45e02ba746a2acdb974de0e30b630d871e4a31791ab89e"
+    "src/blood.js": "f25850c1987f0ba4bba603494387f9c86a673bbd46a79d8346f91b8ca67fa474",
+    "src/engine.js": "0d12184d321ff1d7beba051288daef3160b71ee9162736da93be815173ef0f2b"
   },
   "files": {
-    "blood.wasm": "f4752e5ecdd74d027f33bbc13dd0186513d25db36f4b05518530f7d57e3d031c",
-    "codecs.wasm": "9720a9044b6a4bfb1a57d32f3d23e11756ba61c671c6f02c8b1923fe78486308",
+    "blood.wasm": "2b4bdea565ef5d4b79105ce5292450706513d02266c345e371ddac2160dd394c",
+    "codecs.wasm": "7d0720b2373c52d9975d46a18e08b7edb86e9530e5ed47b1d0abcb30b830efcd",
     "BLOOD_LICENSE.txt": "cf6649ba12f6f6dab4c2c666b911a712b9e1cbc428f1a4284df9fc1dae05bb12",
     "THIRD_PARTY_LICENSES.txt": "c87ddc19882afc2246fded2d13cdb27565079635f8787b46a0b1b7bea7aec8be"
   },
-  "outputIdentity": "d061dc67b70a5a43"
+  "outputIdentity": "046c4ae5ffa7b008"
 }

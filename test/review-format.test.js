@@ -119,7 +119,7 @@ test("--review --format webp writes a page of the copies that beat their own shr
   assert.deepEqual(said(cold.stderr), ["slimdeer: measuring 5 images not in the cache yet...", "slimdeer: measuring 5 images as WebP at the same quality..."]);
   const index = join(realpathSync(dir), "node_modules/.cache/slimdeer/review/index.html");
   assert.deepEqual(cold.stdout.split("\n"), [
-    "slimdeer: as WebP, 3 images could be 674 kB smaller (793 kB → 118 kB, 85% smaller); shrunk in place at the same quality, they would be 186 kB. Images unchanged.",
+    "slimdeer: as WebP, 3 images could be 661 kB smaller (793 kB → 132 kB, 83% smaller); shrunk in place at the same quality, they would be 190 kB. Images unchanged.",
     "slimdeer: 2 images aren't on the page: as WebP they would save less than 4.1 kB or 10% more than shrinking them in place; to see them shrunk in place first (1 below quality 80), run: npx oxlint-plugin-slimdeer --review public/photo.jpg public/unused-fire.png",
     "slimdeer: then, to shrink them in place (lossy, so commit first), run: npx oxlint-plugin-slimdeer public/photo.jpg public/unused-fire.png",
     `slimdeer: the page that compares each one before and after: ${pathToFileURL(index).href}`,
@@ -132,19 +132,19 @@ test("--review --format webp writes a page of the copies that beat their own shr
 
   const text = html(dir);
   const { data, script, cards, command } = parse(text);
-  assert.ok(text.includes("<title>slimdeer review: as WebP, 3 images could be 674 kB smaller</title>"));
-  assert.ok(text.includes("<h1>As WebP, 3 images could be 674 kB smaller</h1>\n<p class=\"sum\">793 kB → 118 kB, 85% smaller; shrunk in place at the same quality, they would be 186 kB</p>"));
+  assert.ok(text.includes("<title>slimdeer review: as WebP, 3 images could be 661 kB smaller</title>"));
+  assert.ok(text.includes("<h1>As WebP, 3 images could be 661 kB smaller</h1>\n<p class=\"sum\">793 kB → 132 kB, 83% smaller; shrunk in place at the same quality, they would be 190 kB</p>"));
   assert.ok(text.includes("<div><dt>Format</dt><dd>WebP, written next to each original, which stays</dd></div>"));
   assert.ok(text.includes("<div><dt>Target</dt><dd>the quality each image's PNG or JPEG shrink would have (automatic, never below quality 70)</dd></div>"));
   assert.ok(text.includes("<p>Each “after” is the WebP file the command writes next to its original, byte for byte. Nothing was uploaded, and no image file was changed. The originals stay; the code that names them has to change to use the new files.</p>\n</details>"));
   // the cards, the biggest saving beyond the shrink first, as --check's command names them
   assert.deepEqual(cards.map(({ path, pick, facts, labels, alt }) => [path, pick, facts, labels, alt]), [
-    [HERO, "Write as WebP", "88% smaller, 509 kB → 59 kB · Quality 86/100: looks the same side by side · Shrunk as PNG at the same quality: 115 kB", ["Before 509 kB", "After (WebP) 59 kB"], `${HERO}, after: the WebP file the command writes`],
+    [HERO, "Write as WebP", "86% smaller, 509 kB → 72 kB · Quality 87/100: looks the same side by side · Shrunk as PNG at the same quality: 119 kB", ["Before 509 kB", "After (WebP) 72 kB"], `${HERO}, after: the WebP file the command writes`],
     [DIAGRAM, "Write as WebP", "78% smaller, 248 kB → 55 kB · Quality 90/100: looks identical · Shrunk as PNG at the same quality: 62 kB", ["Before 248 kB", "After (WebP) 55 kB"], `${DIAGRAM}, after: the WebP file the command writes`],
-    [BALL, "Write as WebP", "87% smaller, 35 kB → 4.5 kB · Quality 86/100: looks the same side by side · Shrunk as PNG at the same quality: 8.9 kB", ["Before 35 kB", "After (WebP) 4.5 kB"], `${BALL}, after: the WebP file the command writes`],
+    [BALL, "Write as WebP", "87% smaller, 35 kB → 4.5 kB · Quality 86/100: looks the same side by side · Shrunk as PNG at the same quality: 9.0 kB", ["Before 35 kB", "After (WebP) 4.5 kB"], `${BALL}, after: the WebP file the command writes`],
   ]);
   // the bar: the tally, the command --check gives to write them, and what it does
-  assert.ok(text.includes(`<p id="tally" aria-live="polite">3 of 3 images ticked: as WebP, could save 674 kB (793 kB → 118 kB, 85% smaller)</p>`));
+  assert.ok(text.includes(`<p id="tally" aria-live="polite">3 of 3 images ticked: as WebP, could save 661 kB (793 kB → 132 kB, 83% smaller)</p>`));
   const check = slimdeer(dir, "--check", "--format", "webp");
   assert.equal(visibleCommand(command), check.stdout.trim().split("\n").at(-1).replace(/^.*?, run: /, ""));
   assert.equal(visibleCommand(command), "npx oxlint-plugin-slimdeer public/hero.png src/assets/diagram.png src/assets/crystal-ball.png --format webp");
@@ -162,7 +162,7 @@ test("--review --format webp writes a page of the copies that beat their own shr
   assert.doesNotMatch(text, /As WebP or AVIF\?|can't show AVIF/);
   // the page's own script: as the bar changes
   const { commands, tally, instruction } = run(script);
-  assert.equal(spaced(tally(data, [true, false, true])), "2 of 3 images ticked: as WebP, could save 481 kB (545 kB → 63 kB, 88% smaller)");
+  assert.equal(spaced(tally(data, [true, false, true])), "2 of 3 images ticked: as WebP, could save 468 kB (545 kB → 77 kB, 86% smaller)");
   assert.equal(visibleCommand(commands(data, [false, true, false]).lines[0]), shrinkCommand([DIAGRAM], undefined, process.platform, "webp").text);
   assert.equal(instruction(data, 1, 1, ""), "To write it, run this");
   assert.equal(instruction(data, 0, 0, ""), "Tick the images to write, and the command that writes them appears here.");
@@ -249,7 +249,7 @@ test("an image with a file where its copy would go isn't on the page, which says
   const text = html(dir);
   const { data, script, cards, command } = parse(text);
   assert.deepEqual(cards.map(({ path, also, pick }) => [path, also, pick]), [[DIAGRAM, [], "Write as WebP"], ["public/ball-copy.png", [BALL], "Write all 2 as WebP"]]);
-  assert.equal(cards[1].facts, "87% smaller, 35 kB → 4.5 kB each · Quality 86/100: looks the same side by side · Shrunk as PNG at the same quality: 8.9 kB");
+  assert.equal(cards[1].facts, "87% smaller, 35 kB → 4.5 kB each · Quality 86/100: looks the same side by side · Shrunk as PNG at the same quality: 9.0 kB");
   assert.equal(visibleCommand(command), "npx oxlint-plugin-slimdeer src/assets/diagram.png public/ball-copy.png src/assets/crystal-ball.png --format webp");
   assert.ok(text.includes(`<p id="tally" aria-live="polite">3 of 3 images ticked: as WebP, could save 255 kB (319 kB → 64 kB, 80% smaller)</p>`), text);
   // each copy of the ball counts, as it would be shrunk in place too
@@ -318,7 +318,7 @@ test("a review as WebP after a same-format one, and the other way round, each pa
   assert.deepEqual(said(webp.stderr), ["slimdeer: measuring 1 image as WebP at the same quality..."]);
   const index = join(realpathSync(dir), "node_modules/.cache/slimdeer/review/index.html");
   assert.deepEqual(webp.stdout.split("\n"), [
-    "slimdeer: as WebP, 1 image could be 31 kB smaller (35 kB → 4.5 kB, 87% smaller); shrunk in place at the same quality, it would be 8.9 kB. Images unchanged.",
+    "slimdeer: as WebP, 1 image could be 31 kB smaller (35 kB → 4.5 kB, 87% smaller); shrunk in place at the same quality, it would be 9.0 kB. Images unchanged.",
     `slimdeer: the page that compares it before and after: ${pathToFileURL(index).href}`,
     "slimdeer: open it in a browser, and if the after looks right, run the command it gives: it writes the WebP file next to the original and lists the code that still names it.",
     "",
@@ -400,7 +400,7 @@ test("--review --flagged --format webp after a lint shows what the lint flagged 
   assert.deepEqual(said(flagged.stderr), ["slimdeer: measuring 2 images as WebP at the same quality..."]);
   // the fire's copy saves less than 4.1 kB beyond its shrink, as --review --format would say without --flagged
   const fire = "slimdeer: public/unused-fire.png isn't on the page: as WebP it would save less than 4.1 kB or 10% more than shrinking it in place; to shrink it in place instead, run: npx oxlint-plugin-slimdeer public/unused-fire.png";
-  assert.deepEqual(flagged.stdout.split("\n").slice(0, 2), ["slimdeer: as WebP, 1 image could be 31 kB smaller (35 kB → 4.5 kB, 87% smaller); shrunk in place at the same quality, it would be 8.9 kB. Images unchanged.", fire]);
+  assert.deepEqual(flagged.stdout.split("\n").slice(0, 2), ["slimdeer: as WebP, 1 image could be 31 kB smaller (35 kB → 4.5 kB, 87% smaller); shrunk in place at the same quality, it would be 9.0 kB. Images unchanged.", fire]);
   const { cards, command } = parse(html(linted));
   assert.deepEqual(cards.map(({ path }) => path), [BALL]);
   assert.equal(visibleCommand(command), "npx oxlint-plugin-slimdeer src/assets/crystal-ball.png --format webp");

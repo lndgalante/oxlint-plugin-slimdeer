@@ -9,7 +9,7 @@ name: Release
 # run finishes an already published tag (the checks and the GitHub Release) without publishing.
 on:
   push:
-    # Versions only: v1.2.3 or v1.2.3-rc.1, never the floating Action tag v0 this workflow moves.
+    # Versions only: v1.2.3 or v1.2.3-rc.1, never the floating Action tag v1 this workflow moves.
     tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
   workflow_dispatch:
     inputs:
@@ -154,7 +154,7 @@ jobs:
           exit 1
 
   # A GitHub Release with the notes in docs/releases/<version>.md. Say in them whether the engine
-  # changed, and whether its PNG, JPEG, WebP or AVIF files did: only that measures every image again.
+  # changed (its wasm files, src/blood.js or src/engine.js): any change measures every image again.
   release:
     needs: [verify, check-published]
     concurrency:
@@ -186,7 +186,7 @@ jobs:
           # Each release opens a discussion in the Announcements category, which must keep that name.
           gh release create "$RELEASE_TAG" --verify-tag --title "$title" --notes-file "docs/releases/${RELEASE_TAG#v}.md" --discussion-category Announcements $pre
       # Re-running an older stable release must never roll consumers back.
-      - name: Point the floating Action tag (e.g. v0) at this stable release
+      - name: Point the floating Action tag (e.g. v1) at this stable release
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ needs.verify.outputs.sha }}

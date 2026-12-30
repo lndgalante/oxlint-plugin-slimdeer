@@ -79,12 +79,22 @@ test("the line is for a project where no package.json from here up depends on th
 
 test("no line where a GitHub workflow of the repository checks images already", () => {
   const workflow = (text) => ({ ".git/HEAD": "", "package.json": "{}", ".github/workflows/images.yaml": text, "packages/web/package.json": "{}" });
-  for (const step of ["- uses: lndgalante/oxlint-plugin-slimdeer@v0", "- run: npx oxlint-plugin-slimdeer --check"]) {
+  for (const step of ["- uses: lndgalante/oxlint-plugin-slimdeer@v1", "- run: npx oxlint-plugin-slimdeer --check"]) {
     const dir = project({ images: [], files: workflow(step) });
     assert.equal(ruleLine({ ...PERSON, cwd: dir }), null);
     assert.equal(ruleLine({ ...PERSON, cwd: join(dir, "packages", "web") }), null);
   }
   assert.equal(ruleLine({ ...PERSON, cwd: project({ images: [], files: workflow("- run: npm test") }) }), LINE);
+});
+
+test("the starter workflow and the guides use the Action's tag of this major version", () => {
+  const read = (path) => readFileSync(join(plugin, path), "utf8");
+  const major = "v" + JSON.parse(read("package.json")).version.split(".")[0];
+  for (const path of ["src/images.yml", "README.md", "docs/ci.md", "docs/frameworks.md", "docs/check-screenshots-in-pull-requests.md"]) {
+    const tags = [...read(path).matchAll(/lndgalante\/oxlint-plugin-slimdeer@(v\d+)/g)].map(([, tag]) => tag);
+    assert.ok(tags.length > 0, `${path} uses the Action`);
+    assert.deepEqual(new Set(tags), new Set([major]), path);
+  }
 });
 
 test("the quick start follows the project: Vite+, ESLint without oxlint, else oxlint", () => {

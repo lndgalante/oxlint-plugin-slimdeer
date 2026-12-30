@@ -39,7 +39,7 @@ require("node:module").syncBuiltinESMExports();`);
     const run = swap([...args, "--target", "80"], replacement);
     const review = args.includes("--review");
     assert.equal(run.status, review ? 2 : 1, run.stdout + run.stderr);
-    assert.match(run.stderr, review ? /changed while checking; run --review --flagged again/ : /changed since the last lint here; left as is/);
+    assert.match(run.stderr, review ? /changed while checking; run --review --flagged again/ : /changed since the last lint here, .*; left as is/);
     assert.deepEqual(readFileSync(join(dir, file)), replacement);
     assert.equal(existsSync(join(cacheDir(dir), "review/index.html")), false);
     const done = mark(original);
@@ -86,7 +86,7 @@ test("makes several images smaller in place, and marks them", () => {
   const run = slimdeer(dir, "src/assets/crystal-ball.png", "public/photo.jpg");
   assert.equal(run.status, 0, run.stderr);
   // several images run in parallel, so lines come in the order they finish
-  assert.match(run.stdout, /^\[[12]\/2\] src\/assets\/crystal-ball\.png: 35 kB → 8\.9 kB \(75% smaller, quality 86\/100: looks the same side by side\)$/m);
+  assert.match(run.stdout, /^\[[12]\/2\] src\/assets\/crystal-ball\.png: 35 kB → 9\.0 kB \(75% smaller, quality 86\/100: looks the same side by side\)$/m);
   assert.match(run.stdout, /^\[[12]\/2\] public\/photo\.jpg: 235 kB → 85 kB \(64% smaller, quality 76\/100: looks close, with differences you might spot side by side\)$/m);
   // a temporary folder is in no repository, so each original is kept; and no lint ran here, so the
   // line names none
@@ -100,7 +100,7 @@ test("-o writes elsewhere and leaves the image alone", () => {
   const before = readFileSync(join(dir, "src/assets/crystal-ball.png"));
   const run = slimdeer(dir, "src/assets/crystal-ball.png", "-o", "smaller.png");
   assert.equal(run.status, 0, run.stderr);
-  assert.match(run.stdout, /^src\/assets\/crystal-ball\.png → smaller\.png: 35 kB → 8\.9 kB /m);
+  assert.match(run.stdout, /^src\/assets\/crystal-ball\.png → smaller\.png: 35 kB → 9\.0 kB /m);
   assert.deepEqual(readFileSync(join(dir, "src/assets/crystal-ball.png")), before);
   assert.equal(marked(readFileSync(join(dir, "smaller.png"))), true);
 });

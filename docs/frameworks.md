@@ -114,7 +114,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: lndgalante/oxlint-plugin-slimdeer@v0
+      - uses: lndgalante/oxlint-plugin-slimdeer@v1
         with:
           target: "90"
           fail-on-findings: "false"

@@ -1,10 +1,10 @@
 # CLI Reference
 
-`npx oxlint-plugin-slimdeer` (or `vp exec oxlint-plugin-slimdeer` under Vite+, and `pnpm dlx`, `yarn dlx` or `bunx` where the project pins that package manager) measures, compares, shrinks, or converts PNG and JPEG images on your machine using the same slimdeer WebAssembly engine and cache as the lint rule. Nothing is uploaded, and no image changes until you run a shrink command.
+`npx oxlint-plugin-slimdeer` (or `vp exec oxlint-plugin-slimdeer` under Vite+, and `pnpm dlx`, `yarn dlx` or `bunx` where the project pins that package manager) measures, compares, shrinks, or converts PNG and JPEG images on your machine using the same WebAssembly engine and cache as the lint rule. Nothing is uploaded, and no image changes until you run a shrink command.
 
 [Check (`--check`)](#check-images-without-changing-them) · [JSON (`--json`)](#json) · [Review (`--review`)](#review-images-before-and-after) · [Shrink (`IMAGE...` / `--flagged`)](#how-to-fix-it) · [JSON with `-o`](#json-with--o) · [Undo a shrink](#undo-a-shrink) · [Setup (`--init`)](#setup-helper---init) · [WebP and AVIF](webp-avif.md) · [API for scripts](api.md)
 
-See the [0.7.1](releases/0.7.1.md) and [0.7.0](releases/0.7.0.md) release notes for changes to Git ranges, preview verification and CI setup.
+See the [1.0.0 release notes](releases/1.0.0.md) for the new engine, and the [0.7.1](releases/0.7.1.md) and [0.7.0](releases/0.7.0.md) ones for changes to Git ranges, preview verification and CI setup.
 
 ## Check images without changing them
 
@@ -94,7 +94,7 @@ The JSON is a versioned contract under `schema` (now `1`). While `schema` stays 
 | `missed[]` | array | Images no smaller file reaches an explicit `--target` for, the biggest file first. |
 | `declined[].file`, `missed[].file` | string | The image's path. |
 | `declined[].original`, `missed[].original` | bytes | The image's size. |
-| `declined[].quality`, `missed[].quality` | number | The best quality a smaller file reached, rounded down, so it never reads as the target. |
+| `declined[].quality`, `missed[].quality` | number | The best quality of the smaller files the engine tried, rounded down, so it never reads as the target. |
 | `errors[]` | array | What couldn't be checked; any error makes the exit code `2`. |
 | `errors[].file`, `errors[].message` | string | The image or path, and what went wrong, complete on its own: where measuring itself failed, the line on stderr says `not measured (see above)`, and the message gives the reason. |
 | `builds[]` | array | Gatsby build folders left out. |
@@ -143,7 +143,7 @@ A PNG with 16 bits a channel comes out with 8, as many as most screens show. If 
 
 It drops all other metadata: the rest of EXIF (GPS, camera, dates), XMP, IPTC, comments and other text chunks, timestamps, and a PNG's background color. An HDR photo loses its gain map, so it shows as a standard (SDR) photo.
 
-It writes a `pngdeer <size>` mark so the lint rule doesn't flag the image again. The mark holds only while the file stays as written: another optimizer that strips metadata or changes the file's size undoes it, and the next check can ask for a second lossy pass. Run other optimizers before slimdeer, not after, and restore the original before shrinking it again.
+It writes a `pngdeer <size>` mark so the lint rule doesn't flag the image again. The mark holds only while the file stays as written: another optimizer that strips metadata or changes the file's size undoes it, and the next check can ask for a second lossy pass. Run other optimizers before slimdeer, not after. A marked image counts as finished at every target, also when the shrink kept every pixel, so restore the original before shrinking it again at a lower one.
 
 For scripts and build steps that write images themselves, the same shrink is an [API](api.md) that takes and returns bytes.
 

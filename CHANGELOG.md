@@ -1,11 +1,32 @@
 # Changelog
 
-## Unreleased
+## 1.0.0 (2026-12-30)
 
-- The plugin, CLI, API and review page use our [Blood engine](engine/README.md). It searches for PNG and APNG palettes, applies error diffusion, and selects JPEG, WebP and AVIF settings. Two local WebAssembly modules ship in the package. The codec and SSIMULACRA2 routines come from slimdeer 0.3.1.
-- The first run measures images again. [Refill a committed cache](docs/migration.md#upgrading-to-the-blood-engine) and regenerate previews. Existing output markers still protect already shrunk images.
-- Flat-color JPEGs and PNG fades are measured normally. Repeated animation frames retain their delays. A missed quality target or an intermediate file without orientation metadata can no longer mark a different image as already optimized.
-- The [benchmark](bench/engines/README.md) compares the new engine with the previous one both alone and through Oxlint. The FTLC and first Blood prototypes remain in the benchmark directory.
+The compression search is new, and most images are measured several times faster. The command, the rule's options, the settings, the API and the JSON schema are the same as in 0.7.1. [What 1.x keeps stable](docs/roadmap.md)
+
+### The new engine
+
+- The rule, command, API and review page use our own engine. Its search is written in [Blood](https://blood-lang.org/): it picks the quality, builds palettes and chooses the PNG, APNG, JPEG, WebP and AVIF settings. The codecs and the SSIMULACRA2 score still come from slimdeer 0.3.1. Both parts ship as WebAssembly in the package, with no new dependency. [How it works](engine/README.md)
+- The first lint of the [benchmark app](bench/engines/README.md#the-engine-in-100), with 200 components and 35 images, went from 16.8 to 2.8 seconds on an M3 Max, and its peak memory from 2.5 to 1.2 GiB. With camera photos of up to 24 MP in the app, it went from 122 to 8.9 seconds.
+- Each image is measured again once, because results from the old engine don't count for the new one. If you commit a cache, [refill it](docs/migration.md#upgrading-to-100). If you use `measure: "never"`, run `--check` once with the same cache directory and target.
+- Sizes and scores differ from 0.7.1's. At `auto` the total saving is about the same, and single images can come out smaller or larger, with a score a few points up or down. Images that this command already shrank stay as they are.
+- An explicit `--target` is exact. 0.7.1 also took a file up to half a point below it. Where no palette reaches the target, a file with every pixel kept takes its place if it saves at least a tenth, and otherwise the image is listed as a miss, as before.
+- JPEGs of one flat color, which keep that color, and PNGs that fade to transparent at an explicit target, are measured like any other image. 0.7.1 left them out for two bugs in its engine, so `leftOut[].bug` no longer appears in the JSON, nor `known` on an error from `compress()`.
+- The engine checks its own score against a known value as it starts and after each image. On a machine that computes another one, the run stops with the reason, and nothing is written or cached.
+
+### GitHub Action
+
+- The Action's new tag is `@v1`. `@v0` stays at 0.7.1: change it to `@v1` in your workflows to get this release and later ones.
+
+### Also fixed
+
+- An image under 16 pixels on one side and 256 or more on the other keeps every pixel, as PNG or WebP, and such a JPEG stays as it is. The score can't judge a strip that thin: 0.7.1 could turn a 1×1080 gradient into three flat colors and call it identical.
+- A JPEG cut short is turned down at every target and as WebP and AVIF. 0.7.1 let one pass where its shrink wasn't smaller, and could write a copy with the missing part gray.
+- A JPEG that samples colors more finely than brightness is turned down, with the reason, and `--check` exits 2 on it. Such files are rare. Earlier versions put black lines in their WebP copies.
+- Frames of an APNG that come out identical stay separate, each with its own delay. 0.7.1 merged them into one that lasted as long.
+- An image that missed the quality target, or a shrink without its orientation yet, can no longer make the lint take a different image for one that is already shrunk.
+- `-o OUT --json` prints its JSON document also when the engine can't start.
+- `--flagged` and `--review --flagged` say when another version of the plugin made the last lint, instead of only that the images changed since.
 
 ## 0.7.1 (2026-12-23)
 

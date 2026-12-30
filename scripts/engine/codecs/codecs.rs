@@ -3,7 +3,7 @@
 // palette builder, remapper or search. Each instance serves one worker.
 use crate::{
     apng, codec, jpeg,
-    ssim_stream::{ImageInput, Scratch},
+    ssim_stream::{self, ImageInput, Scratch},
     RGBA,
 };
 use std::cell::RefCell;
@@ -37,6 +37,7 @@ struct Session {
     saved_palette: Vec<RGBA>,
     saved_indices: Vec<u8>,
     file: Vec<u8>,
+    unwritten: usize, // bytes of a JPEG's color profile and orientation that `file`, a probe, leaves out
     saved: Vec<u8>,
     error: String,
 }
@@ -280,12 +281,13 @@ impl Session {
                 .zip(self.indices.chunks_exact(frame_px))
                 .enumerate()
             {
-                worst = worst.min(scratch.score_frame(
+                let score = scratch.score_frame(
                     idx_frame,
                     total_frames,
                     ImageInput::Rgba(src),
                     ImageInput::Indexed { palette, indices: idx },
-                ));
+                );
+                worst = ssim_stream::lower(worst, score);
             }
             return Ok(worst);
         }
@@ -326,6 +328,12 @@ impl Session {
     }
 }
 
+/// A fixed comparison whose result the host knows (ssim_stream.rs). Uses none of the session's state.
+#[no_mangle]
+pub fn self_check() -> f64 {
+    ssim_stream::self_check()
+}
+
 #[no_mangle]
 pub fn score_png(colors: usize) -> f64 {
     attempt(|s| {
@@ -357,9 +365,18 @@ pub fn optimize(original: bool) -> usize {
         s.last_encoded_colors = 0;
         let optimized = if !original && !s.saved_palette.is_empty() && s.animation.is_none() {
             optimize_indexed_final(&s.saved_palette, &s.saved_indices, s.width, s.height)?
+        } else if original {
+            match codec::optimize(&s.input) {
+                Ok(png) => png,
+                // oxipng turns down some files the decoder reads, such as one with a wrong checksum
+                // in its text or after its image data. The file itself says that this pass saves nothing.
+                Err(_) => {
+                    s.file = s.input.clone();
+                    return Ok(s.file.len());
+                }
+            }
         } else {
-            let png = if original { &s.input } else { &s.saved };
-            codec::optimize(png)?
+            codec::optimize(&s.saved)?
         };
         s.file = codec::with_chunks(&optimized, &codec::color_chunks(&s.input));
         Ok(s.file.len())
@@ -370,6 +387,7 @@ pub fn optimize(original: bool) -> usize {
 pub fn trial(quality: u32, setting: u32) -> f64 {
     attempt(|s| {
         s.last_encoded_colors = 0;
+        s.unwritten = 0;
         if quality > 100 {
             return Err("quality exceeds 100".into());
         }
@@ -408,6 +426,12 @@ pub fn trial(quality: u32, setting: u32) -> f64 {
             )?;
             (p.components == 1, file)
         };
+        if !progressive {
+            // a marker's 4 bytes, and for each 65519 bytes of profile the 14 that name it (mozjpeg/src/lib.rs)
+            let p = s.photo.as_ref().unwrap();
+            let icc = p.icc.as_ref().map_or(0, |icc| icc.len() + icc.len().div_ceil(65519) * 18);
+            s.unwritten = icc + p.exif.as_ref().map_or(0, |exif| exif.len() + 4);
+        }
         s.file = file;
         let samples = decode_jpeg_candidate(&s.file, gray)?;
         s.score_photo_samples(&samples, gray, true)
@@ -465,7 +489,7 @@ pub fn verify(len: usize) -> f64 {
         if s.animation.is_some() {
             let mut worst = 100f64;
             for (a, b) in s.pixels.chunks_exact(w * h).zip(pixels.chunks_exact(w * h)) {
-                worst = worst.min(scratch.score_uncached(ImageInput::Rgba(a), ImageInput::Rgba(b)));
+                worst = ssim_stream::lower(worst, scratch.score_uncached(ImageInput::Rgba(a), ImageInput::Rgba(b)));
             }
             return Ok(worst);
         }
@@ -495,7 +519,8 @@ access!(pixels, s, s.pixels.as_ptr());
 access!(count, s, s.indices.len());
 access!(palette, s, s.palette.as_mut_ptr());
 access!(indices, s, s.indices.as_mut_ptr());
-access!(size, s, s.file.len());
+// what the file a trial made would take when written: the search compares probes with final files
+access!(size, s, s.file.len() + s.unwritten);
 access!(
     minimum,
     s,

@@ -23,7 +23,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: lndgalante/oxlint-plugin-slimdeer@v0
+      - uses: lndgalante/oxlint-plugin-slimdeer@v1
         with:
           target: "90"
           fail-on-findings: "false"
@@ -35,7 +35,7 @@ The example uses the **report-only** setting and a quality target of 90 for scre
 - **Comments** are off by default. To maintain one summary comment on same-repository PRs, add `pull-requests: write` under `permissions` and `comment: "true"` under the Action's `with`. Keep the read-only version for fork PRs. If a PR runs the Action more than once, each use with its own `working-directory`, `paths` or `format` keeps its own comment. If you change one of those while a pull request is open, delete the comment the old setting left there.
 - **Git LFS** projects should add `lfs: true` to the checkout step. Include `paths` under the image step to focus on a folder, such as `docs`.
 - **Paths** are separated by spaces, or one per line when a name has a space in it. A path that isn't in the checkout or in what the change removed returns 2 and fails the job, so a mistyped one can't pass. So does a pattern that matches no image, like `docs/*.jpg` where every image is a PNG: name the folder instead.
-- **Versions** follow stable releases of major zero via `@v0`. For reproducible builds, replace it with a reviewed commit SHA. Full checkout history also supports older Action versions and private repos with persisted credentials disabled.
+- **Versions** follow stable 1.x releases via `@v1`. `@v0` stays at 0.7.1, so a workflow that names it gets nothing new until you change it to `@v1`. For reproducible builds, replace it with a reviewed commit SHA. Full checkout history also supports older Action versions and private repos with persisted credentials disabled.
 
 The job stops after 30 minutes. Raise `timeout-minutes` if a PR brings hundreds of large images.
 
@@ -43,7 +43,7 @@ The job stops after 30 minutes. Raise `timeout-minutes` if a PR brings hundreds 
 
 ### Keep measurements between pushes
 
-By default each push to a PR measures its images again, which takes a few seconds per image. To measure only new ones, add the two cache steps around the Action, after the checkout:
+By default each push to a PR measures its images again, which can take a few seconds per image on a GitHub runner. To measure only new ones, add the two cache steps around the Action, after the checkout:
 
 ```yaml
       - uses: actions/cache/restore@v6
@@ -51,7 +51,7 @@ By default each push to a PR measures its images again, which takes a few second
           path: "**/node_modules/.cache/slimdeer"
           key: slimdeer-${{ github.run_id }}
           restore-keys: slimdeer-
-      - uses: lndgalante/oxlint-plugin-slimdeer@v0
+      - uses: lndgalante/oxlint-plugin-slimdeer@v1
         with:
           target: "90"
           fail-on-findings: "false"
@@ -82,11 +82,11 @@ When a complete GitHub check finds more than three candidates, **Review the bigg
 
 ### What a finding looks like
 
-At the workflow's target of 90, a local check of the six [example files](../example/SOURCES.md) reported three candidates totaling 223,670 bytes of potential savings. Here is one row from the summary.
+At the workflow's target of 90, a local check of the six [example files](../example/SOURCES.md) reported four candidates totaling 236,525 bytes of potential savings. Here is one row from the summary.
 
 | Image | Now | After | Saves | Quality |
 | --- | ---: | ---: | ---: | ---: |
-| `src/assets/diagram.png` | 248 kB | 71 kB | 177 kB | 91 |
+| `src/assets/diagram.png` | 248 kB | 62 kB | 186 kB | 90 |
 
 The [demo](https://lndgalante.github.io/oxlint-plugin-slimdeer/) uses Auto. Its `public/hero.png` qualifies at Auto and misses at 90. Compare previews at your chosen target before deciding. These figures describe files on disk. Check how your site serves them before claiming a reduction in transfer bytes.
 
@@ -118,7 +118,7 @@ jobs:
 
 Exit code `0` passes the job. Exit code `1` fails it when the PR introduces a heavy image, and `2` means the check could not finish. Make the job a required status check to block merges on failure.
 
-Keep `--since` on the PR job. The two-core Linux benchmark finished a text-only PR in 31 ms. A 16-megapixel photo took 97 seconds and peaked at 1.31 GiB, so enable cache restoration when contributors push repeatedly to a PR with large photos. On a two-core runner, `--jobs 2` caps how many images run at once. It takes one worker to measure a single photo. [Two-core Linux timings](../bench/README.md#pull-requests-on-two-linux-cpus) · [CI cache setup](#5-caching-in-ci)
+Keep `--since` on the PR job. In the two-core Linux benchmark of 0.6.6, a text-only PR took 31 ms, and a 16-megapixel photo took 97 seconds and peaked at 1.31 GiB. 1.0.0 is several times faster, but large photos still take the longest, so enable cache restoration when contributors push repeatedly to a PR with them. On a two-core runner, `--jobs 2` caps how many images run at once. It takes one worker to measure a single photo. [Two-core Linux timings](../bench/README.md#pull-requests-on-two-linux-cpus) · [CI cache setup](#5-caching-in-ci)
 
 ## 2. PR summary comment (bypasses GitHub's 10-annotation limit)
 
@@ -174,7 +174,7 @@ Or with `pre-commit` (`.pre-commit-config.yaml`, works in non-JS repositories to
 ```yaml
 repos:
   - repo: https://github.com/lndgalante/oxlint-plugin-slimdeer
-    rev: v0.7.1
+    rev: v1.0.0
     hooks:
       - id: slimdeer-check
 ```

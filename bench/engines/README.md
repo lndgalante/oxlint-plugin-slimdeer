@@ -1,11 +1,37 @@
 # Compression and Oxlint benchmarks
 
+## The engine in 1.0.0
+
+A first lint, with nothing in the cache, with the two published packages as npm installs them: 0.7.1, which runs slimdeer 0.3.1, and 1.0.0, engine identity `046c4ae5ffa7b008`. Medians of three runs that took turns at going first, at the default quality with 8 workers, on December 30, 2026 on an Apple M3 Max (16 cores, 48 GiB, macOS 26.6.2, Node `v26.15.1`, Oxlint 1.98.0).
+
+| App | Version | First lint (slowest) | Peak memory | Warnings | Smaller by | Mean score |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 200 components, 35 images | 0.7.1 | 16.77 s (16.80 s) | 2.45 GiB | 78 | 62.9% | 83.5 |
+|  | **1.0.0** | 2.75 s (2.75 s) | 1.21 GiB | 78 | 62.8% | 82.4 |
+| 36 images from public projects | 0.7.1 | 7.11 s (7.13 s) | 1.59 GiB | 25 | 64.6% | 86.2 |
+|  | **1.0.0** | 1.41 s (1.41 s) | 0.86 GiB | 25 | 63.0% | 86.4 |
+| 1,000 components, 37 images with 16 and 24 MP photos | 0.7.1 | 122.14 s (122.24 s) | 3.60 GiB | 162 | 71.7% | 82.8 |
+|  | **1.0.0** | 8.95 s (8.95 s) | 1.92 GiB | 162 | 71.7% | 81.8 |
+
+"Smaller by" counts every file a shrink would write, whatever the thresholds. The mean score counts files with every pixel kept as 100. [release.json](release.json) has each run, and each image's size, score and finishing time. To repeat it on a Mac:
+
+```bash
+mkdir old new
+npm install --prefix old oxlint-plugin-slimdeer@0.7.1 oxlint@1.98.0
+npm install --prefix new oxlint-plugin-slimdeer@1.0.0 oxlint@1.98.0
+node bench/engines/release.js old new --json release.json
+```
+
+**The rest of this page describes an earlier build.** The comparison of six implementations below was recorded with the engine at `72418ad` (identity `d061dc67b70a5a43`). 1.0.0 changed the search after that: it counts colors exactly in images that have few, dithers more gradients, tries a full palette up to three times and keeps a miss a miss. It also fixed the scorer for emulated x64 machines. Its files and times differ from the ones below, and the Zerolang and `86498b1` builds no longer match it byte for byte.
+
+## Six implementations
+
 We compare six implementations independently in the same plugin checkout:
 
 1. **Slimdeer 0.3.1** ([reference](reference/provenance.json)): the unmodified wasm-bindgen WebAssembly module from the previous plugin.
 2. **Blood (`49b19bb`)**: the initial production Blood engine staged verbatim from commit `49b19bb` via `git archive` (engine identity `d716efde8757e05b`).
 3. **Blood (`86498b1`)**: the previous optimized Blood baseline staged verbatim from commit `86498b1` via `git archive` (engine identity `51678f8db0468418`).
-4. **Blood (optimized)** ([engine/README.md](../../engine/README.md)): the newly optimized production Blood engine in this tree (engine identity `d061dc67b70a5a43`).
+4. **Blood (optimized)** ([engine/README.md](../../engine/README.md)): the production Blood engine at commit `72418ad` (engine identity `d061dc67b70a5a43`), before the last changes for 1.0.0.
 5. **FTLC pilot** ([ftlc.c](ftlc.c)): a C implementation compiled to WebAssembly with [FTLC](https://github.com/rysana-os/ftlc/tree/17864652475cad8da4daf2b5b71571fd75eecd27).
 6. **Zerolang `0.20.0`**: the experimental Zerolang pixel/search WASM implementation (`pixels.wasm` + `search.wasm` + `strips.js` + `86498b1` `codecs.wasm`, engine identity `d3a9660a5dc5f988`), staged alongside the same plugin runtime and cache verifier.
 
@@ -13,7 +39,7 @@ Each standalone time includes decoding, candidate selection, perceptual scoring 
 
 ## Headline impact vs. `86498b1` baseline, Zerolang, `49b19bb` and Slimdeer 0.3.1
 
-Optimized Blood is the **fastest engine on all 20 workload × target combinations** for both standalone compression and cold Oxlint execution, beating `86498b1`, Zerolang `0.20.0`, `49b19bb`, FTLC and Slimdeer 0.3.1 across every suite while preserving byte-identical output and reducing peak memory below Zerolang on every run.
+Optimized Blood is the **fastest engine on all 20 workload × target combinations** for both standalone compression and cold Oxlint execution, beating `86498b1`, Zerolang `0.20.0`, `49b19bb`, FTLC and Slimdeer 0.3.1 across every suite while preserving byte-identical output and keeping standalone peak memory below Zerolang on every run.
 
 | Workload | PNG-only vs. `86498b1` | Overall standalone vs. `86498b1` | Overall standalone vs. Zerolang | Cold Oxlint vs. `86498b1` | Standalone vs. `49b19bb` / Slimdeer 0.3.1 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -88,7 +114,7 @@ Values are medians of three rotating-order rounds on December 30, 2026 on an App
 | 90 | All 6 | 9 / 30 / 30 / **30** / 5 / 30 | 21 / 0 / 0 / **0** / 25 / 0 | 0 / 0 / 0 / **0** / 0 / 0 | 90.07 / 100.00 / 100.00 / **100.00** / 90.15 / 100.00 | 11,036,511 | 365,110 / 857,114 / 857,114 / **857,114** / 282,337 / 857,114 | 350,555 / 624,401 / 624,401 / **624,401** / 268,117 / 624,401 | 14 / 38 / 38 / **38** / 8 / 38 |
 | 100 | All 6 | 0 / 29 / 29 / **29** / 0 / 29 | 29 / 0 / 0 / **0** / 29 / 0 | 0 / 0 / 0 / **0** / 0 / 0 | — / 100.00 / 100.00 / **100.00** / — / 100.00 | 11,253,103 | 0 / 640,522 / 640,522 / **640,522** / 0 / 640,522 | 0 / 410,507 / 410,507 / **410,507** / 0 / 410,507 | 0 / 32 / 32 / **32** / 0 / 32 |
 
-Note on `medium @ 90`: Slimdeer 0.3.1 accepts PNG hits up to 0.5 SSIMULACRA2 points below target (reporting `fluent-croissant.png` as a `hit` at `89.625` when asked for `90`), whereas Blood, Zerolang and FTLC strictly enforce `score >= target`. Blood’s lossless fallback gives 0 misses and 100.00 median quality at targets 90 and 100, saving 624 KiB and 411 KiB respectively where Slimdeer and FTLC miss 21–29 PNGs.
+Note on `medium @ 90`: Slimdeer 0.3.1 accepts PNG hits up to 0.5 SSIMULACRA2 points below target (reporting `fluent-croissant.png` as a `hit` at `89.625` when asked for `90`), whereas Blood, Zerolang and FTLC strictly enforce `score >= target`. Blood’s lossless fallback gives 0 misses and 100.00 median quality at targets 90 and 100, saving 624 kB and 411 kB respectively where Slimdeer and FTLC miss 21–29 PNGs.
 
 ### Public project assets
 

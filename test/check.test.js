@@ -84,9 +84,9 @@ test("check finds unreferenced images, deduplicates inputs and preserves images 
   writeFileSync(manifest, "[]\n");
   const first = check(dir, "src", "src/assets/crystal-ball.png", "./src/assets/crystal-ball.png");
   assert.equal(first.status, 1, first.stderr);
-  assert.match(first.stdout, /^src\/assets\/crystal-ball\.png: could be 75% smaller \(35 kB → 8\.9 kB, quality 86\/100: looks the same side by side\)$/m);
+  assert.match(first.stdout, /^src\/assets\/crystal-ball\.png: could be 75% smaller \(35 kB → 9\.0 kB, quality 86\/100: looks the same side by side\)$/m);
   assert.match(first.stdout, /checked 1 image; 1 measured, 0 cached/);
-  assert.match(first.stdout, /^slimdeer: 1 image could be 27 kB smaller \(35 kB → 8\.9 kB, 75% smaller\)\. Images unchanged\.$/m);
+  assert.match(first.stdout, /^slimdeer: 1 image could be 26 kB smaller \(35 kB → 9\.0 kB, 75% smaller\)\. Images unchanged\.$/m);
   // the page, for one image too, with the paths as given
   assert.match(first.stdout, /^slimdeer: to see it before and after first, run: npx oxlint-plugin-slimdeer --review src src\/assets\/crystal-ball\.png \.\/src\/assets\/crystal-ball\.png$/m);
   assert.match(first.stdout, /^slimdeer: to shrink it in place \(lossy, so commit first\), run: npx oxlint-plugin-slimdeer src\/assets\/crystal-ball\.png$/m);

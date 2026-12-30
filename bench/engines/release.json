@@ -1,0 +1,5387 @@
+{
+ "date": "2026-12-30T16:44:38.094Z",
+ "cpu": "Apple M3 Max",
+ "cores": 16,
+ "memory": 51539607552,
+ "os": "darwin 25.6.0 arm64",
+ "node": "v26.15.1",
+ "versions": [
+  {
+   "version": "0.7.1",
+   "oxlint": "1.98.0"
+  },
+  {
+   "version": "1.0.0",
+   "oxlint": "1.98.0"
+  }
+ ],
+ "apps": [
+  {
+   "size": "medium",
+   "components": 200,
+   "images": 35,
+   "samples": [
+    {
+     "version": "0.7.1",
+     "run": 0,
+     "ms": 16744,
+     "rss": 2635186176,
+     "warnings": 78,
+     "entries": [
+      {
+       "image": "fluent-tropical-fish.png",
+       "original": 27051,
+       "compressed": 9460,
+       "outcome": "hit",
+       "score": 89.252,
+       "at": 783
+      },
+      {
+       "image": "kodak-01-red-shutters.png",
+       "original": 736501,
+       "compressed": 254437,
+       "outcome": "hit",
+       "score": 87.271,
+       "at": 3388
+      },
+      {
+       "image": "kodak-04-girl-red-hat.png",
+       "original": 637432,
+       "compressed": 187615,
+       "outcome": "hit",
+       "score": 82.645,
+       "at": 4071
+      },
+      {
+       "image": "kodak-13-mountain-stream.png",
+       "original": 822712,
+       "compressed": 285199,
+       "outcome": "hit",
+       "score": 85.396,
+       "at": 4521
+      },
+      {
+       "image": "kodak-22-red-barn.png",
+       "original": 701970,
+       "compressed": 217930,
+       "outcome": "hit",
+       "score": 82.036,
+       "at": 4645
+      },
+      {
+       "image": "kodak-05-motocross.png",
+       "original": 785610,
+       "compressed": 253870,
+       "outcome": "hit",
+       "score": 81.604,
+       "at": 5360
+      },
+      {
+       "image": "houston-skyline.jpg",
+       "original": 819835,
+       "compressed": 484927,
+       "outcome": "hit",
+       "score": 69.571,
+       "at": 6809
+      },
+      {
+       "image": "citrus-fruits.jpg",
+       "original": 655755,
+       "compressed": 300798,
+       "outcome": "hit",
+       "score": 70.293,
+       "at": 7739
+      },
+      {
+       "image": "kodak-23-parrots.png",
+       "original": 557596,
+       "compressed": 150893,
+       "outcome": "hit",
+       "score": 75.145,
+       "at": 9515
+      },
+      {
+       "image": "saam-teapot.jpg",
+       "original": 601093,
+       "compressed": 363966,
+       "outcome": "hit",
+       "score": 70.358,
+       "at": 9697
+      },
+      {
+       "image": "kodak-03-hats.png",
+       "original": 502888,
+       "compressed": 128410,
+       "outcome": "hit",
+       "score": 81.997,
+       "at": 10043
+      },
+      {
+       "image": "digestive-system-diagram-en-1280.png",
+       "original": 527872,
+       "compressed": 131358,
+       "outcome": "hit",
+       "score": 84.966,
+       "at": 10307
+      },
+      {
+       "image": "entamoeba-histolytica-life-cycle-en-1280.png",
+       "original": 524626,
+       "compressed": 136007,
+       "outcome": "hit",
+       "score": 81.422,
+       "at": 10791
+      },
+      {
+       "image": "kodak-20-propeller-plane.png",
+       "original": 492462,
+       "compressed": 136517,
+       "outcome": "hit",
+       "score": 85.051,
+       "at": 10855
+      },
+      {
+       "image": "fluent-butterfly.png",
+       "original": 60804,
+       "compressed": 15455,
+       "outcome": "hit",
+       "score": 90.352,
+       "at": 11673
+      },
+      {
+       "image": "fluent-doughnut.png",
+       "original": 42247,
+       "compressed": 11254,
+       "outcome": "hit",
+       "score": 87.668,
+       "at": 12459
+      },
+      {
+       "image": "fluent-fox.png",
+       "original": 41966,
+       "compressed": 11858,
+       "outcome": "hit",
+       "score": 88.859,
+       "at": 13237
+      },
+      {
+       "image": "mature-flower-diagram-1280.png",
+       "original": 247698,
+       "compressed": 62866,
+       "outcome": "hit",
+       "score": 89.545,
+       "at": 13242
+      },
+      {
+       "image": "flagellum-base-diagram-en-1280.png",
+       "original": 224788,
+       "compressed": 71894,
+       "outcome": "hit",
+       "score": 84.761,
+       "at": 14034
+      },
+      {
+       "image": "fluent-octopus.png",
+       "original": 34258,
+       "compressed": 10467,
+       "outcome": "hit",
+       "score": 85.905,
+       "at": 14039
+      },
+      {
+       "image": "fluent-croissant.png",
+       "original": 40319,
+       "compressed": 11746,
+       "outcome": "hit",
+       "score": 88.228,
+       "at": 14119
+      },
+      {
+       "image": "culex-pipiens-diagram-en-1280.png",
+       "original": 485645,
+       "compressed": 125117,
+       "outcome": "hit",
+       "score": 88.284,
+       "at": 14415
+      },
+      {
+       "image": "loc-great-hall.jpg",
+       "original": 843476,
+       "compressed": 495749,
+       "outcome": "hit",
+       "score": 70.371,
+       "at": 14436
+      },
+      {
+       "image": "fluent-hourglass-done.png",
+       "original": 33015,
+       "compressed": 9536,
+       "outcome": "hit",
+       "score": 89.087,
+       "at": 14692
+      },
+      {
+       "image": "endomembrane-system-diagram-en-1280.png",
+       "original": 295410,
+       "compressed": 72787,
+       "outcome": "hit",
+       "score": 86.9,
+       "at": 14769
+      },
+      {
+       "image": "fluent-penguin.png",
+       "original": 32955,
+       "compressed": 9444,
+       "outcome": "hit",
+       "score": 87.009,
+       "at": 14793
+      },
+      {
+       "image": "fluent-bicycle.png",
+       "original": 34013,
+       "compressed": 7635,
+       "outcome": "hit",
+       "score": 86.88,
+       "at": 14826
+      },
+      {
+       "image": "fluent-turtle.png",
+       "original": 31010,
+       "compressed": 8285,
+       "outcome": "hit",
+       "score": 87.143,
+       "at": 15145
+      },
+      {
+       "image": "fluent-sushi.png",
+       "original": 32700,
+       "compressed": 8202,
+       "outcome": "hit",
+       "score": 87.392,
+       "at": 15175
+      },
+      {
+       "image": "fluent-headphone.png",
+       "original": 27986,
+       "compressed": 8839,
+       "outcome": "hit",
+       "score": 90.305,
+       "at": 15285
+      },
+      {
+       "image": "fluent-watermelon.png",
+       "original": 29186,
+       "compressed": 6713,
+       "outcome": "hit",
+       "score": 90.067,
+       "at": 15446
+      },
+      {
+       "image": "fluent-strawberry.png",
+       "original": 29831,
+       "compressed": 7809,
+       "outcome": "hit",
+       "score": 87.072,
+       "at": 15486
+      },
+      {
+       "image": "fluent-teapot.png",
+       "original": 30721,
+       "compressed": 10060,
+       "outcome": "hit",
+       "score": 88.215,
+       "at": 15541
+      },
+      {
+       "image": "lenticular-clouds.jpg",
+       "original": 327785,
+       "compressed": 101375,
+       "outcome": "hit",
+       "score": 70.255,
+       "at": 16479
+      },
+      {
+       "image": "melvin-dogs-portrait.jpg",
+       "original": 574409,
+       "compressed": 299427,
+       "outcome": "hit",
+       "score": 70.032,
+       "at": 16664
+      }
+     ]
+    },
+    {
+     "version": "1.0.0",
+     "run": 0,
+     "ms": 2754,
+     "rss": 1299169280,
+     "warnings": 78,
+     "entries": [
+      {
+       "image": "fluent-teapot.png",
+       "original": 30721,
+       "compressed": 11583,
+       "outcome": "hit",
+       "score": 84,
+       "at": 262
+      },
+      {
+       "image": "lenticular-clouds.jpg",
+       "original": 327785,
+       "compressed": 101375,
+       "outcome": "hit",
+       "score": 70.255,
+       "at": 1195
+      },
+      {
+       "image": "citrus-fruits.jpg",
+       "original": 655755,
+       "compressed": 300798,
+       "outcome": "hit",
+       "score": 70.293,
+       "at": 1322
+      },
+      {
+       "image": "culex-pipiens-diagram-en-1280.png",
+       "original": 485645,
+       "compressed": 126359,
+       "outcome": "hit",
+       "score": 88.99,
+       "at": 1607
+      },
+      {
+       "image": "melvin-dogs-portrait.jpg",
+       "original": 574409,
+       "compressed": 299427,
+       "outcome": "hit",
+       "score": 70.032,
+       "at": 1652
+      },
+      {
+       "image": "houston-skyline.jpg",
+       "original": 819835,
+       "compressed": 502060,
+       "outcome": "hit",
+       "score": 70.412,
+       "at": 1763
+      },
+      {
+       "image": "loc-great-hall.jpg",
+       "original": 843476,
+       "compressed": 495749,
+       "outcome": "hit",
+       "score": 70.371,
+       "at": 1806
+      },
+      {
+       "image": "kodak-01-red-shutters.png",
+       "original": 736501,
+       "compressed": 249057,
+       "outcome": "hit",
+       "score": 86.321,
+       "at": 1974
+      },
+      {
+       "image": "digestive-system-diagram-en-1280.png",
+       "original": 527872,
+       "compressed": 130951,
+       "outcome": "hit",
+       "score": 82.836,
+       "at": 2030
+      },
+      {
+       "image": "flagellum-base-diagram-en-1280.png",
+       "original": 224788,
+       "compressed": 71888,
+       "outcome": "hit",
+       "score": 81.913,
+       "at": 2154
+      },
+      {
+       "image": "saam-teapot.jpg",
+       "original": 601093,
+       "compressed": 363966,
+       "outcome": "hit",
+       "score": 70.358,
+       "at": 2170
+      },
+      {
+       "image": "kodak-03-hats.png",
+       "original": 502888,
+       "compressed": 126654,
+       "outcome": "hit",
+       "score": 79.363,
+       "at": 2202
+      },
+      {
+       "image": "kodak-04-girl-red-hat.png",
+       "original": 637432,
+       "compressed": 196646,
+       "outcome": "hit",
+       "score": 82.308,
+       "at": 2277
+      },
+      {
+       "image": "mature-flower-diagram-1280.png",
+       "original": 247698,
+       "compressed": 61876,
+       "outcome": "hit",
+       "score": 90.277,
+       "at": 2324
+      },
+      {
+       "image": "entamoeba-histolytica-life-cycle-en-1280.png",
+       "original": 524626,
+       "compressed": 131759,
+       "outcome": "hit",
+       "score": 77.24,
+       "at": 2355
+      },
+      {
+       "image": "fluent-butterfly.png",
+       "original": 60804,
+       "compressed": 15334,
+       "outcome": "hit",
+       "score": 89.728,
+       "at": 2386
+      },
+      {
+       "image": "kodak-05-motocross.png",
+       "original": 785610,
+       "compressed": 242126,
+       "outcome": "hit",
+       "score": 80.459,
+       "at": 2425
+      },
+      {
+       "image": "kodak-20-propeller-plane.png",
+       "original": 492462,
+       "compressed": 141375,
+       "outcome": "hit",
+       "score": 85.614,
+       "at": 2430
+      },
+      {
+       "image": "kodak-13-mountain-stream.png",
+       "original": 822712,
+       "compressed": 289712,
+       "outcome": "hit",
+       "score": 86.318,
+       "at": 2432
+      },
+      {
+       "image": "fluent-croissant.png",
+       "original": 40319,
+       "compressed": 10693,
+       "outcome": "hit",
+       "score": 87.766,
+       "at": 2448
+      },
+      {
+       "image": "fluent-doughnut.png",
+       "original": 42247,
+       "compressed": 10173,
+       "outcome": "hit",
+       "score": 87.109,
+       "at": 2464
+      },
+      {
+       "image": "kodak-22-red-barn.png",
+       "original": 701970,
+       "compressed": 226274,
+       "outcome": "hit",
+       "score": 82.041,
+       "at": 2467
+      },
+      {
+       "image": "fluent-headphone.png",
+       "original": 27986,
+       "compressed": 8820,
+       "outcome": "hit",
+       "score": 90.037,
+       "at": 2473
+      },
+      {
+       "image": "fluent-hourglass-done.png",
+       "original": 33015,
+       "compressed": 8067,
+       "outcome": "hit",
+       "score": 87.411,
+       "at": 2504
+      },
+      {
+       "image": "fluent-octopus.png",
+       "original": 34258,
+       "compressed": 8300,
+       "outcome": "hit",
+       "score": 84.409,
+       "at": 2507
+      },
+      {
+       "image": "fluent-penguin.png",
+       "original": 32955,
+       "compressed": 8373,
+       "outcome": "hit",
+       "score": 85.992,
+       "at": 2516
+      },
+      {
+       "image": "fluent-sushi.png",
+       "original": 32700,
+       "compressed": 6490,
+       "outcome": "hit",
+       "score": 84.591,
+       "at": 2524
+      },
+      {
+       "image": "fluent-strawberry.png",
+       "original": 29831,
+       "compressed": 7272,
+       "outcome": "hit",
+       "score": 85.191,
+       "at": 2538
+      },
+      {
+       "image": "fluent-tropical-fish.png",
+       "original": 27051,
+       "compressed": 7902,
+       "outcome": "hit",
+       "score": 87.248,
+       "at": 2544
+      },
+      {
+       "image": "fluent-watermelon.png",
+       "original": 29186,
+       "compressed": 6577,
+       "outcome": "hit",
+       "score": 90.093,
+       "at": 2557
+      },
+      {
+       "image": "fluent-turtle.png",
+       "original": 31010,
+       "compressed": 7233,
+       "outcome": "hit",
+       "score": 85.22,
+       "at": 2566
+      },
+      {
+       "image": "fluent-bicycle.png",
+       "original": 34013,
+       "compressed": 7987,
+       "outcome": "hit",
+       "score": 87.443,
+       "at": 2586
+      },
+      {
+       "image": "fluent-fox.png",
+       "original": 41966,
+       "compressed": 10116,
+       "outcome": "hit",
+       "score": 85.565,
+       "at": 2593
+      },
+      {
+       "image": "kodak-23-parrots.png",
+       "original": 557596,
+       "compressed": 153459,
+       "outcome": "hit",
+       "score": 72.611,
+       "at": 2676
+      },
+      {
+       "image": "endomembrane-system-diagram-en-1280.png",
+       "original": 295410,
+       "compressed": 72592,
+       "outcome": "hit",
+       "score": 84.702,
+       "at": 2679
+      }
+     ]
+    },
+    {
+     "version": "1.0.0",
+     "run": 1,
+     "ms": 2751,
+     "rss": 1294893056,
+     "warnings": 78,
+     "entries": [
+      {
+       "image": "fluent-teapot.png",
+       "original": 30721,
+       "compressed": 11583,
+       "outcome": "hit",
+       "score": 84,
+       "at": 259
+      },
+      {
+       "image": "lenticular-clouds.jpg",
+       "original": 327785,
+       "compressed": 101375,
+       "outcome": "hit",
+       "score": 70.255,
+       "at": 1192
+      },
+      {
+       "image": "citrus-fruits.jpg",
+       "original": 655755,
+       "compressed": 300798,
+       "outcome": "hit",
+       "score": 70.293,
+       "at": 1320
+      },
+      {
+       "image": "culex-pipiens-diagram-en-1280.png",
+       "original": 485645,
+       "compressed": 126359,
+       "outcome": "hit",
+       "score": 88.99,
+       "at": 1604
+      },
+      {
+       "image": "melvin-dogs-portrait.jpg",
+       "original": 574409,
+       "compressed": 299427,
+       "outcome": "hit",
+       "score": 70.032,
+       "at": 1650
+      },
+      {
+       "image": "houston-skyline.jpg",
+       "original": 819835,
+       "compressed": 502060,
+       "outcome": "hit",
+       "score": 70.412,
+       "at": 1756
+      },
+      {
+       "image": "loc-great-hall.jpg",
+       "original": 843476,
+       "compressed": 495749,
+       "outcome": "hit",
+       "score": 70.371,
+       "at": 1806
+      },
+      {
+       "image": "kodak-01-red-shutters.png",
+       "original": 736501,
+       "compressed": 249057,
+       "outcome": "hit",
+       "score": 86.321,
+       "at": 1968
+      },
+      {
+       "image": "digestive-system-diagram-en-1280.png",
+       "original": 527872,
+       "compressed": 130951,
+       "outcome": "hit",
+       "score": 82.836,
+       "at": 2027
+      },
+      {
+       "image": "flagellum-base-diagram-en-1280.png",
+       "original": 224788,
+       "compressed": 71888,
+       "outcome": "hit",
+       "score": 81.913,
+       "at": 2148
+      },
+      {
+       "image": "saam-teapot.jpg",
+       "original": 601093,
+       "compressed": 363966,
+       "outcome": "hit",
+       "score": 70.358,
+       "at": 2168
+      },
+      {
+       "image": "kodak-03-hats.png",
+       "original": 502888,
+       "compressed": 126654,
+       "outcome": "hit",
+       "score": 79.363,
+       "at": 2202
+      },
+      {
+       "image": "kodak-04-girl-red-hat.png",
+       "original": 637432,
+       "compressed": 196646,
+       "outcome": "hit",
+       "score": 82.308,
+       "at": 2271
+      },
+      {
+       "image": "mature-flower-diagram-1280.png",
+       "original": 247698,
+       "compressed": 61876,
+       "outcome": "hit",
+       "score": 90.277,
+       "at": 2323
+      },
+      {
+       "image": "entamoeba-histolytica-life-cycle-en-1280.png",
+       "original": 524626,
+       "compressed": 131759,
+       "outcome": "hit",
+       "score": 77.24,
+       "at": 2351
+      },
+      {
+       "image": "fluent-butterfly.png",
+       "original": 60804,
+       "compressed": 15334,
+       "outcome": "hit",
+       "score": 89.728,
+       "at": 2384
+      },
+      {
+       "image": "kodak-05-motocross.png",
+       "original": 785610,
+       "compressed": 242126,
+       "outcome": "hit",
+       "score": 80.459,
+       "at": 2423
+      },
+      {
+       "image": "kodak-13-mountain-stream.png",
+       "original": 822712,
+       "compressed": 289712,
+       "outcome": "hit",
+       "score": 86.318,
+       "at": 2426
+      },
+      {
+       "image": "kodak-20-propeller-plane.png",
+       "original": 492462,
+       "compressed": 141375,
+       "outcome": "hit",
+       "score": 85.614,
+       "at": 2429
+      },
+      {
+       "image": "fluent-croissant.png",
+       "original": 40319,
+       "compressed": 10693,
+       "outcome": "hit",
+       "score": 87.766,
+       "at": 2444
+      },
+      {
+       "image": "fluent-doughnut.png",
+       "original": 42247,
+       "compressed": 10173,
+       "outcome": "hit",
+       "score": 87.109,
+       "at": 2463
+      },
+      {
+       "image": "kodak-22-red-barn.png",
+       "original": 701970,
+       "compressed": 226274,
+       "outcome": "hit",
+       "score": 82.041,
+       "at": 2468
+      },
+      {
+       "image": "fluent-headphone.png",
+       "original": 27986,
+       "compressed": 8820,
+       "outcome": "hit",
+       "score": 90.037,
+       "at": 2471
+      },
+      {
+       "image": "fluent-hourglass-done.png",
+       "original": 33015,
+       "compressed": 8067,
+       "outcome": "hit",
+       "score": 87.411,
+       "at": 2500
+      },
+      {
+       "image": "fluent-octopus.png",
+       "original": 34258,
+       "compressed": 8300,
+       "outcome": "hit",
+       "score": 84.409,
+       "at": 2505
+      },
+      {
+       "image": "fluent-penguin.png",
+       "original": 32955,
+       "compressed": 8373,
+       "outcome": "hit",
+       "score": 85.992,
+       "at": 2513
+      },
+      {
+       "image": "fluent-sushi.png",
+       "original": 32700,
+       "compressed": 6490,
+       "outcome": "hit",
+       "score": 84.591,
+       "at": 2525
+      },
+      {
+       "image": "fluent-strawberry.png",
+       "original": 29831,
+       "compressed": 7272,
+       "outcome": "hit",
+       "score": 85.191,
+       "at": 2536
+      },
+      {
+       "image": "fluent-tropical-fish.png",
+       "original": 27051,
+       "compressed": 7902,
+       "outcome": "hit",
+       "score": 87.248,
+       "at": 2542
+      },
+      {
+       "image": "fluent-watermelon.png",
+       "original": 29186,
+       "compressed": 6577,
+       "outcome": "hit",
+       "score": 90.093,
+       "at": 2554
+      },
+      {
+       "image": "fluent-turtle.png",
+       "original": 31010,
+       "compressed": 7233,
+       "outcome": "hit",
+       "score": 85.22,
+       "at": 2562
+      },
+      {
+       "image": "fluent-bicycle.png",
+       "original": 34013,
+       "compressed": 7987,
+       "outcome": "hit",
+       "score": 87.443,
+       "at": 2588
+      },
+      {
+       "image": "fluent-fox.png",
+       "original": 41966,
+       "compressed": 10116,
+       "outcome": "hit",
+       "score": 85.565,
+       "at": 2589
+      },
+      {
+       "image": "kodak-23-parrots.png",
+       "original": 557596,
+       "compressed": 153459,
+       "outcome": "hit",
+       "score": 72.611,
+       "at": 2670
+      },
+      {
+       "image": "endomembrane-system-diagram-en-1280.png",
+       "original": 295410,
+       "compressed": 72592,
+       "outcome": "hit",
+       "score": 84.702,
+       "at": 2677
+      }
+     ]
+    },
+    {
+     "version": "0.7.1",
+     "run": 1,
+     "ms": 16767,
+     "rss": 2637955072,
+     "warnings": 78,
+     "entries": [
+      {
+       "image": "fluent-tropical-fish.png",
+       "original": 27051,
+       "compressed": 9460,
+       "outcome": "hit",
+       "score": 89.252,
+       "at": 790
+      },
+      {
+       "image": "kodak-01-red-shutters.png",
+       "original": 736501,
+       "compressed": 254437,
+       "outcome": "hit",
+       "score": 87.271,
+       "at": 3425
+      },
+      {
+       "image": "kodak-04-girl-red-hat.png",
+       "original": 637432,
+       "compressed": 187615,
+       "outcome": "hit",
+       "score": 82.645,
+       "at": 4084
+      },
+      {
+       "image": "kodak-13-mountain-stream.png",
+       "original": 822712,
+       "compressed": 285199,
+       "outcome": "hit",
+       "score": 85.396,
+       "at": 4627
+      },
+      {
+       "image": "kodak-22-red-barn.png",
+       "original": 701970,
+       "compressed": 217930,
+       "outcome": "hit",
+       "score": 82.036,
+       "at": 4734
+      },
+      {
+       "image": "kodak-05-motocross.png",
+       "original": 785610,
+       "compressed": 253870,
+       "outcome": "hit",
+       "score": 81.604,
+       "at": 5507
+      },
+      {
+       "image": "houston-skyline.jpg",
+       "original": 819835,
+       "compressed": 484927,
+       "outcome": "hit",
+       "score": 69.571,
+       "at": 6837
+      },
+      {
+       "image": "citrus-fruits.jpg",
+       "original": 655755,
+       "compressed": 300798,
+       "outcome": "hit",
+       "score": 70.293,
+       "at": 7745
+      },
+      {
+       "image": "kodak-23-parrots.png",
+       "original": 557596,
+       "compressed": 150893,
+       "outcome": "hit",
+       "score": 75.145,
+       "at": 9684
+      },
+      {
+       "image": "saam-teapot.jpg",
+       "original": 601093,
+       "compressed": 363966,
+       "outcome": "hit",
+       "score": 70.358,
+       "at": 9728
+      },
+      {
+       "image": "kodak-03-hats.png",
+       "original": 502888,
+       "compressed": 128410,
+       "outcome": "hit",
+       "score": 81.997,
+       "at": 10075
+      },
+      {
+       "image": "digestive-system-diagram-en-1280.png",
+       "original": 527872,
+       "compressed": 131358,
+       "outcome": "hit",
+       "score": 84.966,
+       "at": 10435
+      },
+      {
+       "image": "kodak-20-propeller-plane.png",
+       "original": 492462,
+       "compressed": 136517,
+       "outcome": "hit",
+       "score": 85.051,
+       "at": 10863
+      },
+      {
+       "image": "entamoeba-histolytica-life-cycle-en-1280.png",
+       "original": 524626,
+       "compressed": 136007,
+       "outcome": "hit",
+       "score": 81.422,
+       "at": 11039
+      },
+      {
+       "image": "fluent-butterfly.png",
+       "original": 60804,
+       "compressed": 15455,
+       "outcome": "hit",
+       "score": 90.352,
+       "at": 11874
+      },
+      {
+       "image": "fluent-doughnut.png",
+       "original": 42247,
+       "compressed": 11254,
+       "outcome": "hit",
+       "score": 87.668,
+       "at": 12660
+      },
+      {
+       "image": "mature-flower-diagram-1280.png",
+       "original": 247698,
+       "compressed": 62866,
+       "outcome": "hit",
+       "score": 89.545,
+       "at": 13366
+      },
+      {
+       "image": "fluent-fox.png",
+       "original": 41966,
+       "compressed": 11858,
+       "outcome": "hit",
+       "score": 88.859,
+       "at": 13437
+      },
+      {
+       "image": "flagellum-base-diagram-en-1280.png",
+       "original": 224788,
+       "compressed": 71894,
+       "outcome": "hit",
+       "score": 84.761,
+       "at": 14083
+      },
+      {
+       "image": "fluent-octopus.png",
+       "original": 34258,
+       "compressed": 10467,
+       "outcome": "hit",
+       "score": 85.905,
+       "at": 14235
+      },
+      {
+       "image": "fluent-croissant.png",
+       "original": 40319,
+       "compressed": 11746,
+       "outcome": "hit",
+       "score": 88.228,
+       "at": 14247
+      },
+      {
+       "image": "loc-great-hall.jpg",
+       "original": 843476,
+       "compressed": 495749,
+       "outcome": "hit",
+       "score": 70.371,
+       "at": 14467
+      },
+      {
+       "image": "culex-pipiens-diagram-en-1280.png",
+       "original": 485645,
+       "compressed": 125117,
+       "outcome": "hit",
+       "score": 88.284,
+       "at": 14590
+      },
+      {
+       "image": "endomembrane-system-diagram-en-1280.png",
+       "original": 295410,
+       "compressed": 72787,
+       "outcome": "hit",
+       "score": 86.9,
+       "at": 14799
+      },
+      {
+       "image": "fluent-bicycle.png",
+       "original": 34013,
+       "compressed": 7635,
+       "outcome": "hit",
+       "score": 86.88,
+       "at": 14878
+      },
+      {
+       "image": "fluent-hourglass-done.png",
+       "original": 33015,
+       "compressed": 9536,
+       "outcome": "hit",
+       "score": 89.087,
+       "at": 14891
+      },
+      {
+       "image": "fluent-penguin.png",
+       "original": 32955,
+       "compressed": 9444,
+       "outcome": "hit",
+       "score": 87.009,
+       "at": 14923
+      },
+      {
+       "image": "fluent-sushi.png",
+       "original": 32700,
+       "compressed": 8202,
+       "outcome": "hit",
+       "score": 87.392,
+       "at": 15225
+      },
+      {
+       "image": "fluent-turtle.png",
+       "original": 31010,
+       "compressed": 8285,
+       "outcome": "hit",
+       "score": 87.143,
+       "at": 15297
+      },
+      {
+       "image": "fluent-headphone.png",
+       "original": 27986,
+       "compressed": 8839,
+       "outcome": "hit",
+       "score": 90.305,
+       "at": 15382
+      },
+      {
+       "image": "fluent-watermelon.png",
+       "original": 29186,
+       "compressed": 6713,
+       "outcome": "hit",
+       "score": 90.067,
+       "at": 15546
+      },
+      {
+       "image": "fluent-strawberry.png",
+       "original": 29831,
+       "compressed": 7809,
+       "outcome": "hit",
+       "score": 87.072,
+       "at": 15598
+      },
+      {
+       "image": "fluent-teapot.png",
+       "original": 30721,
+       "compressed": 10060,
+       "outcome": "hit",
+       "score": 88.215,
+       "at": 15646
+      },
+      {
+       "image": "lenticular-clouds.jpg",
+       "original": 327785,
+       "compressed": 101375,
+       "outcome": "hit",
+       "score": 70.255,
+       "at": 16520
+      },
+      {
+       "image": "melvin-dogs-portrait.jpg",
+       "original": 574409,
+       "compressed": 299427,
+       "outcome": "hit",
+       "score": 70.032,
+       "at": 16689
+      }
+     ]
+    },
+    {
+     "version": "0.7.1",
+     "run": 2,
+     "ms": 16801,
+     "rss": 2634743808,
+     "warnings": 78,
+     "entries": [
+      {
+       "image": "fluent-tropical-fish.png",
+       "original": 27051,
+       "compressed": 9460,
+       "outcome": "hit",
+       "score": 89.252,
+       "at": 786
+      },
+      {
+       "image": "kodak-01-red-shutters.png",
+       "original": 736501,
+       "compressed": 254437,
+       "outcome": "hit",
+       "score": 87.271,
+       "at": 3413
+      },
+      {
+       "image": "kodak-04-girl-red-hat.png",
+       "original": 637432,
+       "compressed": 187615,
+       "outcome": "hit",
+       "score": 82.645,
+       "at": 4089
+      },
+      {
+       "image": "kodak-13-mountain-stream.png",
+       "original": 822712,
+       "compressed": 285199,
+       "outcome": "hit",
+       "score": 85.396,
+       "at": 4541
+      },
+      {
+       "image": "kodak-22-red-barn.png",
+       "original": 701970,
+       "compressed": 217930,
+       "outcome": "hit",
+       "score": 82.036,
+       "at": 4680
+      },
+      {
+       "image": "kodak-05-motocross.png",
+       "original": 785610,
+       "compressed": 253870,
+       "outcome": "hit",
+       "score": 81.604,
+       "at": 5385
+      },
+      {
+       "image": "houston-skyline.jpg",
+       "original": 819835,
+       "compressed": 484927,
+       "outcome": "hit",
+       "score": 69.571,
+       "at": 6831
+      },
+      {
+       "image": "citrus-fruits.jpg",
+       "original": 655755,
+       "compressed": 300798,
+       "outcome": "hit",
+       "score": 70.293,
+       "at": 7752
+      },
+      {
+       "image": "kodak-23-parrots.png",
+       "original": 557596,
+       "compressed": 150893,
+       "outcome": "hit",
+       "score": 75.145,
+       "at": 9538
+      },
+      {
+       "image": "saam-teapot.jpg",
+       "original": 601093,
+       "compressed": 363966,
+       "outcome": "hit",
+       "score": 70.358,
+       "at": 9719
+      },
+      {
+       "image": "kodak-03-hats.png",
+       "original": 502888,
+       "compressed": 128410,
+       "outcome": "hit",
+       "score": 81.997,
+       "at": 10072
+      },
+      {
+       "image": "digestive-system-diagram-en-1280.png",
+       "original": 527872,
+       "compressed": 131358,
+       "outcome": "hit",
+       "score": 84.966,
+       "at": 10365
+      },
+      {
+       "image": "entamoeba-histolytica-life-cycle-en-1280.png",
+       "original": 524626,
+       "compressed": 136007,
+       "outcome": "hit",
+       "score": 81.422,
+       "at": 10816
+      },
+      {
+       "image": "kodak-20-propeller-plane.png",
+       "original": 492462,
+       "compressed": 136517,
+       "outcome": "hit",
+       "score": 85.051,
+       "at": 10873
+      },
+      {
+       "image": "fluent-butterfly.png",
+       "original": 60804,
+       "compressed": 15455,
+       "outcome": "hit",
+       "score": 90.352,
+       "at": 11689
+      },
+      {
+       "image": "fluent-doughnut.png",
+       "original": 42247,
+       "compressed": 11254,
+       "outcome": "hit",
+       "score": 87.668,
+       "at": 12481
+      },
+      {
+       "image": "fluent-fox.png",
+       "original": 41966,
+       "compressed": 11858,
+       "outcome": "hit",
+       "score": 88.859,
+       "at": 13259
+      },
+      {
+       "image": "mature-flower-diagram-1280.png",
+       "original": 247698,
+       "compressed": 62866,
+       "outcome": "hit",
+       "score": 89.545,
+       "at": 13299
+      },
+      {
+       "image": "flagellum-base-diagram-en-1280.png",
+       "original": 224788,
+       "compressed": 71894,
+       "outcome": "hit",
+       "score": 84.761,
+       "at": 14068
+      },
+      {
+       "image": "fluent-octopus.png",
+       "original": 34258,
+       "compressed": 10467,
+       "outcome": "hit",
+       "score": 85.905,
+       "at": 14099
+      },
+      {
+       "image": "fluent-croissant.png",
+       "original": 40319,
+       "compressed": 11746,
+       "outcome": "hit",
+       "score": 88.228,
+       "at": 14143
+      },
+      {
+       "image": "culex-pipiens-diagram-en-1280.png",
+       "original": 485645,
+       "compressed": 125117,
+       "outcome": "hit",
+       "score": 88.284,
+       "at": 14446
+      },
+      {
+       "image": "loc-great-hall.jpg",
+       "original": 843476,
+       "compressed": 495749,
+       "outcome": "hit",
+       "score": 70.371,
+       "at": 14475
+      },
+      {
+       "image": "fluent-hourglass-done.png",
+       "original": 33015,
+       "compressed": 9536,
+       "outcome": "hit",
+       "score": 89.087,
+       "at": 14755
+      },
+      {
+       "image": "endomembrane-system-diagram-en-1280.png",
+       "original": 295410,
+       "compressed": 72787,
+       "outcome": "hit",
+       "score": 86.9,
+       "at": 14813
+      },
+      {
+       "image": "fluent-penguin.png",
+       "original": 32955,
+       "compressed": 9444,
+       "outcome": "hit",
+       "score": 87.009,
+       "at": 14818
+      },
+      {
+       "image": "fluent-bicycle.png",
+       "original": 34013,
+       "compressed": 7635,
+       "outcome": "hit",
+       "score": 86.88,
+       "at": 14865
+      },
+      {
+       "image": "fluent-turtle.png",
+       "original": 31010,
+       "compressed": 8285,
+       "outcome": "hit",
+       "score": 87.143,
+       "at": 15186
+      },
+      {
+       "image": "fluent-sushi.png",
+       "original": 32700,
+       "compressed": 8202,
+       "outcome": "hit",
+       "score": 87.392,
+       "at": 15208
+      },
+      {
+       "image": "fluent-headphone.png",
+       "original": 27986,
+       "compressed": 8839,
+       "outcome": "hit",
+       "score": 90.305,
+       "at": 15328
+      },
+      {
+       "image": "fluent-watermelon.png",
+       "original": 29186,
+       "compressed": 6713,
+       "outcome": "hit",
+       "score": 90.067,
+       "at": 15472
+      },
+      {
+       "image": "fluent-strawberry.png",
+       "original": 29831,
+       "compressed": 7809,
+       "outcome": "hit",
+       "score": 87.072,
+       "at": 15529
+      },
+      {
+       "image": "fluent-teapot.png",
+       "original": 30721,
+       "compressed": 10060,
+       "outcome": "hit",
+       "score": 88.215,
+       "at": 15603
+      },
+      {
+       "image": "lenticular-clouds.jpg",
+       "original": 327785,
+       "compressed": 101375,
+       "outcome": "hit",
+       "score": 70.255,
+       "at": 16521
+      },
+      {
+       "image": "melvin-dogs-portrait.jpg",
+       "original": 574409,
+       "compressed": 299427,
+       "outcome": "hit",
+       "score": 70.032,
+       "at": 16710
+      }
+     ]
+    },
+    {
+     "version": "1.0.0",
+     "run": 2,
+     "ms": 2754,
+     "rss": 1292730368,
+     "warnings": 78,
+     "entries": [
+      {
+       "image": "fluent-teapot.png",
+       "original": 30721,
+       "compressed": 11583,
+       "outcome": "hit",
+       "score": 84,
+       "at": 259
+      },
+      {
+       "image": "lenticular-clouds.jpg",
+       "original": 327785,
+       "compressed": 101375,
+       "outcome": "hit",
+       "score": 70.255,
+       "at": 1191
+      },
+      {
+       "image": "citrus-fruits.jpg",
+       "original": 655755,
+       "compressed": 300798,
+       "outcome": "hit",
+       "score": 70.293,
+       "at": 1319
+      },
+      {
+       "image": "culex-pipiens-diagram-en-1280.png",
+       "original": 485645,
+       "compressed": 126359,
+       "outcome": "hit",
+       "score": 88.99,
+       "at": 1602
+      },
+      {
+       "image": "melvin-dogs-portrait.jpg",
+       "original": 574409,
+       "compressed": 299427,
+       "outcome": "hit",
+       "score": 70.032,
+       "at": 1647
+      },
+      {
+       "image": "houston-skyline.jpg",
+       "original": 819835,
+       "compressed": 502060,
+       "outcome": "hit",
+       "score": 70.412,
+       "at": 1757
+      },
+      {
+       "image": "loc-great-hall.jpg",
+       "original": 843476,
+       "compressed": 495749,
+       "outcome": "hit",
+       "score": 70.371,
+       "at": 1806
+      },
+      {
+       "image": "kodak-01-red-shutters.png",
+       "original": 736501,
+       "compressed": 249057,
+       "outcome": "hit",
+       "score": 86.321,
+       "at": 1969
+      },
+      {
+       "image": "digestive-system-diagram-en-1280.png",
+       "original": 527872,
+       "compressed": 130951,
+       "outcome": "hit",
+       "score": 82.836,
+       "at": 2024
+      },
+      {
+       "image": "flagellum-base-diagram-en-1280.png",
+       "original": 224788,
+       "compressed": 71888,
+       "outcome": "hit",
+       "score": 81.913,
+       "at": 2148
+      },
+      {
+       "image": "saam-teapot.jpg",
+       "original": 601093,
+       "compressed": 363966,
+       "outcome": "hit",
+       "score": 70.358,
+       "at": 2168
+      },
+      {
+       "image": "kodak-03-hats.png",
+       "original": 502888,
+       "compressed": 126654,
+       "outcome": "hit",
+       "score": 79.363,
+       "at": 2202
+      },
+      {
+       "image": "kodak-04-girl-red-hat.png",
+       "original": 637432,
+       "compressed": 196646,
+       "outcome": "hit",
+       "score": 82.308,
+       "at": 2272
+      },
+      {
+       "image": "mature-flower-diagram-1280.png",
+       "original": 247698,
+       "compressed": 61876,
+       "outcome": "hit",
+       "score": 90.277,
+       "at": 2317
+      },
+      {
+       "image": "entamoeba-histolytica-life-cycle-en-1280.png",
+       "original": 524626,
+       "compressed": 131759,
+       "outcome": "hit",
+       "score": 77.24,
+       "at": 2347
+      },
+      {
+       "image": "fluent-butterfly.png",
+       "original": 60804,
+       "compressed": 15334,
+       "outcome": "hit",
+       "score": 89.728,
+       "at": 2379
+      },
+      {
+       "image": "kodak-05-motocross.png",
+       "original": 785610,
+       "compressed": 242126,
+       "outcome": "hit",
+       "score": 80.459,
+       "at": 2422
+      },
+      {
+       "image": "kodak-13-mountain-stream.png",
+       "original": 822712,
+       "compressed": 289712,
+       "outcome": "hit",
+       "score": 86.318,
+       "at": 2426
+      },
+      {
+       "image": "kodak-20-propeller-plane.png",
+       "original": 492462,
+       "compressed": 141375,
+       "outcome": "hit",
+       "score": 85.614,
+       "at": 2430
+      },
+      {
+       "image": "fluent-croissant.png",
+       "original": 40319,
+       "compressed": 10693,
+       "outcome": "hit",
+       "score": 87.766,
+       "at": 2439
+      },
+      {
+       "image": "fluent-doughnut.png",
+       "original": 42247,
+       "compressed": 10173,
+       "outcome": "hit",
+       "score": 87.109,
+       "at": 2457
+      },
+      {
+       "image": "kodak-22-red-barn.png",
+       "original": 701970,
+       "compressed": 226274,
+       "outcome": "hit",
+       "score": 82.041,
+       "at": 2468
+      },
+      {
+       "image": "fluent-headphone.png",
+       "original": 27986,
+       "compressed": 8820,
+       "outcome": "hit",
+       "score": 90.037,
+       "at": 2469
+      },
+      {
+       "image": "fluent-hourglass-done.png",
+       "original": 33015,
+       "compressed": 8067,
+       "outcome": "hit",
+       "score": 87.411,
+       "at": 2500
+      },
+      {
+       "image": "fluent-octopus.png",
+       "original": 34258,
+       "compressed": 8300,
+       "outcome": "hit",
+       "score": 84.409,
+       "at": 2506
+      },
+      {
+       "image": "fluent-penguin.png",
+       "original": 32955,
+       "compressed": 8373,
+       "outcome": "hit",
+       "score": 85.992,
+       "at": 2508
+      },
+      {
+       "image": "fluent-sushi.png",
+       "original": 32700,
+       "compressed": 6490,
+       "outcome": "hit",
+       "score": 84.591,
+       "at": 2526
+      },
+      {
+       "image": "fluent-strawberry.png",
+       "original": 29831,
+       "compressed": 7272,
+       "outcome": "hit",
+       "score": 85.191,
+       "at": 2530
+      },
+      {
+       "image": "fluent-tropical-fish.png",
+       "original": 27051,
+       "compressed": 7902,
+       "outcome": "hit",
+       "score": 87.248,
+       "at": 2540
+      },
+      {
+       "image": "fluent-watermelon.png",
+       "original": 29186,
+       "compressed": 6577,
+       "outcome": "hit",
+       "score": 90.093,
+       "at": 2555
+      },
+      {
+       "image": "fluent-turtle.png",
+       "original": 31010,
+       "compressed": 7233,
+       "outcome": "hit",
+       "score": 85.22,
+       "at": 2562
+      },
+      {
+       "image": "fluent-fox.png",
+       "original": 41966,
+       "compressed": 10116,
+       "outcome": "hit",
+       "score": 85.565,
+       "at": 2585
+      },
+      {
+       "image": "fluent-bicycle.png",
+       "original": 34013,
+       "compressed": 7987,
+       "outcome": "hit",
+       "score": 87.443,
+       "at": 2587
+      },
+      {
+       "image": "kodak-23-parrots.png",
+       "original": 557596,
+       "compressed": 153459,
+       "outcome": "hit",
+       "score": 72.611,
+       "at": 2671
+      },
+      {
+       "image": "endomembrane-system-diagram-en-1280.png",
+       "original": 295410,
+       "compressed": 72592,
+       "outcome": "hit",
+       "score": 84.702,
+       "at": 2675
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "size": "trials",
+   "components": 36,
+   "images": 36,
+   "samples": [
+    {
+     "version": "0.7.1",
+     "run": 0,
+     "ms": 7106,
+     "rss": 1707966464,
+     "warnings": 25,
+     "entries": [
+      {
+       "image": "vue/src/guide/best-practices/images/AccessibilityChromeDeveloperTools.png",
+       "original": 67360,
+       "compressed": 14296,
+       "outcome": "hit",
+       "score": 90.296,
+       "at": 899
+      },
+      {
+       "image": "docusaurus/examples/classic/static/img/docusaurus.png",
+       "original": 5142,
+       "compressed": 1816,
+       "outcome": "hit",
+       "score": 90.329,
+       "at": 927
+      },
+      {
+       "image": "docusaurus/examples/classic/blog/2021-08-26-welcome/docusaurus-plushie-banner.jpeg",
+       "original": 96122,
+       "compressed": 45839,
+       "outcome": "hit",
+       "score": 73.276,
+       "at": 1178
+      },
+      {
+       "image": "vue/src/guide/best-practices/images/AccessibleARIAdescribedby.png",
+       "original": 62763,
+       "compressed": 13831,
+       "outcome": "hit",
+       "score": 90.064,
+       "at": 1429
+      },
+      {
+       "image": "vue/src/guide/extras/images/options-api.png",
+       "original": 118005,
+       "compressed": 29453,
+       "outcome": "hit",
+       "score": 89.425,
+       "at": 1744
+      },
+      {
+       "image": "vue/src/guide/best-practices/images/AccessibleARIAlabelledbyDevTools.png",
+       "original": 52287,
+       "compressed": 11523,
+       "outcome": "hit",
+       "score": 90.034,
+       "at": 2115
+      },
+      {
+       "image": "vue/src/guide/best-practices/images/AccessibleARIAlabelDevTools.png",
+       "original": 49118,
+       "compressed": 11623,
+       "outcome": "hit",
+       "score": 90.27,
+       "at": 2240
+      },
+      {
+       "image": "docusaurus/examples/classic/static/img/docusaurus-social-card.jpg",
+       "original": 55746,
+       "compressed": 29962,
+       "outcome": "hit",
+       "score": 73.091,
+       "at": 2247
+      },
+      {
+       "image": "vue/src/guide/scaling-up/images/devtools.png",
+       "original": 97880,
+       "compressed": 41129,
+       "outcome": "hit",
+       "score": 90.372,
+       "at": 2964
+      },
+      {
+       "image": "vue/src/guide/best-practices/images/AccessibleLabelChromeDevTools.png",
+       "original": 40186,
+       "compressed": 9198,
+       "outcome": "hit",
+       "score": 90.086,
+       "at": 2991
+      },
+      {
+       "image": "vue/src/guide/extras/images/composition-api-after.png",
+       "original": 206094,
+       "compressed": 52440,
+       "outcome": "hit",
+       "score": 89.57,
+       "at": 3177
+      },
+      {
+       "image": "vue/src/guide/best-practices/images/AccessiblePlaceholder.png",
+       "original": 43906,
+       "compressed": 9556,
+       "outcome": "hit",
+       "score": 90.798,
+       "at": 3287
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/beaussan.jpg",
+       "original": 25772,
+       "compressed": 21679,
+       "outcome": "hit",
+       "score": 78.456,
+       "at": 3542
+      },
+      {
+       "image": "docusaurus/examples/classic/docs/tutorial-extras/img/localeDropdown.png",
+       "original": 27841,
+       "compressed": 10397,
+       "outcome": "hit",
+       "score": 90.175,
+       "at": 4010
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/jhooks.jpg",
+       "original": 24132,
+       "compressed": 14000,
+       "outcome": "hit",
+       "score": 78.184,
+       "at": 4242
+      },
+      {
+       "image": "vue/src/guide/essentials/images/directive.png",
+       "original": 45620,
+       "compressed": 14004,
+       "outcome": "hit",
+       "score": 92.554,
+       "at": 4345
+      },
+      {
+       "image": "docusaurus/examples/classic/docs/tutorial-extras/img/docsVersionDropdown.png",
+       "original": 25427,
+       "compressed": 8224,
+       "outcome": "hit",
+       "score": 90.664,
+       "at": 4354
+      },
+      {
+       "image": "vue/src/guide/components/images/named-slots.png",
+       "original": 55608,
+       "compressed": 16190,
+       "outcome": "hit",
+       "score": 90.008,
+       "at": 4398
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/SylwiaVargas.jpg",
+       "original": 23756,
+       "compressed": 20174,
+       "outcome": "hit",
+       "score": 78.318,
+       "at": 4497
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/rick_viscomi.jpg",
+       "original": 20279,
+       "compressed": 16344,
+       "outcome": "hit",
+       "score": 78.551,
+       "at": 4599
+      },
+      {
+       "image": "vue/src/guide/extras/images/render-pipeline.png",
+       "original": 41635,
+       "compressed": 12417,
+       "outcome": "hit",
+       "score": 90.556,
+       "at": 4666
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/solelychloe.jpg",
+       "original": 17476,
+       "compressed": 15173,
+       "outcome": "hit",
+       "score": 79.736,
+       "at": 4897
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/BowTiedWebReapr.jpg",
+       "original": 16918,
+       "compressed": 13880,
+       "outcome": "hit",
+       "score": 78.477,
+       "at": 5125
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/sulco.jpg",
+       "original": 15474,
+       "compressed": 12326,
+       "outcome": "hit",
+       "score": 78.863,
+       "at": 5352
+      },
+      {
+       "image": "vue/src/guide/components/images/slots.png",
+       "original": 34001,
+       "compressed": 10483,
+       "outcome": "hit",
+       "score": 90.618,
+       "at": 5642
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/flaviocopes.jpg",
+       "original": 14872,
+       "compressed": 11339,
+       "outcome": "hit",
+       "score": 78.615,
+       "at": 5656
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/J_Everhart383.jpg",
+       "original": 14642,
+       "compressed": 11613,
+       "outcome": "hit",
+       "score": 78.655,
+       "at": 5866
+      },
+      {
+       "image": "vue/src/guide/scaling-up/images/state-flow.png",
+       "original": 18182,
+       "compressed": 5333,
+       "outcome": "hit",
+       "score": 90.22,
+       "at": 5900
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/RmeetsH.jpg",
+       "original": 13016,
+       "compressed": 8838,
+       "outcome": "hit",
+       "score": 78.31,
+       "at": 5960
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/rachelnabors.jpg",
+       "original": 12926,
+       "compressed": 10225,
+       "outcome": "hit",
+       "score": 78.369,
+       "at": 6167
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/loucyx.jpg",
+       "original": 9672,
+       "compressed": 9672,
+       "outcome": "original",
+       "score": 100,
+       "at": 6284
+      },
+      {
+       "image": "vue/src/guide/built-ins/images/transition-classes.png",
+       "original": 33143,
+       "compressed": 11181,
+       "outcome": "hit",
+       "score": 91.319,
+       "at": 6313
+      },
+      {
+       "image": "vue/src/guide/components/images/provide-inject.png",
+       "original": 21121,
+       "compressed": 6337,
+       "outcome": "hit",
+       "score": 91.663,
+       "at": 6548
+      },
+      {
+       "image": "vue/src/guide/essentials/images/components.png",
+       "original": 17940,
+       "compressed": 5603,
+       "outcome": "hit",
+       "score": 91.943,
+       "at": 6626
+      },
+      {
+       "image": "vue/src/guide/components/images/prop-drilling.png",
+       "original": 18492,
+       "compressed": 5274,
+       "outcome": "hit",
+       "score": 91.254,
+       "at": 6837
+      },
+      {
+       "image": "vue/src/guide/essentials/images/lifecycle.png",
+       "original": 190608,
+       "compressed": 36261,
+       "outcome": "hit",
+       "score": 89.018,
+       "at": 7057
+      }
+     ]
+    },
+    {
+     "version": "1.0.0",
+     "run": 0,
+     "ms": 1405,
+     "rss": 918044672,
+     "warnings": 25,
+     "entries": [
+      {
+       "image": "docusaurus/examples/classic/static/img/docusaurus.png",
+       "original": 5142,
+       "compressed": 2085,
+       "outcome": "hit",
+       "score": 92.326,
+       "at": 243
+      },
+      {
+       "image": "docusaurus/examples/classic/static/img/docusaurus-social-card.jpg",
+       "original": 55746,
+       "compressed": 30320,
+       "outcome": "hit",
+       "score": 73.621,
+       "at": 492
+      },
+      {
+       "image": "vue/src/guide/components/images/prop-drilling.png",
+       "original": 18492,
+       "compressed": 5243,
+       "outcome": "hit",
+       "score": 90.078,
+       "at": 531
+      },
+      {
+       "image": "vue/src/guide/built-ins/images/transition-classes.png",
+       "original": 33143,
+       "compressed": 10708,
+       "outcome": "hit",
+       "score": 90.62,
+       "at": 535
+      },
+      {
+       "image": "vue/src/guide/components/images/named-slots.png",
+       "original": 55608,
+       "compressed": 16645,
+       "outcome": "hit",
+       "score": 90.437,
+       "at": 618
+      },
+      {
+       "image": "vue/src/guide/components/images/provide-inject.png",
+       "original": 21121,
+       "compressed": 6660,
+       "outcome": "hit",
+       "score": 91.538,
+       "at": 637
+      },
+      {
+       "image": "vue/src/guide/extras/images/composition-api-after.png",
+       "original": 206094,
+       "compressed": 60339,
+       "outcome": "hit",
+       "score": 89.869,
+       "at": 692
+      },
+      {
+       "image": "docusaurus/examples/classic/blog/2021-08-26-welcome/docusaurus-plushie-banner.jpeg",
+       "original": 96122,
+       "compressed": 45839,
+       "outcome": "hit",
+       "score": 73.276,
+       "at": 802
+      },
+      {
+       "image": "vue/src/guide/best-practices/images/AccessiblePlaceholder.png",
+       "original": 43906,
+       "compressed": 9384,
+       "outcome": "hit",
+       "score": 90.585,
+       "at": 894
+      },
+      {
+       "image": "vue/src/guide/essentials/images/components.png",
+       "original": 17940,
+       "compressed": 6155,
+       "outcome": "hit",
+       "score": 92.812,
+       "at": 895
+      },
+      {
+       "image": "vue/src/guide/scaling-up/images/devtools.png",
+       "original": 97880,
+       "compressed": 44986,
+       "outcome": "hit",
+       "score": 93.935,
+       "at": 944
+      },
+      {
+       "image": "vue/src/guide/extras/images/options-api.png",
+       "original": 118005,
+       "compressed": 32289,
+       "outcome": "hit",
+       "score": 90.165,
+       "at": 964
+      },
+      {
+       "image": "vue/src/guide/components/images/slots.png",
+       "original": 34001,
+       "compressed": 10982,
+       "outcome": "hit",
+       "score": 90.215,
+       "at": 969
+      },
+      {
+       "image": "vue/src/guide/extras/images/render-pipeline.png",
+       "original": 41635,
+       "compressed": 13356,
+       "outcome": "hit",
+       "score": 90.38,
+       "at": 980
+      },
+      {
+       "image": "vue/src/guide/best-practices/images/AccessibleARIAdescribedby.png",
+       "original": 62763,
+       "compressed": 15171,
+       "outcome": "hit",
+       "score": 90.285,
+       "at": 989
+      },
+      {
+       "image": "vue/src/guide/best-practices/images/AccessibleARIAlabelledbyDevTools.png",
+       "original": 52287,
+       "compressed": 12204,
+       "outcome": "hit",
+       "score": 90.442,
+       "at": 1027
+      },
+      {
+       "image": "vue/src/guide/scaling-up/images/state-flow.png",
+       "original": 18182,
+       "compressed": 5828,
+       "outcome": "hit",
+       "score": 91.319,
+       "at": 1058
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/BowTiedWebReapr.jpg",
+       "original": 16918,
+       "compressed": 13880,
+       "outcome": "hit",
+       "score": 78.477,
+       "at": 1062
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/J_Everhart383.jpg",
+       "original": 14642,
+       "compressed": 11613,
+       "outcome": "hit",
+       "score": 78.655,
+       "at": 1064
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/RmeetsH.jpg",
+       "original": 13016,
+       "compressed": 8838,
+       "outcome": "hit",
+       "score": 78.31,
+       "at": 1082
+      },
+      {
+       "image": "vue/src/guide/essentials/images/directive.png",
+       "original": 45620,
+       "compressed": 14872,
+       "outcome": "hit",
+       "score": 92.119,
+       "at": 1086
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/SylwiaVargas.jpg",
+       "original": 23756,
+       "compressed": 20174,
+       "outcome": "hit",
+       "score": 78.318,
+       "at": 1100
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/beaussan.jpg",
+       "original": 25772,
+       "compressed": 21679,
+       "outcome": "hit",
+       "score": 78.456,
+       "at": 1138
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/rachelnabors.jpg",
+       "original": 12926,
+       "compressed": 10225,
+       "outcome": "hit",
+       "score": 78.369,
+       "at": 1151
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/flaviocopes.jpg",
+       "original": 14872,
+       "compressed": 11339,
+       "outcome": "hit",
+       "score": 78.615,
+       "at": 1175
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/solelychloe.jpg",
+       "original": 17476,
+       "compressed": 15173,
+       "outcome": "hit",
+       "score": 79.736,
+       "at": 1184
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/jhooks.jpg",
+       "original": 24132,
+       "compressed": 14000,
+       "outcome": "hit",
+       "score": 78.184,
+       "at": 1187
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/sulco.jpg",
+       "original": 15474,
+       "compressed": 12326,
+       "outcome": "hit",
+       "score": 78.863,
+       "at": 1195
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/rick_viscomi.jpg",
+       "original": 20279,
+       "compressed": 16344,
+       "outcome": "hit",
+       "score": 78.551,
+       "at": 1206
+      },
+      {
+       "image": "vue/src/guide/best-practices/images/AccessibleARIAlabelDevTools.png",
+       "original": 49118,
+       "compressed": 12424,
+       "outcome": "hit",
+       "score": 90.326,
+       "at": 1210
+      },
+      {
+       "image": "vue/src/guide/best-practices/images/AccessibleLabelChromeDevTools.png",
+       "original": 40186,
+       "compressed": 9349,
+       "outcome": "hit",
+       "score": 90.733,
+       "at": 1220
+      },
+      {
+       "image": "vue/src/guide/best-practices/images/AccessibilityChromeDeveloperTools.png",
+       "original": 67360,
+       "compressed": 16034,
+       "outcome": "hit",
+       "score": 90.42,
+       "at": 1239
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/loucyx.jpg",
+       "original": 9672,
+       "compressed": 9672,
+       "outcome": "original",
+       "score": 100,
+       "at": 1242
+      },
+      {
+       "image": "docusaurus/examples/classic/docs/tutorial-extras/img/docsVersionDropdown.png",
+       "original": 25427,
+       "compressed": 7959,
+       "outcome": "hit",
+       "score": 90.41,
+       "at": 1265
+      },
+      {
+       "image": "docusaurus/examples/classic/docs/tutorial-extras/img/localeDropdown.png",
+       "original": 27841,
+       "compressed": 8802,
+       "outcome": "hit",
+       "score": 91.713,
+       "at": 1277
+      },
+      {
+       "image": "vue/src/guide/essentials/images/lifecycle.png",
+       "original": 190608,
+       "compressed": 41442,
+       "outcome": "hit",
+       "score": 89.76,
+       "at": 1357
+      }
+     ]
+    },
+    {
+     "version": "1.0.0",
+     "run": 1,
+     "ms": 1414,
+     "rss": 923484160,
+     "warnings": 25,
+     "entries": [
+      {
+       "image": "docusaurus/examples/classic/static/img/docusaurus.png",
+       "original": 5142,
+       "compressed": 2085,
+       "outcome": "hit",
+       "score": 92.326,
+       "at": 245
+      },
+      {
+       "image": "docusaurus/examples/classic/static/img/docusaurus-social-card.jpg",
+       "original": 55746,
+       "compressed": 30320,
+       "outcome": "hit",
+       "score": 73.621,
+       "at": 496
+      },
+      {
+       "image": "vue/src/guide/components/images/prop-drilling.png",
+       "original": 18492,
+       "compressed": 5243,
+       "outcome": "hit",
+       "score": 90.078,
+       "at": 535
+      },
+      {
+       "image": "vue/src/guide/built-ins/images/transition-classes.png",
+       "original": 33143,
+       "compressed": 10708,
+       "outcome": "hit",
+       "score": 90.62,
+       "at": 539
+      },
+      {
+       "image": "vue/src/guide/components/images/named-slots.png",
+       "original": 55608,
+       "compressed": 16645,
+       "outcome": "hit",
+       "score": 90.437,
+       "at": 617
+      },
+      {
+       "image": "vue/src/guide/components/images/provide-inject.png",
+       "original": 21121,
+       "compressed": 6660,
+       "outcome": "hit",
+       "score": 91.538,
+       "at": 643
+      },
+      {
+       "image": "vue/src/guide/extras/images/composition-api-after.png",
+       "original": 206094,
+       "compressed": 60339,
+       "outcome": "hit",
+       "score": 89.869,
+       "at": 697
+      },
+      {
+       "image": "docusaurus/examples/classic/blog/2021-08-26-welcome/docusaurus-plushie-banner.jpeg",
+       "original": 96122,
+       "compressed": 45839,
+       "outcome": "hit",
+       "score": 73.276,
+       "at": 802
+      },
+      {
+       "image": "vue/src/guide/essentials/images/components.png",
+       "original": 17940,
+       "compressed": 6155,
+       "outcome": "hit",
+       "score": 92.812,
+       "at": 893
+      },
+      {
+       "image": "vue/src/guide/best-practices/images/AccessiblePlaceholder.png",
+       "original": 43906,
+       "compressed": 9384,
+       "outcome": "hit",
+       "score": 90.585,
+       "at": 899
+      },
+      {
+       "image": "vue/src/guide/scaling-up/images/devtools.png",
+       "original": 97880,
+       "compressed": 44986,
+       "outcome": "hit",
+       "score": 93.935,
+       "at": 955
+      },
+      {
+       "image": "vue/src/guide/extras/images/options-api.png",
+       "original": 118005,
+       "compressed": 32289,
+       "outcome": "hit",
+       "score": 90.165,
+       "at": 965
+      },
+      {
+       "image": "vue/src/guide/components/images/slots.png",
+       "original": 34001,
+       "compressed": 10982,
+       "outcome": "hit",
+       "score": 90.215,
+       "at": 973
+      },
+      {
+       "image": "vue/src/guide/extras/images/render-pipeline.png",
+       "original": 41635,
+       "compressed": 13356,
+       "outcome": "hit",
+       "score": 90.38,
+       "at": 980
+      },
+      {
+       "image": "vue/src/guide/best-practices/images/AccessibleARIAdescribedby.png",
+       "original": 62763,
+       "compressed": 15171,
+       "outcome": "hit",
+       "score": 90.285,
+       "at": 993
+      },
+      {
+       "image": "vue/src/guide/best-practices/images/AccessibleARIAlabelledbyDevTools.png",
+       "original": 52287,
+       "compressed": 12204,
+       "outcome": "hit",
+       "score": 90.442,
+       "at": 1039
+      },
+      {
+       "image": "vue/src/guide/scaling-up/images/state-flow.png",
+       "original": 18182,
+       "compressed": 5828,
+       "outcome": "hit",
+       "score": 91.319,
+       "at": 1056
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/BowTiedWebReapr.jpg",
+       "original": 16918,
+       "compressed": 13880,
+       "outcome": "hit",
+       "score": 78.477,
+       "at": 1063
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/J_Everhart383.jpg",
+       "original": 14642,
+       "compressed": 11613,
+       "outcome": "hit",
+       "score": 78.655,
+       "at": 1067
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/RmeetsH.jpg",
+       "original": 13016,
+       "compressed": 8838,
+       "outcome": "hit",
+       "score": 78.31,
+       "at": 1082
+      },
+      {
+       "image": "vue/src/guide/essentials/images/directive.png",
+       "original": 45620,
+       "compressed": 14872,
+       "outcome": "hit",
+       "score": 92.119,
+       "at": 1093
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/SylwiaVargas.jpg",
+       "original": 23756,
+       "compressed": 20174,
+       "outcome": "hit",
+       "score": 78.318,
+       "at": 1103
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/beaussan.jpg",
+       "original": 25772,
+       "compressed": 21679,
+       "outcome": "hit",
+       "score": 78.456,
+       "at": 1149
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/rachelnabors.jpg",
+       "original": 12926,
+       "compressed": 10225,
+       "outcome": "hit",
+       "score": 78.369,
+       "at": 1154
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/flaviocopes.jpg",
+       "original": 14872,
+       "compressed": 11339,
+       "outcome": "hit",
+       "score": 78.615,
+       "at": 1172
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/jhooks.jpg",
+       "original": 24132,
+       "compressed": 14000,
+       "outcome": "hit",
+       "score": 78.184,
+       "at": 1188
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/solelychloe.jpg",
+       "original": 17476,
+       "compressed": 15173,
+       "outcome": "hit",
+       "score": 79.736,
+       "at": 1190
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/sulco.jpg",
+       "original": 15474,
+       "compressed": 12326,
+       "outcome": "hit",
+       "score": 78.863,
+       "at": 1199
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/rick_viscomi.jpg",
+       "original": 20279,
+       "compressed": 16344,
+       "outcome": "hit",
+       "score": 78.551,
+       "at": 1206
+      },
+      {
+       "image": "vue/src/guide/best-practices/images/AccessibleARIAlabelDevTools.png",
+       "original": 49118,
+       "compressed": 12424,
+       "outcome": "hit",
+       "score": 90.326,
+       "at": 1220
+      },
+      {
+       "image": "vue/src/guide/best-practices/images/AccessibleLabelChromeDevTools.png",
+       "original": 40186,
+       "compressed": 9349,
+       "outcome": "hit",
+       "score": 90.733,
+       "at": 1223
+      },
+      {
+       "image": "vue/src/guide/best-practices/images/AccessibilityChromeDeveloperTools.png",
+       "original": 67360,
+       "compressed": 16034,
+       "outcome": "hit",
+       "score": 90.42,
+       "at": 1241
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/loucyx.jpg",
+       "original": 9672,
+       "compressed": 9672,
+       "outcome": "original",
+       "score": 100,
+       "at": 1246
+      },
+      {
+       "image": "docusaurus/examples/classic/docs/tutorial-extras/img/docsVersionDropdown.png",
+       "original": 25427,
+       "compressed": 7959,
+       "outcome": "hit",
+       "score": 90.41,
+       "at": 1262
+      },
+      {
+       "image": "docusaurus/examples/classic/docs/tutorial-extras/img/localeDropdown.png",
+       "original": 27841,
+       "compressed": 8802,
+       "outcome": "hit",
+       "score": 91.713,
+       "at": 1282
+      },
+      {
+       "image": "vue/src/guide/essentials/images/lifecycle.png",
+       "original": 190608,
+       "compressed": 41442,
+       "outcome": "hit",
+       "score": 89.76,
+       "at": 1367
+      }
+     ]
+    },
+    {
+     "version": "0.7.1",
+     "run": 1,
+     "ms": 7133,
+     "rss": 1707786240,
+     "warnings": 25,
+     "entries": [
+      {
+       "image": "vue/src/guide/best-practices/images/AccessibilityChromeDeveloperTools.png",
+       "original": 67360,
+       "compressed": 14296,
+       "outcome": "hit",
+       "score": 90.296,
+       "at": 917
+      },
+      {
+       "image": "docusaurus/examples/classic/static/img/docusaurus.png",
+       "original": 5142,
+       "compressed": 1816,
+       "outcome": "hit",
+       "score": 90.329,
+       "at": 934
+      },
+      {
+       "image": "docusaurus/examples/classic/blog/2021-08-26-welcome/docusaurus-plushie-banner.jpeg",
+       "original": 96122,
+       "compressed": 45839,
+       "outcome": "hit",
+       "score": 73.276,
+       "at": 1188
+      },
+      {
+       "image": "vue/src/guide/best-practices/images/AccessibleARIAdescribedby.png",
+       "original": 62763,
+       "compressed": 13831,
+       "outcome": "hit",
+       "score": 90.064,
+       "at": 1436
+      },
+      {
+       "image": "vue/src/guide/extras/images/options-api.png",
+       "original": 118005,
+       "compressed": 29453,
+       "outcome": "hit",
+       "score": 89.425,
+       "at": 1750
+      },
+      {
+       "image": "vue/src/guide/best-practices/images/AccessibleARIAlabelledbyDevTools.png",
+       "original": 52287,
+       "compressed": 11523,
+       "outcome": "hit",
+       "score": 90.034,
+       "at": 2123
+      },
+      {
+       "image": "vue/src/guide/best-practices/images/AccessibleARIAlabelDevTools.png",
+       "original": 49118,
+       "compressed": 11623,
+       "outcome": "hit",
+       "score": 90.27,
+       "at": 2243
+      },
+      {
+       "image": "docusaurus/examples/classic/static/img/docusaurus-social-card.jpg",
+       "original": 55746,
+       "compressed": 29962,
+       "outcome": "hit",
+       "score": 73.091,
+       "at": 2267
+      },
+      {
+       "image": "vue/src/guide/scaling-up/images/devtools.png",
+       "original": 97880,
+       "compressed": 41129,
+       "outcome": "hit",
+       "score": 90.372,
+       "at": 2961
+      },
+      {
+       "image": "vue/src/guide/best-practices/images/AccessibleLabelChromeDevTools.png",
+       "original": 40186,
+       "compressed": 9198,
+       "outcome": "hit",
+       "score": 90.086,
+       "at": 3012
+      },
+      {
+       "image": "vue/src/guide/extras/images/composition-api-after.png",
+       "original": 206094,
+       "compressed": 52440,
+       "outcome": "hit",
+       "score": 89.57,
+       "at": 3179
+      },
+      {
+       "image": "vue/src/guide/best-practices/images/AccessiblePlaceholder.png",
+       "original": 43906,
+       "compressed": 9556,
+       "outcome": "hit",
+       "score": 90.798,
+       "at": 3291
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/beaussan.jpg",
+       "original": 25772,
+       "compressed": 21679,
+       "outcome": "hit",
+       "score": 78.456,
+       "at": 3547
+      },
+      {
+       "image": "docusaurus/examples/classic/docs/tutorial-extras/img/localeDropdown.png",
+       "original": 27841,
+       "compressed": 10397,
+       "outcome": "hit",
+       "score": 90.175,
+       "at": 4014
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/jhooks.jpg",
+       "original": 24132,
+       "compressed": 14000,
+       "outcome": "hit",
+       "score": 78.184,
+       "at": 4245
+      },
+      {
+       "image": "docusaurus/examples/classic/docs/tutorial-extras/img/docsVersionDropdown.png",
+       "original": 25427,
+       "compressed": 8224,
+       "outcome": "hit",
+       "score": 90.664,
+       "at": 4359
+      },
+      {
+       "image": "vue/src/guide/essentials/images/directive.png",
+       "original": 45620,
+       "compressed": 14004,
+       "outcome": "hit",
+       "score": 92.554,
+       "at": 4369
+      },
+      {
+       "image": "vue/src/guide/components/images/named-slots.png",
+       "original": 55608,
+       "compressed": 16190,
+       "outcome": "hit",
+       "score": 90.008,
+       "at": 4398
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/SylwiaVargas.jpg",
+       "original": 23756,
+       "compressed": 20174,
+       "outcome": "hit",
+       "score": 78.318,
+       "at": 4500
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/rick_viscomi.jpg",
+       "original": 20279,
+       "compressed": 16344,
+       "outcome": "hit",
+       "score": 78.551,
+       "at": 4616
+      },
+      {
+       "image": "vue/src/guide/extras/images/render-pipeline.png",
+       "original": 41635,
+       "compressed": 12417,
+       "outcome": "hit",
+       "score": 90.556,
+       "at": 4663
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/solelychloe.jpg",
+       "original": 17476,
+       "compressed": 15173,
+       "outcome": "hit",
+       "score": 79.736,
+       "at": 4893
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/BowTiedWebReapr.jpg",
+       "original": 16918,
+       "compressed": 13880,
+       "outcome": "hit",
+       "score": 78.477,
+       "at": 5122
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/sulco.jpg",
+       "original": 15474,
+       "compressed": 12326,
+       "outcome": "hit",
+       "score": 78.863,
+       "at": 5348
+      },
+      {
+       "image": "vue/src/guide/components/images/slots.png",
+       "original": 34001,
+       "compressed": 10483,
+       "outcome": "hit",
+       "score": 90.618,
+       "at": 5623
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/flaviocopes.jpg",
+       "original": 14872,
+       "compressed": 11339,
+       "outcome": "hit",
+       "score": 78.615,
+       "at": 5653
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/J_Everhart383.jpg",
+       "original": 14642,
+       "compressed": 11613,
+       "outcome": "hit",
+       "score": 78.655,
+       "at": 5846
+      },
+      {
+       "image": "vue/src/guide/scaling-up/images/state-flow.png",
+       "original": 18182,
+       "compressed": 5333,
+       "outcome": "hit",
+       "score": 90.22,
+       "at": 5907
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/RmeetsH.jpg",
+       "original": 13016,
+       "compressed": 8838,
+       "outcome": "hit",
+       "score": 78.31,
+       "at": 5958
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/rachelnabors.jpg",
+       "original": 12926,
+       "compressed": 10225,
+       "outcome": "hit",
+       "score": 78.369,
+       "at": 6147
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/loucyx.jpg",
+       "original": 9672,
+       "compressed": 9672,
+       "outcome": "original",
+       "score": 100,
+       "at": 6292
+      },
+      {
+       "image": "vue/src/guide/built-ins/images/transition-classes.png",
+       "original": 33143,
+       "compressed": 11181,
+       "outcome": "hit",
+       "score": 91.319,
+       "at": 6324
+      },
+      {
+       "image": "vue/src/guide/components/images/provide-inject.png",
+       "original": 21121,
+       "compressed": 6337,
+       "outcome": "hit",
+       "score": 91.663,
+       "at": 6559
+      },
+      {
+       "image": "vue/src/guide/essentials/images/components.png",
+       "original": 17940,
+       "compressed": 5603,
+       "outcome": "hit",
+       "score": 91.943,
+       "at": 6642
+      },
+      {
+       "image": "vue/src/guide/components/images/prop-drilling.png",
+       "original": 18492,
+       "compressed": 5274,
+       "outcome": "hit",
+       "score": 91.254,
+       "at": 6832
+      },
+      {
+       "image": "vue/src/guide/essentials/images/lifecycle.png",
+       "original": 190608,
+       "compressed": 36261,
+       "outcome": "hit",
+       "score": 89.018,
+       "at": 7083
+      }
+     ]
+    },
+    {
+     "version": "0.7.1",
+     "run": 2,
+     "ms": 7105,
+     "rss": 1706835968,
+     "warnings": 25,
+     "entries": [
+      {
+       "image": "vue/src/guide/best-practices/images/AccessibilityChromeDeveloperTools.png",
+       "original": 67360,
+       "compressed": 14296,
+       "outcome": "hit",
+       "score": 90.296,
+       "at": 910
+      },
+      {
+       "image": "docusaurus/examples/classic/static/img/docusaurus.png",
+       "original": 5142,
+       "compressed": 1816,
+       "outcome": "hit",
+       "score": 90.329,
+       "at": 931
+      },
+      {
+       "image": "docusaurus/examples/classic/blog/2021-08-26-welcome/docusaurus-plushie-banner.jpeg",
+       "original": 96122,
+       "compressed": 45839,
+       "outcome": "hit",
+       "score": 73.276,
+       "at": 1182
+      },
+      {
+       "image": "vue/src/guide/best-practices/images/AccessibleARIAdescribedby.png",
+       "original": 62763,
+       "compressed": 13831,
+       "outcome": "hit",
+       "score": 90.064,
+       "at": 1435
+      },
+      {
+       "image": "vue/src/guide/extras/images/options-api.png",
+       "original": 118005,
+       "compressed": 29453,
+       "outcome": "hit",
+       "score": 89.425,
+       "at": 1746
+      },
+      {
+       "image": "vue/src/guide/best-practices/images/AccessibleARIAlabelledbyDevTools.png",
+       "original": 52287,
+       "compressed": 11523,
+       "outcome": "hit",
+       "score": 90.034,
+       "at": 2119
+      },
+      {
+       "image": "vue/src/guide/best-practices/images/AccessibleARIAlabelDevTools.png",
+       "original": 49118,
+       "compressed": 11623,
+       "outcome": "hit",
+       "score": 90.27,
+       "at": 2243
+      },
+      {
+       "image": "docusaurus/examples/classic/static/img/docusaurus-social-card.jpg",
+       "original": 55746,
+       "compressed": 29962,
+       "outcome": "hit",
+       "score": 73.091,
+       "at": 2258
+      },
+      {
+       "image": "vue/src/guide/scaling-up/images/devtools.png",
+       "original": 97880,
+       "compressed": 41129,
+       "outcome": "hit",
+       "score": 90.372,
+       "at": 2965
+      },
+      {
+       "image": "vue/src/guide/best-practices/images/AccessibleLabelChromeDevTools.png",
+       "original": 40186,
+       "compressed": 9198,
+       "outcome": "hit",
+       "score": 90.086,
+       "at": 3003
+      },
+      {
+       "image": "vue/src/guide/extras/images/composition-api-after.png",
+       "original": 206094,
+       "compressed": 52440,
+       "outcome": "hit",
+       "score": 89.57,
+       "at": 3177
+      },
+      {
+       "image": "vue/src/guide/best-practices/images/AccessiblePlaceholder.png",
+       "original": 43906,
+       "compressed": 9556,
+       "outcome": "hit",
+       "score": 90.798,
+       "at": 3291
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/beaussan.jpg",
+       "original": 25772,
+       "compressed": 21679,
+       "outcome": "hit",
+       "score": 78.456,
+       "at": 3547
+      },
+      {
+       "image": "docusaurus/examples/classic/docs/tutorial-extras/img/localeDropdown.png",
+       "original": 27841,
+       "compressed": 10397,
+       "outcome": "hit",
+       "score": 90.175,
+       "at": 4014
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/jhooks.jpg",
+       "original": 24132,
+       "compressed": 14000,
+       "outcome": "hit",
+       "score": 78.184,
+       "at": 4246
+      },
+      {
+       "image": "vue/src/guide/essentials/images/directive.png",
+       "original": 45620,
+       "compressed": 14004,
+       "outcome": "hit",
+       "score": 92.554,
+       "at": 4354
+      },
+      {
+       "image": "docusaurus/examples/classic/docs/tutorial-extras/img/docsVersionDropdown.png",
+       "original": 25427,
+       "compressed": 8224,
+       "outcome": "hit",
+       "score": 90.664,
+       "at": 4362
+      },
+      {
+       "image": "vue/src/guide/components/images/named-slots.png",
+       "original": 55608,
+       "compressed": 16190,
+       "outcome": "hit",
+       "score": 90.008,
+       "at": 4404
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/SylwiaVargas.jpg",
+       "original": 23756,
+       "compressed": 20174,
+       "outcome": "hit",
+       "score": 78.318,
+       "at": 4501
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/rick_viscomi.jpg",
+       "original": 20279,
+       "compressed": 16344,
+       "outcome": "hit",
+       "score": 78.551,
+       "at": 4609
+      },
+      {
+       "image": "vue/src/guide/extras/images/render-pipeline.png",
+       "original": 41635,
+       "compressed": 12417,
+       "outcome": "hit",
+       "score": 90.556,
+       "at": 4667
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/solelychloe.jpg",
+       "original": 17476,
+       "compressed": 15173,
+       "outcome": "hit",
+       "score": 79.736,
+       "at": 4897
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/BowTiedWebReapr.jpg",
+       "original": 16918,
+       "compressed": 13880,
+       "outcome": "hit",
+       "score": 78.477,
+       "at": 5125
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/sulco.jpg",
+       "original": 15474,
+       "compressed": 12326,
+       "outcome": "hit",
+       "score": 78.863,
+       "at": 5352
+      },
+      {
+       "image": "vue/src/guide/components/images/slots.png",
+       "original": 34001,
+       "compressed": 10483,
+       "outcome": "hit",
+       "score": 90.618,
+       "at": 5628
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/flaviocopes.jpg",
+       "original": 14872,
+       "compressed": 11339,
+       "outcome": "hit",
+       "score": 78.615,
+       "at": 5657
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/J_Everhart383.jpg",
+       "original": 14642,
+       "compressed": 11613,
+       "outcome": "hit",
+       "score": 78.655,
+       "at": 5852
+      },
+      {
+       "image": "vue/src/guide/scaling-up/images/state-flow.png",
+       "original": 18182,
+       "compressed": 5333,
+       "outcome": "hit",
+       "score": 90.22,
+       "at": 5908
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/RmeetsH.jpg",
+       "original": 13016,
+       "compressed": 8838,
+       "outcome": "hit",
+       "score": 78.31,
+       "at": 5963
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/rachelnabors.jpg",
+       "original": 12926,
+       "compressed": 10225,
+       "outcome": "hit",
+       "score": 78.369,
+       "at": 6154
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/loucyx.jpg",
+       "original": 9672,
+       "compressed": 9672,
+       "outcome": "original",
+       "score": 100,
+       "at": 6291
+      },
+      {
+       "image": "vue/src/guide/built-ins/images/transition-classes.png",
+       "original": 33143,
+       "compressed": 11181,
+       "outcome": "hit",
+       "score": 91.319,
+       "at": 6314
+      },
+      {
+       "image": "vue/src/guide/components/images/provide-inject.png",
+       "original": 21121,
+       "compressed": 6337,
+       "outcome": "hit",
+       "score": 91.663,
+       "at": 6553
+      },
+      {
+       "image": "vue/src/guide/essentials/images/components.png",
+       "original": 17940,
+       "compressed": 5603,
+       "outcome": "hit",
+       "score": 91.943,
+       "at": 6634
+      },
+      {
+       "image": "vue/src/guide/components/images/prop-drilling.png",
+       "original": 18492,
+       "compressed": 5274,
+       "outcome": "hit",
+       "score": 91.254,
+       "at": 6838
+      },
+      {
+       "image": "vue/src/guide/essentials/images/lifecycle.png",
+       "original": 190608,
+       "compressed": 36261,
+       "outcome": "hit",
+       "score": 89.018,
+       "at": 7055
+      }
+     ]
+    },
+    {
+     "version": "1.0.0",
+     "run": 2,
+     "ms": 1400,
+     "rss": 920928256,
+     "warnings": 25,
+     "entries": [
+      {
+       "image": "docusaurus/examples/classic/static/img/docusaurus.png",
+       "original": 5142,
+       "compressed": 2085,
+       "outcome": "hit",
+       "score": 92.326,
+       "at": 243
+      },
+      {
+       "image": "docusaurus/examples/classic/static/img/docusaurus-social-card.jpg",
+       "original": 55746,
+       "compressed": 30320,
+       "outcome": "hit",
+       "score": 73.621,
+       "at": 492
+      },
+      {
+       "image": "vue/src/guide/components/images/prop-drilling.png",
+       "original": 18492,
+       "compressed": 5243,
+       "outcome": "hit",
+       "score": 90.078,
+       "at": 532
+      },
+      {
+       "image": "vue/src/guide/built-ins/images/transition-classes.png",
+       "original": 33143,
+       "compressed": 10708,
+       "outcome": "hit",
+       "score": 90.62,
+       "at": 534
+      },
+      {
+       "image": "vue/src/guide/components/images/named-slots.png",
+       "original": 55608,
+       "compressed": 16645,
+       "outcome": "hit",
+       "score": 90.437,
+       "at": 612
+      },
+      {
+       "image": "vue/src/guide/components/images/provide-inject.png",
+       "original": 21121,
+       "compressed": 6660,
+       "outcome": "hit",
+       "score": 91.538,
+       "at": 636
+      },
+      {
+       "image": "vue/src/guide/extras/images/composition-api-after.png",
+       "original": 206094,
+       "compressed": 60339,
+       "outcome": "hit",
+       "score": 89.869,
+       "at": 690
+      },
+      {
+       "image": "docusaurus/examples/classic/blog/2021-08-26-welcome/docusaurus-plushie-banner.jpeg",
+       "original": 96122,
+       "compressed": 45839,
+       "outcome": "hit",
+       "score": 73.276,
+       "at": 797
+      },
+      {
+       "image": "vue/src/guide/best-practices/images/AccessiblePlaceholder.png",
+       "original": 43906,
+       "compressed": 9384,
+       "outcome": "hit",
+       "score": 90.585,
+       "at": 890
+      },
+      {
+       "image": "vue/src/guide/essentials/images/components.png",
+       "original": 17940,
+       "compressed": 6155,
+       "outcome": "hit",
+       "score": 92.812,
+       "at": 891
+      },
+      {
+       "image": "vue/src/guide/scaling-up/images/devtools.png",
+       "original": 97880,
+       "compressed": 44986,
+       "outcome": "hit",
+       "score": 93.935,
+       "at": 948
+      },
+      {
+       "image": "vue/src/guide/extras/images/options-api.png",
+       "original": 118005,
+       "compressed": 32289,
+       "outcome": "hit",
+       "score": 90.165,
+       "at": 958
+      },
+      {
+       "image": "vue/src/guide/components/images/slots.png",
+       "original": 34001,
+       "compressed": 10982,
+       "outcome": "hit",
+       "score": 90.215,
+       "at": 964
+      },
+      {
+       "image": "vue/src/guide/extras/images/render-pipeline.png",
+       "original": 41635,
+       "compressed": 13356,
+       "outcome": "hit",
+       "score": 90.38,
+       "at": 972
+      },
+      {
+       "image": "vue/src/guide/best-practices/images/AccessibleARIAdescribedby.png",
+       "original": 62763,
+       "compressed": 15171,
+       "outcome": "hit",
+       "score": 90.285,
+       "at": 986
+      },
+      {
+       "image": "vue/src/guide/best-practices/images/AccessibleARIAlabelledbyDevTools.png",
+       "original": 52287,
+       "compressed": 12204,
+       "outcome": "hit",
+       "score": 90.442,
+       "at": 1030
+      },
+      {
+       "image": "vue/src/guide/scaling-up/images/state-flow.png",
+       "original": 18182,
+       "compressed": 5828,
+       "outcome": "hit",
+       "score": 91.319,
+       "at": 1055
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/BowTiedWebReapr.jpg",
+       "original": 16918,
+       "compressed": 13880,
+       "outcome": "hit",
+       "score": 78.477,
+       "at": 1056
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/J_Everhart383.jpg",
+       "original": 14642,
+       "compressed": 11613,
+       "outcome": "hit",
+       "score": 78.655,
+       "at": 1059
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/RmeetsH.jpg",
+       "original": 13016,
+       "compressed": 8838,
+       "outcome": "hit",
+       "score": 78.31,
+       "at": 1075
+      },
+      {
+       "image": "vue/src/guide/essentials/images/directive.png",
+       "original": 45620,
+       "compressed": 14872,
+       "outcome": "hit",
+       "score": 92.119,
+       "at": 1085
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/SylwiaVargas.jpg",
+       "original": 23756,
+       "compressed": 20174,
+       "outcome": "hit",
+       "score": 78.318,
+       "at": 1096
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/beaussan.jpg",
+       "original": 25772,
+       "compressed": 21679,
+       "outcome": "hit",
+       "score": 78.456,
+       "at": 1142
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/rachelnabors.jpg",
+       "original": 12926,
+       "compressed": 10225,
+       "outcome": "hit",
+       "score": 78.369,
+       "at": 1145
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/flaviocopes.jpg",
+       "original": 14872,
+       "compressed": 11339,
+       "outcome": "hit",
+       "score": 78.615,
+       "at": 1171
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/jhooks.jpg",
+       "original": 24132,
+       "compressed": 14000,
+       "outcome": "hit",
+       "score": 78.184,
+       "at": 1181
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/solelychloe.jpg",
+       "original": 17476,
+       "compressed": 15173,
+       "outcome": "hit",
+       "score": 79.736,
+       "at": 1183
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/sulco.jpg",
+       "original": 15474,
+       "compressed": 12326,
+       "outcome": "hit",
+       "score": 78.863,
+       "at": 1192
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/rick_viscomi.jpg",
+       "original": 20279,
+       "compressed": 16344,
+       "outcome": "hit",
+       "score": 78.551,
+       "at": 1198
+      },
+      {
+       "image": "vue/src/guide/best-practices/images/AccessibleARIAlabelDevTools.png",
+       "original": 49118,
+       "compressed": 12424,
+       "outcome": "hit",
+       "score": 90.326,
+       "at": 1213
+      },
+      {
+       "image": "vue/src/guide/best-practices/images/AccessibleLabelChromeDevTools.png",
+       "original": 40186,
+       "compressed": 9349,
+       "outcome": "hit",
+       "score": 90.733,
+       "at": 1214
+      },
+      {
+       "image": "vue/src/guide/best-practices/images/AccessibilityChromeDeveloperTools.png",
+       "original": 67360,
+       "compressed": 16034,
+       "outcome": "hit",
+       "score": 90.42,
+       "at": 1235
+      },
+      {
+       "image": "starlight/docs/src/assets/testimonials/loucyx.jpg",
+       "original": 9672,
+       "compressed": 9672,
+       "outcome": "original",
+       "score": 100,
+       "at": 1239
+      },
+      {
+       "image": "docusaurus/examples/classic/docs/tutorial-extras/img/docsVersionDropdown.png",
+       "original": 25427,
+       "compressed": 7959,
+       "outcome": "hit",
+       "score": 90.41,
+       "at": 1261
+      },
+      {
+       "image": "docusaurus/examples/classic/docs/tutorial-extras/img/localeDropdown.png",
+       "original": 27841,
+       "compressed": 8802,
+       "outcome": "hit",
+       "score": 91.713,
+       "at": 1276
+      },
+      {
+       "image": "vue/src/guide/essentials/images/lifecycle.png",
+       "original": 190608,
+       "compressed": 41442,
+       "outcome": "hit",
+       "score": 89.76,
+       "at": 1354
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "size": "large",
+   "components": 1000,
+   "images": 37,
+   "samples": [
+    {
+     "version": "0.7.1",
+     "run": 0,
+     "ms": 122137,
+     "rss": 3864133632,
+     "warnings": 162,
+     "entries": [
+      {
+       "image": "fluent-tropical-fish.png",
+       "original": 27051,
+       "compressed": 9460,
+       "outcome": "hit",
+       "score": 89.252,
+       "at": 800
+      },
+      {
+       "image": "fluent-butterfly.png",
+       "original": 60804,
+       "compressed": 15455,
+       "outcome": "hit",
+       "score": 90.352,
+       "at": 1606
+      },
+      {
+       "image": "fluent-doughnut.png",
+       "original": 42247,
+       "compressed": 11254,
+       "outcome": "hit",
+       "score": 87.668,
+       "at": 2386
+      },
+      {
+       "image": "fluent-fox.png",
+       "original": 41966,
+       "compressed": 11858,
+       "outcome": "hit",
+       "score": 88.859,
+       "at": 3154
+      },
+      {
+       "image": "fluent-croissant.png",
+       "original": 40319,
+       "compressed": 11746,
+       "outcome": "hit",
+       "score": 88.228,
+       "at": 4024
+      },
+      {
+       "image": "fluent-octopus.png",
+       "original": 34258,
+       "compressed": 10467,
+       "outcome": "hit",
+       "score": 85.905,
+       "at": 4814
+      },
+      {
+       "image": "fluent-bicycle.png",
+       "original": 34013,
+       "compressed": 7635,
+       "outcome": "hit",
+       "score": 86.88,
+       "at": 5579
+      },
+      {
+       "image": "fluent-hourglass-done.png",
+       "original": 33015,
+       "compressed": 9536,
+       "outcome": "hit",
+       "score": 89.087,
+       "at": 6227
+      },
+      {
+       "image": "fluent-penguin.png",
+       "original": 32955,
+       "compressed": 9444,
+       "outcome": "hit",
+       "score": 87.009,
+       "at": 6894
+      },
+      {
+       "image": "fluent-sushi.png",
+       "original": 32700,
+       "compressed": 8202,
+       "outcome": "hit",
+       "score": 87.392,
+       "at": 7626
+      },
+      {
+       "image": "fluent-turtle.png",
+       "original": 31010,
+       "compressed": 8285,
+       "outcome": "hit",
+       "score": 87.143,
+       "at": 8308
+      },
+      {
+       "image": "fluent-teapot.png",
+       "original": 30721,
+       "compressed": 10060,
+       "outcome": "hit",
+       "score": 88.215,
+       "at": 9150
+      },
+      {
+       "image": "fluent-strawberry.png",
+       "original": 29831,
+       "compressed": 7809,
+       "outcome": "hit",
+       "score": 87.072,
+       "at": 9863
+      },
+      {
+       "image": "fluent-watermelon.png",
+       "original": 29186,
+       "compressed": 6713,
+       "outcome": "hit",
+       "score": 90.067,
+       "at": 10511
+      },
+      {
+       "image": "fluent-headphone.png",
+       "original": 27986,
+       "compressed": 8839,
+       "outcome": "hit",
+       "score": 90.305,
+       "at": 10968
+      },
+      {
+       "image": "loc-great-hall.jpg",
+       "original": 843476,
+       "compressed": 495749,
+       "outcome": "hit",
+       "score": 70.371,
+       "at": 14316
+      },
+      {
+       "image": "kodak-13-mountain-stream.png",
+       "original": 822712,
+       "compressed": 285199,
+       "outcome": "hit",
+       "score": 85.396,
+       "at": 18636
+      },
+      {
+       "image": "houston-skyline.jpg",
+       "original": 819835,
+       "compressed": 484927,
+       "outcome": "hit",
+       "score": 69.571,
+       "at": 20927
+      },
+      {
+       "image": "kodak-05-motocross.png",
+       "original": 785610,
+       "compressed": 253870,
+       "outcome": "hit",
+       "score": 81.604,
+       "at": 23772
+      },
+      {
+       "image": "kodak-01-red-shutters.png",
+       "original": 736501,
+       "compressed": 254437,
+       "outcome": "hit",
+       "score": 87.271,
+       "at": 24103
+      },
+      {
+       "image": "kodak-04-girl-red-hat.png",
+       "original": 637432,
+       "compressed": 187615,
+       "outcome": "hit",
+       "score": 82.645,
+       "at": 24223
+      },
+      {
+       "image": "kodak-22-red-barn.png",
+       "original": 701970,
+       "compressed": 217930,
+       "outcome": "hit",
+       "score": 82.036,
+       "at": 25460
+      },
+      {
+       "image": "kodak-20-propeller-plane.png",
+       "original": 492462,
+       "compressed": 136517,
+       "outcome": "hit",
+       "score": 85.051,
+       "at": 27297
+      },
+      {
+       "image": "kodak-03-hats.png",
+       "original": 502888,
+       "compressed": 128410,
+       "outcome": "hit",
+       "score": 81.997,
+       "at": 27298
+      },
+      {
+       "image": "kodak-23-parrots.png",
+       "original": 557596,
+       "compressed": 150893,
+       "outcome": "hit",
+       "score": 75.145,
+       "at": 28711
+      },
+      {
+       "image": "mature-flower-diagram-1280.png",
+       "original": 247698,
+       "compressed": 62866,
+       "outcome": "hit",
+       "score": 89.545,
+       "at": 30195
+      },
+      {
+       "image": "citrus-fruits.jpg",
+       "original": 655755,
+       "compressed": 300798,
+       "outcome": "hit",
+       "score": 70.293,
+       "at": 37705
+      },
+      {
+       "image": "saam-teapot.jpg",
+       "original": 601093,
+       "compressed": 363966,
+       "outcome": "hit",
+       "score": 70.358,
+       "at": 43980
+      },
+      {
+       "image": "melvin-dogs-portrait.jpg",
+       "original": 574409,
+       "compressed": 299427,
+       "outcome": "hit",
+       "score": 70.032,
+       "at": 56509
+      },
+      {
+       "image": "digestive-system-diagram-en-1280.png",
+       "original": 527872,
+       "compressed": 131358,
+       "outcome": "hit",
+       "score": 84.966,
+       "at": 62155
+      },
+      {
+       "image": "entamoeba-histolytica-life-cycle-en-1280.png",
+       "original": 524626,
+       "compressed": 136007,
+       "outcome": "hit",
+       "score": 81.422,
+       "at": 67562
+      },
+      {
+       "image": "culex-pipiens-diagram-en-1280.png",
+       "original": 485645,
+       "compressed": 125117,
+       "outcome": "hit",
+       "score": 88.284,
+       "at": 72451
+      },
+      {
+       "image": "lenticular-clouds.jpg",
+       "original": 327785,
+       "compressed": 101375,
+       "outcome": "hit",
+       "score": 70.255,
+       "at": 79272
+      },
+      {
+       "image": "endomembrane-system-diagram-en-1280.png",
+       "original": 295410,
+       "compressed": 72787,
+       "outcome": "hit",
+       "score": 86.9,
+       "at": 83992
+      },
+      {
+       "image": "flagellum-base-diagram-en-1280.png",
+       "original": 224788,
+       "compressed": 71894,
+       "outcome": "hit",
+       "score": 84.761,
+       "at": 87179
+      },
+      {
+       "image": "bumble-bee-salvia.jpg",
+       "original": 4070661,
+       "compressed": 248016,
+       "outcome": "hit",
+       "score": 70.021,
+       "at": 92191
+      },
+      {
+       "image": "grand-teton-winter.jpg",
+       "original": 4336826,
+       "compressed": 1079880,
+       "outcome": "hit",
+       "score": 70.584,
+       "at": 121993
+      }
+     ]
+    },
+    {
+     "version": "1.0.0",
+     "run": 0,
+     "ms": 8947,
+     "rss": 2066415616,
+     "warnings": 162,
+     "entries": [
+      {
+       "image": "fluent-teapot.png",
+       "original": 30721,
+       "compressed": 11583,
+       "outcome": "hit",
+       "score": 84,
+       "at": 270
+      },
+      {
+       "image": "fluent-fox.png",
+       "original": 41966,
+       "compressed": 10116,
+       "outcome": "hit",
+       "score": 85.565,
+       "at": 349
+      },
+      {
+       "image": "fluent-butterfly.png",
+       "original": 60804,
+       "compressed": 15334,
+       "outcome": "hit",
+       "score": 89.728,
+       "at": 412
+      },
+      {
+       "image": "fluent-croissant.png",
+       "original": 40319,
+       "compressed": 10693,
+       "outcome": "hit",
+       "score": 87.766,
+       "at": 488
+      },
+      {
+       "image": "fluent-doughnut.png",
+       "original": 42247,
+       "compressed": 10173,
+       "outcome": "hit",
+       "score": 87.109,
+       "at": 566
+      },
+      {
+       "image": "fluent-headphone.png",
+       "original": 27986,
+       "compressed": 8820,
+       "outcome": "hit",
+       "score": 90.037,
+       "at": 614
+      },
+      {
+       "image": "fluent-hourglass-done.png",
+       "original": 33015,
+       "compressed": 8067,
+       "outcome": "hit",
+       "score": 87.411,
+       "at": 687
+      },
+      {
+       "image": "fluent-octopus.png",
+       "original": 34258,
+       "compressed": 8300,
+       "outcome": "hit",
+       "score": 84.409,
+       "at": 764
+      },
+      {
+       "image": "fluent-penguin.png",
+       "original": 32955,
+       "compressed": 8373,
+       "outcome": "hit",
+       "score": 85.992,
+       "at": 833
+      },
+      {
+       "image": "fluent-strawberry.png",
+       "original": 29831,
+       "compressed": 7272,
+       "outcome": "hit",
+       "score": 85.191,
+       "at": 906
+      },
+      {
+       "image": "fluent-sushi.png",
+       "original": 32700,
+       "compressed": 6490,
+       "outcome": "hit",
+       "score": 84.591,
+       "at": 964
+      },
+      {
+       "image": "fluent-tropical-fish.png",
+       "original": 27051,
+       "compressed": 7902,
+       "outcome": "hit",
+       "score": 87.248,
+       "at": 1035
+      },
+      {
+       "image": "fluent-turtle.png",
+       "original": 31010,
+       "compressed": 7233,
+       "outcome": "hit",
+       "score": 85.22,
+       "at": 1097
+      },
+      {
+       "image": "fluent-watermelon.png",
+       "original": 29186,
+       "compressed": 6577,
+       "outcome": "hit",
+       "score": 90.093,
+       "at": 1147
+      },
+      {
+       "image": "fluent-bicycle.png",
+       "original": 34013,
+       "compressed": 7987,
+       "outcome": "hit",
+       "score": 87.443,
+       "at": 1209
+      },
+      {
+       "image": "melvin-dogs-portrait.jpg",
+       "original": 574409,
+       "compressed": 299427,
+       "outcome": "hit",
+       "score": 70.032,
+       "at": 1659
+      },
+      {
+       "image": "lenticular-clouds.jpg",
+       "original": 327785,
+       "compressed": 101375,
+       "outcome": "hit",
+       "score": 70.255,
+       "at": 2670
+      },
+      {
+       "image": "loc-great-hall.jpg",
+       "original": 843476,
+       "compressed": 495749,
+       "outcome": "hit",
+       "score": 70.371,
+       "at": 4303
+      },
+      {
+       "image": "saam-teapot.jpg",
+       "original": 601093,
+       "compressed": 363966,
+       "outcome": "hit",
+       "score": 70.358,
+       "at": 6292
+      },
+      {
+       "image": "bumble-bee-salvia.jpg",
+       "original": 4070661,
+       "compressed": 250071,
+       "outcome": "hit",
+       "score": 70.098,
+       "at": 6399
+      },
+      {
+       "image": "kodak-01-red-shutters.png",
+       "original": 736501,
+       "compressed": 249057,
+       "outcome": "hit",
+       "score": 86.321,
+       "at": 6506
+      },
+      {
+       "image": "kodak-03-hats.png",
+       "original": 502888,
+       "compressed": 126654,
+       "outcome": "hit",
+       "score": 79.363,
+       "at": 6883
+      },
+      {
+       "image": "mature-flower-diagram-1280.png",
+       "original": 247698,
+       "compressed": 61876,
+       "outcome": "hit",
+       "score": 90.277,
+       "at": 7076
+      },
+      {
+       "image": "kodak-04-girl-red-hat.png",
+       "original": 637432,
+       "compressed": 196646,
+       "outcome": "hit",
+       "score": 82.308,
+       "at": 7185
+      },
+      {
+       "image": "kodak-13-mountain-stream.png",
+       "original": 822712,
+       "compressed": 289712,
+       "outcome": "hit",
+       "score": 86.318,
+       "at": 7444
+      },
+      {
+       "image": "kodak-05-motocross.png",
+       "original": 785610,
+       "compressed": 242126,
+       "outcome": "hit",
+       "score": 80.459,
+       "at": 7454
+      },
+      {
+       "image": "citrus-fruits.jpg",
+       "original": 655755,
+       "compressed": 300798,
+       "outcome": "hit",
+       "score": 70.293,
+       "at": 7553
+      },
+      {
+       "image": "kodak-20-propeller-plane.png",
+       "original": 492462,
+       "compressed": 141375,
+       "outcome": "hit",
+       "score": 85.614,
+       "at": 7687
+      },
+      {
+       "image": "kodak-22-red-barn.png",
+       "original": 701970,
+       "compressed": 226274,
+       "outcome": "hit",
+       "score": 82.041,
+       "at": 7721
+      },
+      {
+       "image": "culex-pipiens-diagram-en-1280.png",
+       "original": 485645,
+       "compressed": 126359,
+       "outcome": "hit",
+       "score": 88.99,
+       "at": 7759
+      },
+      {
+       "image": "houston-skyline.jpg",
+       "original": 819835,
+       "compressed": 502060,
+       "outcome": "hit",
+       "score": 70.412,
+       "at": 7881
+      },
+      {
+       "image": "kodak-23-parrots.png",
+       "original": 557596,
+       "compressed": 153459,
+       "outcome": "hit",
+       "score": 72.611,
+       "at": 8089
+      },
+      {
+       "image": "digestive-system-diagram-en-1280.png",
+       "original": 527872,
+       "compressed": 130951,
+       "outcome": "hit",
+       "score": 82.836,
+       "at": 8275
+      },
+      {
+       "image": "flagellum-base-diagram-en-1280.png",
+       "original": 224788,
+       "compressed": 71888,
+       "outcome": "hit",
+       "score": 81.913,
+       "at": 8586
+      },
+      {
+       "image": "grand-teton-winter.jpg",
+       "original": 4336826,
+       "compressed": 1079880,
+       "outcome": "hit",
+       "score": 70.584,
+       "at": 8644
+      },
+      {
+       "image": "entamoeba-histolytica-life-cycle-en-1280.png",
+       "original": 524626,
+       "compressed": 131759,
+       "outcome": "hit",
+       "score": 77.24,
+       "at": 8705
+      },
+      {
+       "image": "endomembrane-system-diagram-en-1280.png",
+       "original": 295410,
+       "compressed": 72592,
+       "outcome": "hit",
+       "score": 84.702,
+       "at": 8822
+      }
+     ]
+    },
+    {
+     "version": "1.0.0",
+     "run": 1,
+     "ms": 8939,
+     "rss": 2064498688,
+     "warnings": 162,
+     "entries": [
+      {
+       "image": "fluent-teapot.png",
+       "original": 30721,
+       "compressed": 11583,
+       "outcome": "hit",
+       "score": 84,
+       "at": 267
+      },
+      {
+       "image": "fluent-butterfly.png",
+       "original": 60804,
+       "compressed": 15334,
+       "outcome": "hit",
+       "score": 89.728,
+       "at": 330
+      },
+      {
+       "image": "fluent-croissant.png",
+       "original": 40319,
+       "compressed": 10693,
+       "outcome": "hit",
+       "score": 87.766,
+       "at": 406
+      },
+      {
+       "image": "fluent-doughnut.png",
+       "original": 42247,
+       "compressed": 10173,
+       "outcome": "hit",
+       "score": 87.109,
+       "at": 486
+      },
+      {
+       "image": "fluent-headphone.png",
+       "original": 27986,
+       "compressed": 8820,
+       "outcome": "hit",
+       "score": 90.037,
+       "at": 534
+      },
+      {
+       "image": "fluent-hourglass-done.png",
+       "original": 33015,
+       "compressed": 8067,
+       "outcome": "hit",
+       "score": 87.411,
+       "at": 609
+      },
+      {
+       "image": "fluent-octopus.png",
+       "original": 34258,
+       "compressed": 8300,
+       "outcome": "hit",
+       "score": 84.409,
+       "at": 685
+      },
+      {
+       "image": "fluent-penguin.png",
+       "original": 32955,
+       "compressed": 8373,
+       "outcome": "hit",
+       "score": 85.992,
+       "at": 754
+      },
+      {
+       "image": "fluent-strawberry.png",
+       "original": 29831,
+       "compressed": 7272,
+       "outcome": "hit",
+       "score": 85.191,
+       "at": 827
+      },
+      {
+       "image": "fluent-sushi.png",
+       "original": 32700,
+       "compressed": 6490,
+       "outcome": "hit",
+       "score": 84.591,
+       "at": 884
+      },
+      {
+       "image": "fluent-tropical-fish.png",
+       "original": 27051,
+       "compressed": 7902,
+       "outcome": "hit",
+       "score": 87.248,
+       "at": 957
+      },
+      {
+       "image": "fluent-turtle.png",
+       "original": 31010,
+       "compressed": 7233,
+       "outcome": "hit",
+       "score": 85.22,
+       "at": 1019
+      },
+      {
+       "image": "fluent-watermelon.png",
+       "original": 29186,
+       "compressed": 6577,
+       "outcome": "hit",
+       "score": 90.093,
+       "at": 1069
+      },
+      {
+       "image": "fluent-fox.png",
+       "original": 41966,
+       "compressed": 10116,
+       "outcome": "hit",
+       "score": 85.565,
+       "at": 1146
+      },
+      {
+       "image": "fluent-bicycle.png",
+       "original": 34013,
+       "compressed": 7987,
+       "outcome": "hit",
+       "score": 87.443,
+       "at": 1209
+      },
+      {
+       "image": "melvin-dogs-portrait.jpg",
+       "original": 574409,
+       "compressed": 299427,
+       "outcome": "hit",
+       "score": 70.032,
+       "at": 1650
+      },
+      {
+       "image": "lenticular-clouds.jpg",
+       "original": 327785,
+       "compressed": 101375,
+       "outcome": "hit",
+       "score": 70.255,
+       "at": 2657
+      },
+      {
+       "image": "loc-great-hall.jpg",
+       "original": 843476,
+       "compressed": 495749,
+       "outcome": "hit",
+       "score": 70.371,
+       "at": 4290
+      },
+      {
+       "image": "saam-teapot.jpg",
+       "original": 601093,
+       "compressed": 363966,
+       "outcome": "hit",
+       "score": 70.358,
+       "at": 6281
+      },
+      {
+       "image": "bumble-bee-salvia.jpg",
+       "original": 4070661,
+       "compressed": 250071,
+       "outcome": "hit",
+       "score": 70.098,
+       "at": 6383
+      },
+      {
+       "image": "kodak-01-red-shutters.png",
+       "original": 736501,
+       "compressed": 249057,
+       "outcome": "hit",
+       "score": 86.321,
+       "at": 6496
+      },
+      {
+       "image": "kodak-03-hats.png",
+       "original": 502888,
+       "compressed": 126654,
+       "outcome": "hit",
+       "score": 79.363,
+       "at": 6874
+      },
+      {
+       "image": "mature-flower-diagram-1280.png",
+       "original": 247698,
+       "compressed": 61876,
+       "outcome": "hit",
+       "score": 90.277,
+       "at": 7065
+      },
+      {
+       "image": "kodak-04-girl-red-hat.png",
+       "original": 637432,
+       "compressed": 196646,
+       "outcome": "hit",
+       "score": 82.308,
+       "at": 7177
+      },
+      {
+       "image": "kodak-13-mountain-stream.png",
+       "original": 822712,
+       "compressed": 289712,
+       "outcome": "hit",
+       "score": 86.318,
+       "at": 7436
+      },
+      {
+       "image": "kodak-05-motocross.png",
+       "original": 785610,
+       "compressed": 242126,
+       "outcome": "hit",
+       "score": 80.459,
+       "at": 7442
+      },
+      {
+       "image": "citrus-fruits.jpg",
+       "original": 655755,
+       "compressed": 300798,
+       "outcome": "hit",
+       "score": 70.293,
+       "at": 7542
+      },
+      {
+       "image": "kodak-20-propeller-plane.png",
+       "original": 492462,
+       "compressed": 141375,
+       "outcome": "hit",
+       "score": 85.614,
+       "at": 7678
+      },
+      {
+       "image": "kodak-22-red-barn.png",
+       "original": 701970,
+       "compressed": 226274,
+       "outcome": "hit",
+       "score": 82.041,
+       "at": 7709
+      },
+      {
+       "image": "culex-pipiens-diagram-en-1280.png",
+       "original": 485645,
+       "compressed": 126359,
+       "outcome": "hit",
+       "score": 88.99,
+       "at": 7748
+      },
+      {
+       "image": "houston-skyline.jpg",
+       "original": 819835,
+       "compressed": 502060,
+       "outcome": "hit",
+       "score": 70.412,
+       "at": 7868
+      },
+      {
+       "image": "kodak-23-parrots.png",
+       "original": 557596,
+       "compressed": 153459,
+       "outcome": "hit",
+       "score": 72.611,
+       "at": 8081
+      },
+      {
+       "image": "digestive-system-diagram-en-1280.png",
+       "original": 527872,
+       "compressed": 130951,
+       "outcome": "hit",
+       "score": 82.836,
+       "at": 8261
+      },
+      {
+       "image": "flagellum-base-diagram-en-1280.png",
+       "original": 224788,
+       "compressed": 71888,
+       "outcome": "hit",
+       "score": 81.913,
+       "at": 8577
+      },
+      {
+       "image": "grand-teton-winter.jpg",
+       "original": 4336826,
+       "compressed": 1079880,
+       "outcome": "hit",
+       "score": 70.584,
+       "at": 8628
+      },
+      {
+       "image": "entamoeba-histolytica-life-cycle-en-1280.png",
+       "original": 524626,
+       "compressed": 131759,
+       "outcome": "hit",
+       "score": 77.24,
+       "at": 8698
+      },
+      {
+       "image": "endomembrane-system-diagram-en-1280.png",
+       "original": 295410,
+       "compressed": 72592,
+       "outcome": "hit",
+       "score": 84.702,
+       "at": 8815
+      }
+     ]
+    },
+    {
+     "version": "0.7.1",
+     "run": 1,
+     "ms": 122133,
+     "rss": 3860430848,
+     "warnings": 162,
+     "entries": [
+      {
+       "image": "fluent-tropical-fish.png",
+       "original": 27051,
+       "compressed": 9460,
+       "outcome": "hit",
+       "score": 89.252,
+       "at": 797
+      },
+      {
+       "image": "fluent-butterfly.png",
+       "original": 60804,
+       "compressed": 15455,
+       "outcome": "hit",
+       "score": 90.352,
+       "at": 1606
+      },
+      {
+       "image": "fluent-doughnut.png",
+       "original": 42247,
+       "compressed": 11254,
+       "outcome": "hit",
+       "score": 87.668,
+       "at": 2384
+      },
+      {
+       "image": "fluent-fox.png",
+       "original": 41966,
+       "compressed": 11858,
+       "outcome": "hit",
+       "score": 88.859,
+       "at": 3154
+      },
+      {
+       "image": "fluent-croissant.png",
+       "original": 40319,
+       "compressed": 11746,
+       "outcome": "hit",
+       "score": 88.228,
+       "at": 4028
+      },
+      {
+       "image": "fluent-octopus.png",
+       "original": 34258,
+       "compressed": 10467,
+       "outcome": "hit",
+       "score": 85.905,
+       "at": 4819
+      },
+      {
+       "image": "fluent-bicycle.png",
+       "original": 34013,
+       "compressed": 7635,
+       "outcome": "hit",
+       "score": 86.88,
+       "at": 5585
+      },
+      {
+       "image": "fluent-hourglass-done.png",
+       "original": 33015,
+       "compressed": 9536,
+       "outcome": "hit",
+       "score": 89.087,
+       "at": 6231
+      },
+      {
+       "image": "fluent-penguin.png",
+       "original": 32955,
+       "compressed": 9444,
+       "outcome": "hit",
+       "score": 87.009,
+       "at": 6900
+      },
+      {
+       "image": "fluent-sushi.png",
+       "original": 32700,
+       "compressed": 8202,
+       "outcome": "hit",
+       "score": 87.392,
+       "at": 7631
+      },
+      {
+       "image": "fluent-turtle.png",
+       "original": 31010,
+       "compressed": 8285,
+       "outcome": "hit",
+       "score": 87.143,
+       "at": 8315
+      },
+      {
+       "image": "fluent-teapot.png",
+       "original": 30721,
+       "compressed": 10060,
+       "outcome": "hit",
+       "score": 88.215,
+       "at": 9158
+      },
+      {
+       "image": "fluent-strawberry.png",
+       "original": 29831,
+       "compressed": 7809,
+       "outcome": "hit",
+       "score": 87.072,
+       "at": 9870
+      },
+      {
+       "image": "fluent-watermelon.png",
+       "original": 29186,
+       "compressed": 6713,
+       "outcome": "hit",
+       "score": 90.067,
+       "at": 10517
+      },
+      {
+       "image": "fluent-headphone.png",
+       "original": 27986,
+       "compressed": 8839,
+       "outcome": "hit",
+       "score": 90.305,
+       "at": 10974
+      },
+      {
+       "image": "loc-great-hall.jpg",
+       "original": 843476,
+       "compressed": 495749,
+       "outcome": "hit",
+       "score": 70.371,
+       "at": 14307
+      },
+      {
+       "image": "kodak-13-mountain-stream.png",
+       "original": 822712,
+       "compressed": 285199,
+       "outcome": "hit",
+       "score": 85.396,
+       "at": 18651
+      },
+      {
+       "image": "houston-skyline.jpg",
+       "original": 819835,
+       "compressed": 484927,
+       "outcome": "hit",
+       "score": 69.571,
+       "at": 20886
+      },
+      {
+       "image": "kodak-05-motocross.png",
+       "original": 785610,
+       "compressed": 253870,
+       "outcome": "hit",
+       "score": 81.604,
+       "at": 23818
+      },
+      {
+       "image": "kodak-01-red-shutters.png",
+       "original": 736501,
+       "compressed": 254437,
+       "outcome": "hit",
+       "score": 87.271,
+       "at": 24020
+      },
+      {
+       "image": "kodak-04-girl-red-hat.png",
+       "original": 637432,
+       "compressed": 187615,
+       "outcome": "hit",
+       "score": 82.645,
+       "at": 24192
+      },
+      {
+       "image": "kodak-22-red-barn.png",
+       "original": 701970,
+       "compressed": 217930,
+       "outcome": "hit",
+       "score": 82.036,
+       "at": 25357
+      },
+      {
+       "image": "kodak-03-hats.png",
+       "original": 502888,
+       "compressed": 128410,
+       "outcome": "hit",
+       "score": 81.997,
+       "at": 27214
+      },
+      {
+       "image": "kodak-20-propeller-plane.png",
+       "original": 492462,
+       "compressed": 136517,
+       "outcome": "hit",
+       "score": 85.051,
+       "at": 27270
+      },
+      {
+       "image": "kodak-23-parrots.png",
+       "original": 557596,
+       "compressed": 150893,
+       "outcome": "hit",
+       "score": 75.145,
+       "at": 28769
+      },
+      {
+       "image": "mature-flower-diagram-1280.png",
+       "original": 247698,
+       "compressed": 62866,
+       "outcome": "hit",
+       "score": 89.545,
+       "at": 30107
+      },
+      {
+       "image": "citrus-fruits.jpg",
+       "original": 655755,
+       "compressed": 300798,
+       "outcome": "hit",
+       "score": 70.293,
+       "at": 37608
+      },
+      {
+       "image": "saam-teapot.jpg",
+       "original": 601093,
+       "compressed": 363966,
+       "outcome": "hit",
+       "score": 70.358,
+       "at": 43895
+      },
+      {
+       "image": "melvin-dogs-portrait.jpg",
+       "original": 574409,
+       "compressed": 299427,
+       "outcome": "hit",
+       "score": 70.032,
+       "at": 56448
+      },
+      {
+       "image": "digestive-system-diagram-en-1280.png",
+       "original": 527872,
+       "compressed": 131358,
+       "outcome": "hit",
+       "score": 84.966,
+       "at": 62087
+      },
+      {
+       "image": "entamoeba-histolytica-life-cycle-en-1280.png",
+       "original": 524626,
+       "compressed": 136007,
+       "outcome": "hit",
+       "score": 81.422,
+       "at": 67483
+      },
+      {
+       "image": "culex-pipiens-diagram-en-1280.png",
+       "original": 485645,
+       "compressed": 125117,
+       "outcome": "hit",
+       "score": 88.284,
+       "at": 72382
+      },
+      {
+       "image": "lenticular-clouds.jpg",
+       "original": 327785,
+       "compressed": 101375,
+       "outcome": "hit",
+       "score": 70.255,
+       "at": 79198
+      },
+      {
+       "image": "endomembrane-system-diagram-en-1280.png",
+       "original": 295410,
+       "compressed": 72787,
+       "outcome": "hit",
+       "score": 86.9,
+       "at": 83912
+      },
+      {
+       "image": "flagellum-base-diagram-en-1280.png",
+       "original": 224788,
+       "compressed": 71894,
+       "outcome": "hit",
+       "score": 84.761,
+       "at": 87094
+      },
+      {
+       "image": "bumble-bee-salvia.jpg",
+       "original": 4070661,
+       "compressed": 248016,
+       "outcome": "hit",
+       "score": 70.021,
+       "at": 92232
+      },
+      {
+       "image": "grand-teton-winter.jpg",
+       "original": 4336826,
+       "compressed": 1079880,
+       "outcome": "hit",
+       "score": 70.584,
+       "at": 121995
+      }
+     ]
+    },
+    {
+     "version": "0.7.1",
+     "run": 2,
+     "ms": 122243,
+     "rss": 3862577152,
+     "warnings": 162,
+     "entries": [
+      {
+       "image": "fluent-tropical-fish.png",
+       "original": 27051,
+       "compressed": 9460,
+       "outcome": "hit",
+       "score": 89.252,
+       "at": 800
+      },
+      {
+       "image": "fluent-butterfly.png",
+       "original": 60804,
+       "compressed": 15455,
+       "outcome": "hit",
+       "score": 90.352,
+       "at": 1612
+      },
+      {
+       "image": "fluent-doughnut.png",
+       "original": 42247,
+       "compressed": 11254,
+       "outcome": "hit",
+       "score": 87.668,
+       "at": 2393
+      },
+      {
+       "image": "fluent-fox.png",
+       "original": 41966,
+       "compressed": 11858,
+       "outcome": "hit",
+       "score": 88.859,
+       "at": 3165
+      },
+      {
+       "image": "fluent-croissant.png",
+       "original": 40319,
+       "compressed": 11746,
+       "outcome": "hit",
+       "score": 88.228,
+       "at": 4039
+      },
+      {
+       "image": "fluent-octopus.png",
+       "original": 34258,
+       "compressed": 10467,
+       "outcome": "hit",
+       "score": 85.905,
+       "at": 4830
+      },
+      {
+       "image": "fluent-bicycle.png",
+       "original": 34013,
+       "compressed": 7635,
+       "outcome": "hit",
+       "score": 86.88,
+       "at": 5599
+      },
+      {
+       "image": "fluent-hourglass-done.png",
+       "original": 33015,
+       "compressed": 9536,
+       "outcome": "hit",
+       "score": 89.087,
+       "at": 6248
+      },
+      {
+       "image": "fluent-penguin.png",
+       "original": 32955,
+       "compressed": 9444,
+       "outcome": "hit",
+       "score": 87.009,
+       "at": 6916
+      },
+      {
+       "image": "fluent-sushi.png",
+       "original": 32700,
+       "compressed": 8202,
+       "outcome": "hit",
+       "score": 87.392,
+       "at": 7650
+      },
+      {
+       "image": "fluent-turtle.png",
+       "original": 31010,
+       "compressed": 8285,
+       "outcome": "hit",
+       "score": 87.143,
+       "at": 8334
+      },
+      {
+       "image": "fluent-teapot.png",
+       "original": 30721,
+       "compressed": 10060,
+       "outcome": "hit",
+       "score": 88.215,
+       "at": 9181
+      },
+      {
+       "image": "fluent-strawberry.png",
+       "original": 29831,
+       "compressed": 7809,
+       "outcome": "hit",
+       "score": 87.072,
+       "at": 9895
+      },
+      {
+       "image": "fluent-watermelon.png",
+       "original": 29186,
+       "compressed": 6713,
+       "outcome": "hit",
+       "score": 90.067,
+       "at": 10544
+      },
+      {
+       "image": "fluent-headphone.png",
+       "original": 27986,
+       "compressed": 8839,
+       "outcome": "hit",
+       "score": 90.305,
+       "at": 11004
+      },
+      {
+       "image": "loc-great-hall.jpg",
+       "original": 843476,
+       "compressed": 495749,
+       "outcome": "hit",
+       "score": 70.371,
+       "at": 14324
+      },
+      {
+       "image": "kodak-13-mountain-stream.png",
+       "original": 822712,
+       "compressed": 285199,
+       "outcome": "hit",
+       "score": 85.396,
+       "at": 18669
+      },
+      {
+       "image": "houston-skyline.jpg",
+       "original": 819835,
+       "compressed": 484927,
+       "outcome": "hit",
+       "score": 69.571,
+       "at": 20913
+      },
+      {
+       "image": "kodak-05-motocross.png",
+       "original": 785610,
+       "compressed": 253870,
+       "outcome": "hit",
+       "score": 81.604,
+       "at": 23840
+      },
+      {
+       "image": "kodak-01-red-shutters.png",
+       "original": 736501,
+       "compressed": 254437,
+       "outcome": "hit",
+       "score": 87.271,
+       "at": 24074
+      },
+      {
+       "image": "kodak-04-girl-red-hat.png",
+       "original": 637432,
+       "compressed": 187615,
+       "outcome": "hit",
+       "score": 82.645,
+       "at": 24223
+      },
+      {
+       "image": "kodak-22-red-barn.png",
+       "original": 701970,
+       "compressed": 217930,
+       "outcome": "hit",
+       "score": 82.036,
+       "at": 25427
+      },
+      {
+       "image": "kodak-03-hats.png",
+       "original": 502888,
+       "compressed": 128410,
+       "outcome": "hit",
+       "score": 81.997,
+       "at": 27288
+      },
+      {
+       "image": "kodak-20-propeller-plane.png",
+       "original": 492462,
+       "compressed": 136517,
+       "outcome": "hit",
+       "score": 85.051,
+       "at": 27310
+      },
+      {
+       "image": "kodak-23-parrots.png",
+       "original": 557596,
+       "compressed": 150893,
+       "outcome": "hit",
+       "score": 75.145,
+       "at": 28803
+      },
+      {
+       "image": "mature-flower-diagram-1280.png",
+       "original": 247698,
+       "compressed": 62866,
+       "outcome": "hit",
+       "score": 89.545,
+       "at": 30187
+      },
+      {
+       "image": "citrus-fruits.jpg",
+       "original": 655755,
+       "compressed": 300798,
+       "outcome": "hit",
+       "score": 70.293,
+       "at": 37690
+      },
+      {
+       "image": "saam-teapot.jpg",
+       "original": 601093,
+       "compressed": 363966,
+       "outcome": "hit",
+       "score": 70.358,
+       "at": 43964
+      },
+      {
+       "image": "melvin-dogs-portrait.jpg",
+       "original": 574409,
+       "compressed": 299427,
+       "outcome": "hit",
+       "score": 70.032,
+       "at": 56513
+      },
+      {
+       "image": "digestive-system-diagram-en-1280.png",
+       "original": 527872,
+       "compressed": 131358,
+       "outcome": "hit",
+       "score": 84.966,
+       "at": 62182
+      },
+      {
+       "image": "entamoeba-histolytica-life-cycle-en-1280.png",
+       "original": 524626,
+       "compressed": 136007,
+       "outcome": "hit",
+       "score": 81.422,
+       "at": 67600
+      },
+      {
+       "image": "culex-pipiens-diagram-en-1280.png",
+       "original": 485645,
+       "compressed": 125117,
+       "outcome": "hit",
+       "score": 88.284,
+       "at": 72489
+      },
+      {
+       "image": "lenticular-clouds.jpg",
+       "original": 327785,
+       "compressed": 101375,
+       "outcome": "hit",
+       "score": 70.255,
+       "at": 79287
+      },
+      {
+       "image": "endomembrane-system-diagram-en-1280.png",
+       "original": 295410,
+       "compressed": 72787,
+       "outcome": "hit",
+       "score": 86.9,
+       "at": 84012
+      },
+      {
+       "image": "flagellum-base-diagram-en-1280.png",
+       "original": 224788,
+       "compressed": 71894,
+       "outcome": "hit",
+       "score": 84.761,
+       "at": 87213
+      },
+      {
+       "image": "bumble-bee-salvia.jpg",
+       "original": 4070661,
+       "compressed": 248016,
+       "outcome": "hit",
+       "score": 70.021,
+       "at": 92263
+      },
+      {
+       "image": "grand-teton-winter.jpg",
+       "original": 4336826,
+       "compressed": 1079880,
+       "outcome": "hit",
+       "score": 70.584,
+       "at": 122102
+      }
+     ]
+    },
+    {
+     "version": "1.0.0",
+     "run": 2,
+     "ms": 8946,
+     "rss": 2060484608,
+     "warnings": 162,
+     "entries": [
+      {
+       "image": "fluent-teapot.png",
+       "original": 30721,
+       "compressed": 11583,
+       "outcome": "hit",
+       "score": 84,
+       "at": 272
+      },
+      {
+       "image": "fluent-butterfly.png",
+       "original": 60804,
+       "compressed": 15334,
+       "outcome": "hit",
+       "score": 89.728,
+       "at": 335
+      },
+      {
+       "image": "fluent-croissant.png",
+       "original": 40319,
+       "compressed": 10693,
+       "outcome": "hit",
+       "score": 87.766,
+       "at": 412
+      },
+      {
+       "image": "fluent-doughnut.png",
+       "original": 42247,
+       "compressed": 10173,
+       "outcome": "hit",
+       "score": 87.109,
+       "at": 491
+      },
+      {
+       "image": "fluent-headphone.png",
+       "original": 27986,
+       "compressed": 8820,
+       "outcome": "hit",
+       "score": 90.037,
+       "at": 540
+      },
+      {
+       "image": "fluent-hourglass-done.png",
+       "original": 33015,
+       "compressed": 8067,
+       "outcome": "hit",
+       "score": 87.411,
+       "at": 614
+      },
+      {
+       "image": "fluent-octopus.png",
+       "original": 34258,
+       "compressed": 8300,
+       "outcome": "hit",
+       "score": 84.409,
+       "at": 691
+      },
+      {
+       "image": "fluent-penguin.png",
+       "original": 32955,
+       "compressed": 8373,
+       "outcome": "hit",
+       "score": 85.992,
+       "at": 760
+      },
+      {
+       "image": "fluent-strawberry.png",
+       "original": 29831,
+       "compressed": 7272,
+       "outcome": "hit",
+       "score": 85.191,
+       "at": 833
+      },
+      {
+       "image": "fluent-sushi.png",
+       "original": 32700,
+       "compressed": 6490,
+       "outcome": "hit",
+       "score": 84.591,
+       "at": 890
+      },
+      {
+       "image": "fluent-tropical-fish.png",
+       "original": 27051,
+       "compressed": 7902,
+       "outcome": "hit",
+       "score": 87.248,
+       "at": 962
+      },
+      {
+       "image": "fluent-turtle.png",
+       "original": 31010,
+       "compressed": 7233,
+       "outcome": "hit",
+       "score": 85.22,
+       "at": 1024
+      },
+      {
+       "image": "fluent-watermelon.png",
+       "original": 29186,
+       "compressed": 6577,
+       "outcome": "hit",
+       "score": 90.093,
+       "at": 1074
+      },
+      {
+       "image": "fluent-fox.png",
+       "original": 41966,
+       "compressed": 10116,
+       "outcome": "hit",
+       "score": 85.565,
+       "at": 1151
+      },
+      {
+       "image": "fluent-bicycle.png",
+       "original": 34013,
+       "compressed": 7987,
+       "outcome": "hit",
+       "score": 87.443,
+       "at": 1214
+      },
+      {
+       "image": "melvin-dogs-portrait.jpg",
+       "original": 574409,
+       "compressed": 299427,
+       "outcome": "hit",
+       "score": 70.032,
+       "at": 1656
+      },
+      {
+       "image": "lenticular-clouds.jpg",
+       "original": 327785,
+       "compressed": 101375,
+       "outcome": "hit",
+       "score": 70.255,
+       "at": 2668
+      },
+      {
+       "image": "loc-great-hall.jpg",
+       "original": 843476,
+       "compressed": 495749,
+       "outcome": "hit",
+       "score": 70.371,
+       "at": 4304
+      },
+      {
+       "image": "saam-teapot.jpg",
+       "original": 601093,
+       "compressed": 363966,
+       "outcome": "hit",
+       "score": 70.358,
+       "at": 6294
+      },
+      {
+       "image": "bumble-bee-salvia.jpg",
+       "original": 4070661,
+       "compressed": 250071,
+       "outcome": "hit",
+       "score": 70.098,
+       "at": 6394
+      },
+      {
+       "image": "kodak-01-red-shutters.png",
+       "original": 736501,
+       "compressed": 249057,
+       "outcome": "hit",
+       "score": 86.321,
+       "at": 6507
+      },
+      {
+       "image": "kodak-03-hats.png",
+       "original": 502888,
+       "compressed": 126654,
+       "outcome": "hit",
+       "score": 79.363,
+       "at": 6885
+      },
+      {
+       "image": "mature-flower-diagram-1280.png",
+       "original": 247698,
+       "compressed": 61876,
+       "outcome": "hit",
+       "score": 90.277,
+       "at": 7073
+      },
+      {
+       "image": "kodak-04-girl-red-hat.png",
+       "original": 637432,
+       "compressed": 196646,
+       "outcome": "hit",
+       "score": 82.308,
+       "at": 7187
+      },
+      {
+       "image": "kodak-13-mountain-stream.png",
+       "original": 822712,
+       "compressed": 289712,
+       "outcome": "hit",
+       "score": 86.318,
+       "at": 7446
+      },
+      {
+       "image": "kodak-05-motocross.png",
+       "original": 785610,
+       "compressed": 242126,
+       "outcome": "hit",
+       "score": 80.459,
+       "at": 7449
+      },
+      {
+       "image": "citrus-fruits.jpg",
+       "original": 655755,
+       "compressed": 300798,
+       "outcome": "hit",
+       "score": 70.293,
+       "at": 7550
+      },
+      {
+       "image": "kodak-20-propeller-plane.png",
+       "original": 492462,
+       "compressed": 141375,
+       "outcome": "hit",
+       "score": 85.614,
+       "at": 7689
+      },
+      {
+       "image": "kodak-22-red-barn.png",
+       "original": 701970,
+       "compressed": 226274,
+       "outcome": "hit",
+       "score": 82.041,
+       "at": 7716
+      },
+      {
+       "image": "culex-pipiens-diagram-en-1280.png",
+       "original": 485645,
+       "compressed": 126359,
+       "outcome": "hit",
+       "score": 88.99,
+       "at": 7758
+      },
+      {
+       "image": "houston-skyline.jpg",
+       "original": 819835,
+       "compressed": 502060,
+       "outcome": "hit",
+       "score": 70.412,
+       "at": 7881
+      },
+      {
+       "image": "kodak-23-parrots.png",
+       "original": 557596,
+       "compressed": 153459,
+       "outcome": "hit",
+       "score": 72.611,
+       "at": 8092
+      },
+      {
+       "image": "digestive-system-diagram-en-1280.png",
+       "original": 527872,
+       "compressed": 130951,
+       "outcome": "hit",
+       "score": 82.836,
+       "at": 8266
+      },
+      {
+       "image": "flagellum-base-diagram-en-1280.png",
+       "original": 224788,
+       "compressed": 71888,
+       "outcome": "hit",
+       "score": 81.913,
+       "at": 8585
+      },
+      {
+       "image": "grand-teton-winter.jpg",
+       "original": 4336826,
+       "compressed": 1079880,
+       "outcome": "hit",
+       "score": 70.584,
+       "at": 8624
+      },
+      {
+       "image": "entamoeba-histolytica-life-cycle-en-1280.png",
+       "original": 524626,
+       "compressed": 131759,
+       "outcome": "hit",
+       "score": 77.24,
+       "at": 8707
+      },
+      {
+       "image": "endomembrane-system-diagram-en-1280.png",
+       "original": 295410,
+       "compressed": 72592,
+       "outcome": "hit",
+       "score": 84.702,
+       "at": 8820
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

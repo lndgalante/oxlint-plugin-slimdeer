@@ -380,7 +380,7 @@ test("with -o, a copy bigger than a shrink below quality 80 gets the review of t
   const before = hashes(dir, ["mosaic.png"]);
   const run = slimdeer(dir, "mosaic.png", "-o", "out.webp");
   assert.equal(run.status, 0, run.stderr);
-  assert.match(run.stdout, /^mosaic\.png → out\.webp: .*, quality 77\/100: looks close, .*; shrunk as PNG at the same quality: \S+ kB, smaller than this WebP\n$/);
+  assert.match(run.stdout, /^mosaic\.png → out\.webp: .*, quality 79\/100: looks close, .*; shrunk as PNG at the same quality: \S+ kB, smaller than this WebP\n$/);
   // a warning below 80 gives the page first too, as someone fixing the lint may read only that
   assert.equal(run.stderr, [
     "slimdeer: to see mosaic.png shrunk in place first (below quality 80), run: npx oxlint-plugin-slimdeer --review mosaic.png --min-saved-bytes 0 --min-saved-percent 0",
@@ -392,7 +392,7 @@ test("with -o, a copy bigger than a shrink below quality 80 gets the review of t
   const review = slimdeer(dir, "--review", "mosaic.png", "--min-saved-bytes", "0", "--min-saved-percent", "0");
   assert.equal(review.status, 0, review.stderr);
   // the original's size depends on the zlib Node was built with, so only the shape is pinned
-  assert.match(review.stdout, /^slimdeer: 1 image could be 1\.\d kB smaller \(3\.\d kB → 2\.0 kB, 4\d% smaller\)\. Images unchanged\.$/m);
+  assert.match(review.stdout, /^slimdeer: 1 image could be 2\.\d kB smaller \([56]\.\d kB → 3\.\d kB, [34]\d% smaller\)\. Images unchanged\.$/m);
   assert.match(review.stdout, /^slimdeer: the page that compares it before and after: file:/m);
   assert.deepEqual(hashes(dir, ["mosaic.png"]), before);
 });

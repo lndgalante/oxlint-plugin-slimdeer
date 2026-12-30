@@ -75,12 +75,12 @@ test("--flagged shrinks only the bytes the lint measured, checked again when an 
   writeFileSync(file, other);
   const replies = [];
   await pool([{ size: other.length, peak: peakOf(other), message: { file, target: undefined, out: file, lint } }], { done: (job, reply) => replies.push(reply) });
-  assert.deepEqual(replies, [{ error: "changed since the last lint here; left as is (lint again to check it)" }]);
-  assert.throws(() => shrink(file, file, undefined, lint), { message: "changed since the last lint here; left as is (lint again to check it)" });
+  assert.deepEqual(replies, [{ error: "changed since the last lint here, or another version of the plugin made that lint; left as is (lint again to check it)" }]);
+  assert.throws(() => shrink(file, file, undefined, lint), { message: "changed since the last lint here, or another version of the plugin made that lint; left as is (lint again to check it)" });
   assert.deepEqual(readFileSync(file), other);
   // the bytes it measured are shrunk
   writeFileSync(file, measured);
-  assert.match(shrink(file, file, undefined, lint).text, /^35 kB → 8\.9 kB /);
+  assert.match(shrink(file, file, undefined, lint).text, /^35 kB → 9\.0 kB /);
 });
 
 test("an engine measures an image as WebP or AVIF, and writes a hit where it's asked to", async () => {

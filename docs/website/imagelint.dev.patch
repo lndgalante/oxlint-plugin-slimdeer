@@ -163,7 +163,8 @@
 -                <p>Measures only the PNG and JPEG files added or modified in a pull request and writes a Markdown savings table to the GitHub job summary.</p>
 +                <p>Save this workflow and open a PR that changes a PNG or JPEG. The diff and job summary show potential savings. Findings leave the check green. Incomplete checks still fail. No project install, write access or PR comments required.</p>
                </div>
-               <p class="measured">lndgalante/oxlint-plugin-slimdeer@v0</p>
+-              <p class="measured">lndgalante/oxlint-plugin-slimdeer@v0</p>
++              <p class="measured">lndgalante/oxlint-plugin-slimdeer@v1</p>
              </div>
              <div class="panel-code">
                <div class="code-head">
@@ -194,7 +195,7 @@
 +        with:
 +          fetch-depth: 0
 +          persist-credentials: false
-+      - uses: lndgalante/oxlint-plugin-slimdeer@v0
++      - uses: lndgalante/oxlint-plugin-slimdeer@v1
 +        with:
 +          target: "90"
 +          fail-on-findings: "false"</code></pre>

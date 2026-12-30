@@ -308,20 +308,20 @@ export function tight(seed = 1) {
   return Buffer.concat([SIGNATURE, chunk("IHDR", fields), chunk("PLTE", palette), chunk("IDAT", deflateSync(raw, { level: 9 })), chunk("IEND", Buffer.alloc(0))]);
 }
 
-// Dim 2 × 2 tiles. At automatic quality their lossy PNG scores below
+// Tiles of 2 × 2 in 1,000 colors. At automatic quality their lossy PNG scores below
 // 80, and WebP beats the original by a little less than the PNG does.
 export function mosaic() {
   const fields = Buffer.alloc(13);
-  fields.writeUInt32BE(80, 0);
-  fields.writeUInt32BE(80, 4);
+  fields.writeUInt32BE(96, 0);
+  fields.writeUInt32BE(96, 4);
   fields.set([8, 2], 8);
   let state = 7;
-  const cells = Array.from({ length: 40 * 40 }, () => (state = (Math.imul(state, 1103515245) + 12345) & 0x7fffffff) % 400);
-  const raw = Buffer.alloc(241 * 80);
-  for (let y = 0; y < 80; y++) {
-    for (let x = 0; x < 80; x++) {
-      const color = cells[(y >> 1) * 40 + (x >> 1)];
-      raw.set([(color % 16) * 2, ((color >> 4) % 16) * 2, (color >> 8) * 4], y * 241 + 1 + x * 3);
+  const cells = Array.from({ length: 48 * 48 }, () => (state = (Math.imul(state, 1103515245) + 12345) & 0x7fffffff) % 1000);
+  const raw = Buffer.alloc(289 * 96);
+  for (let y = 0; y < 96; y++) {
+    for (let x = 0; x < 96; x++) {
+      const color = cells[(y >> 1) * 48 + (x >> 1)];
+      raw.set([(color % 16) * 4, ((color >> 4) % 16) * 4, (color >> 8) * 8], y * 289 + 1 + x * 3);
     }
   }
   return Buffer.concat([SIGNATURE, chunk("IHDR", fields), chunk("IDAT", deflateSync(raw, { level: 9 })), chunk("IEND", Buffer.alloc(0))]);

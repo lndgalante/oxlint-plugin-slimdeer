@@ -119,6 +119,17 @@ export function separateScans(bytes) {
   return frame?.[5] === 3 && colors < 3 && [7, 10, 13].some((i) => (frame[i] & 15) > 1);
 }
 
+/**
+ * Whether a JPEG samples a color more finely across than its first component, the brightness.
+ * slimdeer's decoder leaves black lines in such a picture, and its score compares the same misreading.
+ */
+export function coarseBrightness(bytes) {
+  if (kind(bytes) !== "jpeg") return false;
+  const frame = [...jpegSegments(bytes)].find(({ marker }) => marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker))?.data;
+  if (frame?.[5] !== 3 || frame.length < 15) return false;
+  return [10, 13].some((i) => frame[i] >> 4 > frame[7] >> 4);
+}
+
 /** Why slimdeer would not take this file, or null if it would. */
 export function unsupported(bytes) {
   const type = kind(bytes);
@@ -130,6 +141,7 @@ export function unsupported(bytes) {
   // slimdeer's JPEG decoder only handles 1- and 3-component images, not 4-component CMYK/YCCK
   if (type === "jpeg" && jpegFrame(bytes)[2] === 4) return "a CMYK JPEG (convert it to RGB)";
   if (type === "jpeg" && separateScans(bytes)) return "a JPEG with its colors in separate scans, which slimdeer misreads (save it again as a progressive JPEG)";
+  if (type === "jpeg" && coarseBrightness(bytes)) return "a JPEG with finer colors than brightness, which slimdeer misreads (save it again as 4:2:0 or 4:4:4)";
   // slimdeer writes these as palette PNGs and keeps the gray profile, which a palette PNG can't use,
   // so browsers can show them darker. Until slimdeer keeps them gray, they're left alone.
   if (type === "png" && (bytes[25] === 0 || bytes[25] === 4) && pngChunk(bytes, "iCCP")) return "a grayscale PNG with a color profile (slimdeer's output can look darker)";

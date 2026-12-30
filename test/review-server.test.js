@@ -328,7 +328,7 @@ test("the CLI serves the selected WebP bytes and applies them only to the review
   const file = join(dir, path);
   const copy = join(dir, "src/assets/crystal-ball.webp");
   const original = readFileSync(file);
-  const child = spawn(process.execPath, [join(plugin, "bin/slimdeer.js"), "--review", "--serve", "--format", "webp", "--target", "85", "--jobs", "1"], { cwd: dir });
+  const child = spawn(process.execPath, [join(plugin, "bin/slimdeer.js"), "--review", "--serve", "--format", "webp", "--target", "87", "--jobs", "1"], { cwd: dir });
   t.after(() => { if (child.exitCode === null) child.kill(); });
   let log = "";
   child.stderr.on("data", (chunk) => { log += chunk; });
@@ -345,7 +345,7 @@ test("the CLI serves the selected WebP bytes and applies them only to the review
   const srv = { port: Number(url.port), entry: url.pathname };
   const html = (await ask(srv, srv.entry)).body.toString();
   srv.token = data(html).serve.token;
-  assert.equal(data(html).images[0].target, 85);
+  assert.equal(data(html).images[0].target, 87);
   const changed = await post(srv, "/api/target", { index: 0, target: "auto" });
   assert.equal(changed.status, 200, changed.body.toString());
   const { after, compressed } = json(changed);

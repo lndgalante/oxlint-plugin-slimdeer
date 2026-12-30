@@ -13,12 +13,12 @@ const MOVED = "the engine output changed. Inspect the file, score and size befor
 const rows = [
   ["public/photo.jpg", undefined, "e3bb624ba8c1e18d38573a7e57d41ee74ce2bd856364878db05147b122bd6816", "hit", 75.541],
   ["public/photo.jpg", 80, "fc2e0e1eb76e815344c4d8ee0f3463c86c3031b324acb44648cc5258c8714494", "hit", 80.211],
-  ["public/hero.png", undefined, "8a6a961d206552359fe219af2840b56b57215d46c9e2a34db12d4f9d3e643d59", "hit", 86.097],
+  ["public/hero.png", undefined, "9cf7fea3a3ecc457b9f759d495baf83e983a13cd605b30ac671106c2ede0c4a3", "hit", 86.508],
   ["public/hero.png", 80, "272ceb981182fa34e21da7a1dc43e483594a4f8ada2741598f1cab9459803030", "hit", 80.826],
   ["public/unused-fire.png", undefined, "c3d1e5db2a2babe17204548a67462b2a043b34131f14dcc82016983b4278588b", "hit", 90.441],
   ["public/unused-fire.png", 80, "7b4419fa7eb67a998301915a28d9063a676afb96c5d992fd72fbd3a5adfc6544", "hit", 85.801],
-  ["src/assets/crystal-ball.png", undefined, "b9c90f55b1917dac7b95adf489b771b25be1979fd53c6cfe6857a2b71b3e8aff", "hit", 85.851],
-  ["src/assets/crystal-ball.png", 80, "621811470ba62d30534098b378af27f306f0643c56410377e9cf488dca811d33", "hit", 81.167],
+  ["src/assets/crystal-ball.png", undefined, "86addf07ffe2cc858cfb468dd09da72de5a453414b69235f8013f92c7b89a3b3", "hit", 86.045],
+  ["src/assets/crystal-ball.png", 80, "5e4e7670bc46affb45ea9879e0577f0edae4cbf907b0ed2bc756f6bdacd1b9e3", "hit", 80.167],
   ["src/assets/diagram.png", undefined, "4cc6e0cd27edc51845ddc14ee106f64cec58f0c32d48cfcef0f308bdd5278261", "hit", 90.277],
   ["src/assets/diagram.png", 80, "40a501dd2c276d9739c12c73f1bcf019bb7677cbad0d7f2e14752c0c01427b24", "hit", 83.088],
   ["src/assets/heart.png", undefined, "68da7c6dc7d9c0456174f2575abe8f8abd52cde7a4017700579519173a8a4a34", "original", 100],
@@ -28,7 +28,7 @@ const rows = [
 test("the cache's identity is the one these rows were recorded under", () => {
   const { outputIdentity } = JSON.parse(readFileSync(new URL("../engine/provenance.json", import.meta.url), "utf8"));
   assert.equal(outputIdentity, ENGINE, "engine/provenance.json's outputIdentity and ENGINE in src/cache.js name the same output");
-  assert.equal(ENGINE, "d061dc67b70a5a43", MOVED);
+  assert.equal(ENGINE, "046c4ae5ffa7b008", MOVED);
 });
 
 for (const [image, target, sha, outcome, score] of rows) {

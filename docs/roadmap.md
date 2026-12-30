@@ -1,28 +1,31 @@
-# Roadmap to 1.0.0
+# What 1.x keeps stable, and what comes next
 
-`oxlint-plugin-slimdeer` is in the `0.7.x` series. The CLI JSON contract (`--check --json`, `"schema": 1`), rule options, cache layout, and safety guarantees are already designed for production use, while a few upstream milestones remain before tagging `1.0.0`.
+1.0.0 came out on December 30, 2026. From here on, a change that breaks your setup waits for 2.0.0.
 
-We're also testing whether teams keep the check enabled after their first cleanup. Five independent maintainers can try it on image pull requests for 30 days and report which changes they shipped. [Join the maintainer pilot](showcase.md#try-the-check-for-30-days)
+## What stays the same through 1.x
 
-[Try the workflow on one screenshot](check-screenshots-in-pull-requests.md). The [pilot](pilot.md) tracks whether reviewers reach a comparison, open the right page and merge a second fix. Keep file savings separate from measured network savings and count a team's additional repositories separately.
+- **`--check --json` (`schema: 1`):** no documented field is removed, renamed, or changed in type or meaning. New fields can appear.
+- **The rule's options and settings**, the command's flags and exit codes, the [GitHub Action](ci.md)'s inputs, and the [API](api.md#stability).
+- **Image safety:** linting, `--check`, and `--review` never modify images. In-place shrinks first copy any image Git cannot restore into `node_modules/.cache/slimdeer/originals`. Atomic writes prevent truncated files.
+- **No install scripts and no uploads:** everything runs locally in WebAssembly.
+- **The old name:** `settings.pngdeer` and the image marks from `oxlint-plugin-pngdeer` keep working. Disable comments need the new rule name, unless your config [keeps the old one](migration.md#moving-from-oxlint-plugin-pngdeer).
 
-## What 1.0.0 waits on
+## What can change in a 1.x release
 
-1. **oxlint JS plugins reaching stability:** oxlint's `jsPlugins` API is currently alpha and not covered by semver. `1.0.0` tracks a stable `jsPlugins` contract (and tracks upstream memory improvements such as [oxc#20331](https://github.com/oxc-project/oxc/issues/20331)).
-2. **Engine compatibility.** Continue testing Blood against the reference engine and public image sets. The flat JPEG and transparent fade regressions are covered. Outstanding format work includes grayscale PNGs with color profiles and converting PNGs with eXIf rotation.
-3. **Retiring migration shims.** Review the old package name compatibility layer in `src/compat.js` for 1.0.0.
-4. **WebAssembly size.** Track both compiled modules and the packed plugin. Any smaller build must pass the same reproducibility, image and quality checks.
+- **Results.** A better search or codec can change an image's size, score and warnings, and then images are measured again once. The release notes say so when it happens. To choose when that hits your CI, pin the version and [commit the cache](ci.md#5-caching-in-ci).
+- **Support for oxlint.** oxlint's JS plugins are [still alpha and not covered by semver](https://oxc.rs/docs/guide/usage/linter/js-plugins.html), so an oxlint update can break any JS plugin, this one included. Pin oxlint's version. Fixes for new oxlint versions ship in 1.x. ESLint 9 and 10, the command and the Action don't depend on that API.
+- **Words.** Messages, the review page and the job summary are for people. Read the JSON or the exit code in scripts.
 
-## Stability guarantees today
+## What we're working on
 
-- **`--check --json` (`schema: 1`):** no documented field is removed, renamed, or changed in type or meaning without incrementing `schema` and noting it on the first line of the release notes.
-- **Image safety:** linting, `--check`, and `--review` never modify images; in-place shrinks copy any image git cannot restore into `node_modules/.cache/slimdeer/originals` first; atomic writes prevent truncated files.
-- **Zero install scripts, zero network uploads:** everything runs locally in WebAssembly.
+1. **More image kinds.** Grayscale PNGs with a color profile, and PNGs that EXIF rotates when converting to WebP or AVIF, are still left out.
+2. **A smaller package.** The two WebAssembly modules are about 5 MB unpacked. A smaller build must pass the same image, quality and reproducibility checks.
+3. **oxlint's memory use.** We follow [oxc#20331](https://github.com/oxc-project/oxc/issues/20331), which can make any JS plugin run out of memory on some small Linux machines.
+4. **Whether teams keep it on.** Five independent maintainers can try the check on image pull requests for 30 days and report which changes they shipped. [Join the maintainer pilot](showcase.md#try-the-check-for-30-days), or [try the workflow on one screenshot](check-screenshots-in-pull-requests.md). The [pilot guide](pilot.md) says what it measures.
 
-## Explicit non-goals (protecting scope)
+## What we won't add
 
-To keep the plugin fast, zero-dependency, and predictable, we intentionally do **not** plan to add:
 - Image resizing or cropping (dimensions always stay intact).
 - SVG or GIF optimization (dedicated tools like SVGO already do this well).
 - Lossy re-encoding of images that are already WebP or AVIF.
-- Multi-platform native binary matrices (`napi-rs`) unless real-world adoption shows WASM speed is a hard blocker.
+- Native binaries for each platform, unless WebAssembly's speed turns out to block people.

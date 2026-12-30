@@ -45,7 +45,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: lndgalante/oxlint-plugin-slimdeer@v0
+      - uses: lndgalante/oxlint-plugin-slimdeer@v1
         with:
           target: "90"
           fail-on-findings: "false"
@@ -55,18 +55,19 @@ Look for the annotation on the diff and open **Actions → Image review → Summ
 
 ## Read a real result in 30 seconds
 
-Here is the savings table from running `node ../bin/slimdeer.js --check --github --target 90` inside this repository's `example/` folder. Three of six files qualified, saving a potential 223,670 bytes.
+Here is the savings table from running `node ../bin/slimdeer.js --check --github --target 90` inside this repository's `example/` folder. Four of six files qualified, saving a potential 236,525 bytes.
 
 | Image | Now | After | Saves | Quality |
 | --- | ---: | ---: | ---: | ---: |
-| [`src/assets/diagram.png`](../example/src/assets/diagram.png) | 248 kB | 71 kB | 177 kB | 91 |
+| [`src/assets/diagram.png`](../example/src/assets/diagram.png) | 248 kB | 62 kB | 186 kB | 90 |
 | [`public/photo.jpg`](../example/public/photo.jpg) | 235 kB | 193 kB | 42 kB | 90 |
-| [`public/unused-fire.png`](../example/public/unused-fire.png) | 13 kB | 7.5 kB | 5.1 kB | 90 |
+| [`public/unused-fire.png`](../example/public/unused-fire.png) | 13 kB | 8.1 kB | 4.5 kB | 90 |
+| [`src/assets/crystal-ball.png`](../example/src/assets/crystal-ball.png) | 35 kB | 31 kB | 4.2 kB | lossless |
 
-The [30-second walkthrough](https://lndgalante.github.io/oxlint-plugin-slimdeer/videos/screenshot-review.mp4) shows these results and the actual preview, with on-screen text and no audio. Video compression can change fine details. Use the local comparison to judge quality.
+The [30-second walkthrough](https://lndgalante.github.io/oxlint-plugin-slimdeer/videos/screenshot-review.mp4) shows this check and the actual preview in an earlier version, so its numbers differ. It has on-screen text and no audio. Video compression can change fine details. Use the local comparison to judge quality.
 
 1. **Pick a file.** Start with the largest saving. The [diagram](../example/src/assets/diagram.png) has tiny labels and fine lines.
-2. **Check the small print.** In this checkout run `node bin/slimdeer.js --review example/src/assets/diagram.png --target 90 --open`. Compare the 247,698-byte original with the 71,079-byte preview at 100%. For a transparent diagram, choose **White** behind the image to read dark labels. These are local file sizes. A site that re-encodes images may deliver different bytes.
+2. **Check the small print.** In this checkout run `node bin/slimdeer.js --review example/src/assets/diagram.png --target 90 --open`. Compare the 247,698-byte original with the 61,876-byte preview at 100%. For a transparent diagram, choose **White** behind the image to read dark labels. These are local file sizes. A site that re-encodes images may deliver different bytes.
 3. **Keep the original when needed.** The [509,372-byte hero](../example/public/hero.png) missed 90, so it stays out of this list. The hosted demo uses Auto and includes it. Leave the originals alone until you choose a result.
 
 On your own PR, work on the contributor branch with the same files. Commit or back up originals before any lossy write. Select only the cards you approve and copy the **whole** command from the local review page. Run your site and check the labels at their rendered size. Include the before and after sizes in your PR.

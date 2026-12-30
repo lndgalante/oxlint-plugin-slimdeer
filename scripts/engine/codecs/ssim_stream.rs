@@ -112,6 +112,7 @@ const M01: f32 = 1.0 - 0.078 - 0.30;
 const M02: f32 = 0.078;
 const M10: f32 = 0.23;
 const M11: f32 = 1.0 - 0.078 - 0.23;
+#[cfg(not(target_arch = "wasm32"))] // M02 here
 const M12: f32 = 0.078;
 const M20: f32 = 0.243_422_69;
 const M21: f32 = 0.204_767_45;
@@ -223,6 +224,7 @@ fn fma_f32(a: f32, b: f32, c: f32) -> f32 {
     (a as f64 * b as f64 + c as f64) as f32
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 #[inline]
 fn cube_root_and_add_scalar(x: f32) -> f32 {
     const K_EXP_BIAS: i32 = 0x5480_0000;
@@ -249,8 +251,15 @@ fn cube_root_and_add_scalar(x: f32) -> f32 {
     fma_f32(r2, xa, NEG_CBRT_BIAS)
 }
 
+/// One pixel, through the same packed operations as a row (see `demote_pair`).
+#[cfg(target_arch = "wasm32")]
+fn linear_rgb_to_xyb(r: f32, g: f32, b: f32) -> [f32; 3] {
+    unsafe { linear_rgb_to_xyb_v128(f32x4_splat(r), f32x4_splat(g), f32x4_splat(b)).map(|v| f32x4_extract_lane::<0>(v)) }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 #[inline]
-fn linear_rgb_to_xyb_scalar(r: f32, g: f32, b: f32) -> [f32; 3] {
+fn linear_rgb_to_xyb(r: f32, g: f32, b: f32) -> [f32; 3] {
     let m0 = cube_root_and_add_scalar(fma_f32(M00, r, fma_f32(M01, g, fma_f32(M02, b, BIAS))));
     let m1 = cube_root_and_add_scalar(fma_f32(M10, r, fma_f32(M11, g, fma_f32(M12, b, BIAS))));
     let m2 = cube_root_and_add_scalar(fma_f32(M20, r, fma_f32(M21, g, fma_f32(M22, b, BIAS))));
@@ -274,7 +283,7 @@ unsafe fn cube_root_3ch_v128(v0: v128, v1: v128, v2: v128) -> (v128, v128, v128)
 
     macro_rules! init_ch {
         ($v:expr) => {{
-            let xa = f32x4_pmax(zero_f, $v);
+            let xa = f32x4_pmax($v, zero_f);
             let neg_xa_3 = f32x4_neg(f32x4_mul(k1_3_f, xa));
             let is_zero = i32x4_eq(xa, zero_f);
             let m2 = i32x4_sub(k_exp_bias, i32x4_mul(i32x4_shr(xa, 23), k_exp_mul));
@@ -354,25 +363,60 @@ unsafe fn fma_v128(a: v128, b: v128, c: v128) -> v128 {
     i32x4_shuffle::<0, 1, 4, 5>(lo, hi)
 }
 
+/// Four linear RGB pixels to positive XYB.
+#[cfg(target_arch = "wasm32")]
+#[inline(always)]
+unsafe fn linear_rgb_to_xyb_v128(rv: v128, gv: v128, bv: v128) -> [v128; 3] {
+    let m00 = f64x2_splat(M00 as f64);
+    let m01 = f64x2_splat(M01 as f64);
+    let m02 = f64x2_splat(M02 as f64);
+    let m10 = f64x2_splat(M10 as f64);
+    let m11 = f64x2_splat(M11 as f64);
+    let m20 = f64x2_splat(M20 as f64);
+    let m21 = f64x2_splat(M21 as f64);
+    let m22 = f64x2_splat(M22 as f64);
+    let bias = f64x2_splat(BIAS as f64);
+    let half = f32x4_splat(0.5);
+    let c14 = f32x4_splat(14.0);
+    let c042 = f32x4_splat(0.42);
+    let c001 = f32x4_splat(0.01);
+    let c055 = f32x4_splat(0.55);
+
+    let r_lo = f64x2_promote_low_f32x4(rv);
+    let g_lo = f64x2_promote_low_f32x4(gv);
+    let b_lo = f64x2_promote_low_f32x4(bv);
+    // M02 == M12 == 0.078: share `fma(M02, b, BIAS)` across channels 0 and 1.
+    let mb01_lo = fma_d2(m02, b_lo, bias);
+    let t0_lo = fma_d2_to_f32(m00, r_lo, fma_d2(m01, g_lo, mb01_lo));
+    let t1_lo = fma_d2_to_f32(m10, r_lo, fma_d2(m11, g_lo, mb01_lo));
+    let t2_lo = fma_d2_to_f32(m20, r_lo, fma_d2(m21, g_lo, fma_d2(m22, b_lo, bias)));
+
+    let r_hi = f64x2_promote_low_f32x4(i32x4_shuffle::<2, 3, 2, 3>(rv, rv));
+    let g_hi = f64x2_promote_low_f32x4(i32x4_shuffle::<2, 3, 2, 3>(gv, gv));
+    let b_hi = f64x2_promote_low_f32x4(i32x4_shuffle::<2, 3, 2, 3>(bv, bv));
+    let mb01_hi = fma_d2(m02, b_hi, bias);
+    let t0_hi = fma_d2_to_f32(m00, r_hi, fma_d2(m01, g_hi, mb01_hi));
+    let t1_hi = fma_d2_to_f32(m10, r_hi, fma_d2(m11, g_hi, mb01_hi));
+    let t2_hi = fma_d2_to_f32(m20, r_hi, fma_d2(m21, g_hi, fma_d2(m22, b_hi, bias)));
+
+    let (c0, c1, c2) = cube_root_3ch_v128(
+        i32x4_shuffle::<0, 1, 4, 5>(t0_lo, t0_hi),
+        i32x4_shuffle::<0, 1, 4, 5>(t1_lo, t1_hi),
+        i32x4_shuffle::<0, 1, 4, 5>(t2_lo, t2_hi),
+    );
+
+    let x = f32x4_mul(half, f32x4_sub(c0, c1));
+    let y = f32x4_mul(half, f32x4_add(c0, c1));
+    let ox = f32x4_add(f32x4_mul(x, c14), c042);
+    let oy = f32x4_add(y, c001);
+    let ob = f32x4_add(f32x4_sub(c2, y), c055);
+    [ox, oy, ob]
+}
+
 /// Convert one linear RGB row (`w` pixels) into positive XYB written at `dst[c][PAD..PAD+w]`.
 fn lin_row_to_xyb(lin: &[&[f32]; 3], dst: [&mut [f32]; 3], w: usize) {
     #[cfg(target_arch = "wasm32")]
     unsafe {
-        let m00 = f64x2_splat(M00 as f64);
-        let m01 = f64x2_splat(M01 as f64);
-        let m02 = f64x2_splat(M02 as f64);
-        let m10 = f64x2_splat(M10 as f64);
-        let m11 = f64x2_splat(M11 as f64);
-        let m20 = f64x2_splat(M20 as f64);
-        let m21 = f64x2_splat(M21 as f64);
-        let m22 = f64x2_splat(M22 as f64);
-        let bias = f64x2_splat(BIAS as f64);
-        let half = f32x4_splat(0.5);
-        let c14 = f32x4_splat(14.0);
-        let c042 = f32x4_splat(0.42);
-        let c001 = f32x4_splat(0.01);
-        let c055 = f32x4_splat(0.55);
-
         let r_ptr = lin[0].as_ptr();
         let g_ptr = lin[1].as_ptr();
         let b_ptr = lin[2].as_ptr();
@@ -403,35 +447,7 @@ fn lin_row_to_xyb(lin: &[&[f32]; 3], dst: [&mut [f32]; 3], w: usize) {
                 continue;
             }
 
-            let r_lo = f64x2_promote_low_f32x4(rv);
-            let g_lo = f64x2_promote_low_f32x4(gv);
-            let b_lo = f64x2_promote_low_f32x4(bv);
-            // M02 == M12 == 0.078: share `fma(M02, b, BIAS)` across channels 0 and 1.
-            let mb01_lo = fma_d2(m02, b_lo, bias);
-            let t0_lo = fma_d2_to_f32(m00, r_lo, fma_d2(m01, g_lo, mb01_lo));
-            let t1_lo = fma_d2_to_f32(m10, r_lo, fma_d2(m11, g_lo, mb01_lo));
-            let t2_lo = fma_d2_to_f32(m20, r_lo, fma_d2(m21, g_lo, fma_d2(m22, b_lo, bias)));
-
-            let r_hi = f64x2_promote_low_f32x4(i32x4_shuffle::<2, 3, 2, 3>(rv, rv));
-            let g_hi = f64x2_promote_low_f32x4(i32x4_shuffle::<2, 3, 2, 3>(gv, gv));
-            let b_hi = f64x2_promote_low_f32x4(i32x4_shuffle::<2, 3, 2, 3>(bv, bv));
-            let mb01_hi = fma_d2(m02, b_hi, bias);
-            let t0_hi = fma_d2_to_f32(m00, r_hi, fma_d2(m01, g_hi, mb01_hi));
-            let t1_hi = fma_d2_to_f32(m10, r_hi, fma_d2(m11, g_hi, mb01_hi));
-            let t2_hi = fma_d2_to_f32(m20, r_hi, fma_d2(m21, g_hi, fma_d2(m22, b_hi, bias)));
-
-            let (c0, c1, c2) = cube_root_3ch_v128(
-                i32x4_shuffle::<0, 1, 4, 5>(t0_lo, t0_hi),
-                i32x4_shuffle::<0, 1, 4, 5>(t1_lo, t1_hi),
-                i32x4_shuffle::<0, 1, 4, 5>(t2_lo, t2_hi),
-            );
-
-            let x = f32x4_mul(half, f32x4_sub(c0, c1));
-            let y = f32x4_mul(half, f32x4_add(c0, c1));
-            let ox = f32x4_add(f32x4_mul(x, c14), c042);
-            let oy = f32x4_add(y, c001);
-            let ob = f32x4_add(f32x4_sub(c2, y), c055);
-
+            let [ox, oy, ob] = linear_rgb_to_xyb_v128(rv, gv, bv);
             v128_store(x_ptr.add(i) as *mut v128, ox);
             v128_store(y_ptr.add(i) as *mut v128, oy);
             v128_store(bb_ptr.add(i) as *mut v128, ob);
@@ -439,7 +455,7 @@ fn lin_row_to_xyb(lin: &[&[f32]; 3], dst: [&mut [f32]; 3], w: usize) {
             i += 4;
         }
         while i < w {
-            let p = linear_rgb_to_xyb_scalar(lin[0][i], lin[1][i], lin[2][i]);
+            let p = linear_rgb_to_xyb(lin[0][i], lin[1][i], lin[2][i]);
             dst[0][PAD + i] = p[0];
             dst[1][PAD + i] = p[1];
             dst[2][PAD + i] = p[2];
@@ -449,7 +465,7 @@ fn lin_row_to_xyb(lin: &[&[f32]; 3], dst: [&mut [f32]; 3], w: usize) {
     #[cfg(not(target_arch = "wasm32"))]
     {
         for i in 0..w {
-            let p = linear_rgb_to_xyb_scalar(lin[0][i], lin[1][i], lin[2][i]);
+            let p = linear_rgb_to_xyb(lin[0][i], lin[1][i], lin[2][i]);
             dst[0][PAD + i] = p[0];
             dst[1][PAD + i] = p[1];
             dst[2][PAD + i] = p[2];
@@ -598,28 +614,40 @@ fn gauss_coeffs_1_5() -> GaussCoeffs {
     GaussCoeffs { n2, neg_d1, mul_in, mul_prev, mul_prev2 }
 }
 
+/// Round two `f64` lanes to `f32`, always as one packed instruction. Averaging a value with itself
+/// returns it, and hides the rounding from LLVM. Without it LLVM merges neighbouring conversions and
+/// then splits them into scalar ones, which are slower, and which Rosetta 2 (x64 Node on Apple
+/// silicon) gets wrong: it takes `cvtss2sd x`, `movhlps x`, `cvtsd2ss x` for a round trip and drops
+/// it, although `movhlps` put another value in `x`. The wrong scores called ruined images perfect.
+#[cfg(target_arch = "wasm32")]
+#[inline(always)]
+unsafe fn demote_pair(x: v128) -> v128 {
+    let y = f32x4_demote_f64x2_zero(x);
+    u8x16_avgr(y, y)
+}
+
 #[cfg(target_arch = "wasm32")]
 #[inline(always)]
 unsafe fn fma_d2(a: v128, b: v128, c: v128) -> v128 {
-    f64x2_promote_low_f32x4(f32x4_demote_f64x2_zero(f64x2_add(f64x2_mul(a, b), c)))
+    f64x2_promote_low_f32x4(demote_pair(f64x2_add(f64x2_mul(a, b), c)))
 }
 
 #[cfg(target_arch = "wasm32")]
 #[inline(always)]
 unsafe fn mul_f32_d2(a: v128, b: v128) -> v128 {
-    f64x2_promote_low_f32x4(f32x4_demote_f64x2_zero(f64x2_mul(a, b)))
+    f64x2_promote_low_f32x4(demote_pair(f64x2_mul(a, b)))
 }
 
 #[cfg(target_arch = "wasm32")]
 #[inline(always)]
 unsafe fn fma_d2_to_f32(a: v128, b: v128, c: v128) -> v128 {
-    f32x4_demote_f64x2_zero(f64x2_add(f64x2_mul(a, b), c))
+    demote_pair(f64x2_add(f64x2_mul(a, b), c))
 }
 
 #[cfg(target_arch = "wasm32")]
 #[inline(always)]
 unsafe fn fms_d2(a: v128, b: v128, c: v128) -> v128 {
-    f64x2_promote_low_f32x4(f32x4_demote_f64x2_zero(f64x2_sub(f64x2_mul(a, b), c)))
+    f64x2_promote_low_f32x4(demote_pair(f64x2_sub(f64x2_mul(a, b), c)))
 }
 
 /// Horizontal FastGaussian across 2 rows in parallel (`f64x2`), matching `fast-ssim2`'s
@@ -703,8 +731,8 @@ unsafe fn horiz_blur_2rows<const HAS_B: bool>(
     // and Oscillator 0 (~19 regs) each fit comfortably inside 32 SIMD registers without spilling.
     let fast_end = w_i - 7;
     if n < fast_end {
-        let mut q0_f = f32x4_demote_f64x2_zero(q0);
-        let mut q1_f = f32x4_demote_f64x2_zero(q1);
+        let mut q0_f = demote_pair(q0);
+        let mut q1_f = demote_pair(q1);
         let mi0_01_f = f32x4(gc.mul_in[0][0] as f32, gc.mul_in[0][0] as f32, gc.mul_in[0][1] as f32, gc.mul_in[0][1] as f32);
         let mi0_23_f = f32x4(gc.mul_in[0][2] as f32, gc.mul_in[0][2] as f32, gc.mul_in[0][3] as f32, gc.mul_in[0][3] as f32);
         let mi0_0 = n2_0;
@@ -947,10 +975,10 @@ unsafe fn horiz_blur_4rows_exact<const HAS_B: bool, const WRITE_FOURTH: bool>(
 
     let fast_end = w_i - 7;
     if n < fast_end {
-        let mut q0a_f = f32x4_demote_f64x2_zero(q0a);
-        let mut q0b_f = f32x4_demote_f64x2_zero(q0b);
-        let mut q1a_f = f32x4_demote_f64x2_zero(q1a);
-        let mut q1b_f = f32x4_demote_f64x2_zero(q1b);
+        let mut q0a_f = demote_pair(q0a);
+        let mut q0b_f = demote_pair(q0b);
+        let mut q1a_f = demote_pair(q1a);
+        let mut q1b_f = demote_pair(q1b);
 
         let mi0_01_f = f32x4(gc.mul_in[0][0] as f32, gc.mul_in[0][0] as f32, gc.mul_in[0][1] as f32, gc.mul_in[0][1] as f32);
         let mi0_23_f = f32x4(gc.mul_in[0][2] as f32, gc.mul_in[0][2] as f32, gc.mul_in[0][3] as f32, gc.mul_in[0][3] as f32);
@@ -1308,7 +1336,7 @@ impl VertBlur {
 
                 let p2 = v128_load(s0.add(8) as *const v128);
                 let q2 = v128_load(s0.add(10) as *const v128);
-                let y2_lo_f = f32x4_demote_f64x2_zero(f64x2_sub(f64x2_mul(n2_2, sum_lo), q2));
+                let y2_lo_f = demote_pair(f64x2_sub(f64x2_mul(n2_2, sum_lo), q2));
                 v128_store(s0.add(8) as *mut v128, f64x2_promote_low_f32x4(y2_lo_f));
                 v128_store(s0.add(10) as *mut v128, p2);
 
@@ -1328,7 +1356,7 @@ impl VertBlur {
 
                 let p2 = v128_load(s1.add(8) as *const v128);
                 let q2 = v128_load(s1.add(10) as *const v128);
-                let y2_hi_f = f32x4_demote_f64x2_zero(f64x2_sub(f64x2_mul(n2_2, sum_hi), q2));
+                let y2_hi_f = demote_pair(f64x2_sub(f64x2_mul(n2_2, sum_hi), q2));
                 v128_store(s1.add(8) as *mut v128, f64x2_promote_low_f32x4(y2_hi_f));
                 v128_store(s1.add(10) as *mut v128, p2);
 
@@ -1438,8 +1466,8 @@ impl VertBlur {
                         q1a = p1a; p1a = f64x2_promote_low_f32x4(y1a);
                         q1b = p1b; p1b = f64x2_promote_low_f32x4(y1b);
 
-                        let y2a = f32x4_demote_f64x2_zero(f64x2_sub(f64x2_mul(n2_2, sa), q2a));
-                        let y2b = f32x4_demote_f64x2_zero(f64x2_sub(f64x2_mul(n2_2, sb), q2b));
+                        let y2a = demote_pair(f64x2_sub(f64x2_mul(n2_2, sa), q2a));
+                        let y2b = demote_pair(f64x2_sub(f64x2_mul(n2_2, sb), q2b));
                         q2a = p2a; p2a = f64x2_promote_low_f32x4(y2a);
                         q2b = p2b; p2b = f64x2_promote_low_f32x4(y2b);
 
@@ -1648,8 +1676,8 @@ fn accumulate_maps_row_dyn(
 
                 let q_lo = f64x2_promote_low_f32x4(q);
                 let q_hi = f64x2_promote_low_f32x4(i32x4_shuffle::<2, 3, 2, 3>(q, q));
-                let d_lo = f64x2_pmax(zero_d, f64x2_sub(one_d, q_lo));
-                let d_hi = f64x2_pmax(zero_d, f64x2_sub(one_d, q_hi));
+                let d_lo = f64x2_pmax(f64x2_sub(one_d, q_lo), zero_d);
+                let d_hi = f64x2_pmax(f64x2_sub(one_d, q_hi), zero_d);
                 if mask.ssim_l1 {
                     v_ss0 = f64x2_add(v_ss0, f64x2_add(d_lo, d_hi));
                 }
@@ -1675,8 +1703,8 @@ fn accumulate_maps_row_dyn(
                 let d1_hi = f64x2_sub(f64x2_div(f64x2_add(one_d, a2_hi), f64x2_add(one_d, a1_hi)), one_d);
 
                 if mask.art_l1 || mask.art_l4 {
-                    let art_lo = f64x2_pmax(zero_d, d1_lo);
-                    let art_hi = f64x2_pmax(zero_d, d1_hi);
+                    let art_lo = f64x2_pmax(d1_lo, zero_d);
+                    let art_hi = f64x2_pmax(d1_hi, zero_d);
                     if mask.art_l1 {
                         v_ea0 = f64x2_add(v_ea0, f64x2_add(art_lo, art_hi));
                     }
@@ -1687,8 +1715,8 @@ fn accumulate_maps_row_dyn(
                     }
                 }
                 if mask.det_l1 || mask.det_l4 {
-                    let det_lo = f64x2_pmax(zero_d, f64x2_neg(d1_lo));
-                    let det_hi = f64x2_pmax(zero_d, f64x2_neg(d1_hi));
+                    let det_lo = f64x2_pmax(f64x2_neg(d1_lo), zero_d);
+                    let det_hi = f64x2_pmax(f64x2_neg(d1_hi), zero_d);
                     if mask.det_l1 {
                         v_ed0 = f64x2_add(v_ed0, f64x2_add(det_lo, det_hi));
                     }
@@ -1724,7 +1752,7 @@ fn accumulate_maps_row_dyn(
             let num_s = 2.0 * (s12[x] - mu12) + K_C2;
             let denom_s = (s11[x] - mu11) + (s22[x] - mu22) + K_C2;
             let q = num_m * num_s / denom_s;
-            let d = (1.0 - q as f64).max(0.0);
+            let d = floor_zero(1.0 - q as f64);
             if mask.ssim_l1 {
                 ss0 += d;
             }
@@ -1737,7 +1765,7 @@ fn accumulate_maps_row_dyn(
             let den = 1.0 + (img1[x] - mu1).abs() as f64;
             let d1 = num / den - 1.0;
             if mask.art_l1 || mask.art_l4 {
-                let art = d1.max(0.0);
+                let art = floor_zero(d1);
                 if mask.art_l1 {
                     ea0 += art;
                 }
@@ -1746,7 +1774,7 @@ fn accumulate_maps_row_dyn(
                 }
             }
             if mask.det_l1 || mask.det_l4 {
-                let det = (-d1).max(0.0);
+                let det = floor_zero(-d1);
                 if mask.det_l1 {
                     ed0 += det;
                 }
@@ -2020,8 +2048,8 @@ fn accumulate_maps_row_cached_dyn(
                     let d1_hi = f64x2_sub(f64x2_div(f64x2_add(one_d, a2_hi), f64x2_add(one_d, a1_hi)), one_d);
 
                     if mask.art_l1 || mask.art_l4 {
-                        let art_lo = f64x2_pmax(zero_d, d1_lo);
-                        let art_hi = f64x2_pmax(zero_d, d1_hi);
+                        let art_lo = f64x2_pmax(d1_lo, zero_d);
+                        let art_hi = f64x2_pmax(d1_hi, zero_d);
                         if mask.art_l1 {
                             v_ea0 = f64x2_add(v_ea0, f64x2_add(art_lo, art_hi));
                         }
@@ -2032,8 +2060,8 @@ fn accumulate_maps_row_cached_dyn(
                         }
                     }
                     if mask.det_l1 || mask.det_l4 {
-                        let det_lo = f64x2_pmax(zero_d, f64x2_neg(d1_lo));
-                        let det_hi = f64x2_pmax(zero_d, f64x2_neg(d1_hi));
+                        let det_lo = f64x2_pmax(f64x2_neg(d1_lo), zero_d);
+                        let det_hi = f64x2_pmax(f64x2_neg(d1_hi), zero_d);
                         if mask.det_l1 {
                             v_ed0 = f64x2_add(v_ed0, f64x2_add(det_lo, det_hi));
                         }
@@ -2056,12 +2084,12 @@ fn accumulate_maps_row_cached_dyn(
             for x in start..w {
                 let d1 = (1.0 + (img2[x] - m2[x]).abs() as f64) / (1.0 + a1_row[x] as f64) - 1.0;
                 if mask.art_l1 || mask.art_l4 {
-                    let art = d1.max(0.0);
+                    let art = floor_zero(d1);
                     if mask.art_l1 { ea0 += art; }
                     if mask.art_l4 { ea1 += to4(art); }
                 }
                 if mask.det_l1 || mask.det_l4 {
-                    let det = (-d1).max(0.0);
+                    let det = floor_zero(-d1);
                     if mask.det_l1 { ed0 += det; }
                     if mask.det_l4 { ed1 += to4(det); }
                 }
@@ -2114,8 +2142,8 @@ fn accumulate_maps_row_cached_dyn(
 
                         let q_lo = f64x2_promote_low_f32x4(q);
                         let q_hi = f64x2_promote_low_f32x4(i32x4_shuffle::<2, 3, 2, 3>(q, q));
-                        let d_lo = f64x2_pmax(zero_d, f64x2_sub(one_d, q_lo));
-                        let d_hi = f64x2_pmax(zero_d, f64x2_sub(one_d, q_hi));
+                        let d_lo = f64x2_pmax(f64x2_sub(one_d, q_lo), zero_d);
+                        let d_hi = f64x2_pmax(f64x2_sub(one_d, q_hi), zero_d);
                         if mask.ssim_l1 {
                             v_ss0 = f64x2_add(v_ss0, f64x2_add(d_lo, d_hi));
                         }
@@ -2141,8 +2169,8 @@ fn accumulate_maps_row_cached_dyn(
                         let d1_hi = f64x2_sub(f64x2_div(f64x2_add(one_d, a2_hi), f64x2_add(one_d, a1_hi)), one_d);
 
                         if mask.art_l1 || mask.art_l4 {
-                            let art_lo = f64x2_pmax(zero_d, d1_lo);
-                            let art_hi = f64x2_pmax(zero_d, d1_hi);
+                            let art_lo = f64x2_pmax(d1_lo, zero_d);
+                            let art_hi = f64x2_pmax(d1_hi, zero_d);
                             if mask.art_l1 {
                                 v_ea0 = f64x2_add(v_ea0, f64x2_add(art_lo, art_hi));
                             }
@@ -2153,8 +2181,8 @@ fn accumulate_maps_row_cached_dyn(
                             }
                         }
                         if mask.det_l1 || mask.det_l4 {
-                            let det_lo = f64x2_pmax(zero_d, f64x2_neg(d1_lo));
-                            let det_hi = f64x2_pmax(zero_d, f64x2_neg(d1_hi));
+                            let det_lo = f64x2_pmax(f64x2_neg(d1_lo), zero_d);
+                            let det_hi = f64x2_pmax(f64x2_neg(d1_hi), zero_d);
                             if mask.det_l1 {
                                 v_ed0 = f64x2_add(v_ed0, f64x2_add(det_lo, det_hi));
                             }
@@ -2188,19 +2216,19 @@ fn accumulate_maps_row_cached_dyn(
                     let num_s = 2.0 * (s12[x] - mu12) + K_C2;
                     let denom_s = v1[x] + (s22[x] - mu22) + K_C2;
                     let q = num_m * num_s / denom_s;
-                    let d = (1.0 - q as f64).max(0.0);
+                    let d = floor_zero(1.0 - q as f64);
                     if mask.ssim_l1 { ss0 += d; }
                     if mask.ssim_l4 { ss1 += to4(d); }
                 }
                 if need_edge {
                     let d1 = (1.0 + (img2[x] - mu2).abs() as f64) / (1.0 + (img1[x] - mu1).abs() as f64) - 1.0;
                     if mask.art_l1 || mask.art_l4 {
-                        let art = d1.max(0.0);
+                        let art = floor_zero(d1);
                         if mask.art_l1 { ea0 += art; }
                         if mask.art_l4 { ea1 += to4(art); }
                     }
                     if mask.det_l1 || mask.det_l4 {
-                        let det = (-d1).max(0.0);
+                        let det = floor_zero(-d1);
                         if mask.det_l1 { ed0 += det; }
                         if mask.det_l4 { ed1 += to4(det); }
                     }
@@ -2705,9 +2733,9 @@ impl Workspace {
                     w,
                 );
             } else {
-                // Scale 5 has channel 1 inactive; convert scalar into active channels only.
+                // Scale 5 has channel 1 inactive; convert one pixel at a time into active channels only.
                 for i in 0..w {
-                    let p = linear_rgb_to_xyb_scalar(self.lin1[s][0][i], self.lin1[s][1][i], self.lin1[s][2][i]);
+                    let p = linear_rgb_to_xyb(self.lin1[s][0][i], self.lin1[s][1][i], self.lin1[s][2][i]);
                     if !r0.is_empty() { r0[slot_off + PAD + i] = p[0]; }
                     if !r1.is_empty() { r1[slot_off + PAD + i] = p[1]; }
                     if !r2.is_empty() { r2[slot_off + PAD + i] = p[2]; }
@@ -2729,7 +2757,7 @@ impl Workspace {
                 );
             } else {
                 for i in 0..w {
-                    let p = linear_rgb_to_xyb_scalar(self.lin2[s][0][i], self.lin2[s][1][i], self.lin2[s][2][i]);
+                    let p = linear_rgb_to_xyb(self.lin2[s][0][i], self.lin2[s][1][i], self.lin2[s][2][i]);
                     if !r0.is_empty() { r0[slot_off + PAD + i] = p[0]; }
                     if !r1.is_empty() { r1[slot_off + PAD + i] = p[1]; }
                     if !r2.is_empty() { r2[slot_off + PAD + i] = p[2]; }
@@ -2808,10 +2836,12 @@ impl Workspace {
         let ssim = 2.326_765_642_916_932 * ssim
             - 0.020_884_521_182_843_837 * ssim * ssim
             + 6.248_496_625_763_138e-05 * ssim * ssim * ssim;
-        if ssim > 0.0 {
-            100.0 - 10.0 * libm::pow(ssim, 0.627_633_646_783_138_7)
-        } else {
+        // A sum of weighted absolute values: zero means no difference at all, and anything that isn't a
+        // number has to stay one, never a perfect score.
+        if ssim == 0.0 {
             100.0
+        } else {
+            100.0 - 10.0 * libm::pow(ssim, 0.627_633_646_783_138_7)
         }
     }
 }
@@ -2842,7 +2872,7 @@ impl SideLut {
                 let mut xyb = [[0.0f32; 3]; 256];
                 for v in 0..256 {
                     let l = LINEAR_LUT_U8[v];
-                    xyb[v] = linear_rgb_to_xyb_scalar(l, l, l);
+                    xyb[v] = linear_rgb_to_xyb(l, l, l);
                 }
                 SideLut::Gray { xyb }
             }
@@ -2874,7 +2904,7 @@ impl SideLut {
                         ]
                     };
                     lin[i] = l;
-                    xyb[i] = linear_rgb_to_xyb_scalar(l[0], l[1], l[2]);
+                    xyb[i] = linear_rgb_to_xyb(l[0], l[1], l[2]);
                 }
                 SideLut::Indexed { lin, xyb }
             }
@@ -3143,6 +3173,53 @@ fn score_pass(
     ws.finish_score(mode)
 }
 
+/// `x`, or zero if it's negative. NaN stays NaN, as in `f64x2_pmax(x, zero)`, where `f64::max` or
+/// `f64x2_pmax(zero, x)` would make it zero: no difference.
+#[inline(always)]
+fn floor_zero(x: f64) -> f64 {
+    if x < 0.0 {
+        0.0
+    } else {
+        x
+    }
+}
+
+/// The lower of two scores, or NaN if either is (`f64::min` would drop it).
+pub(crate) fn lower(a: f64, b: f64) -> f64 {
+    if a < b || a.is_nan() {
+        a
+    } else {
+        b
+    }
+}
+
+/// A small fixed comparison through the packed code above, over opaque and blended pixels, while the
+/// reference cache is built and once it is read back. The host (src/blood.js) knows the result, and
+/// uses no score on a machine that computes another.
+pub(crate) fn self_check() -> f64 {
+    const W: usize = 43;
+    const H: usize = 24;
+    let mut noise = 7u32;
+    let source: Vec<RGBA> = (0..W * H)
+        .map(|i| {
+            let (x, y) = (i % W, i / W);
+            noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            RGBA { r: (x * 5) as u8, g: (y * 10) as u8, b: (noise >> 24) as u8, a: (255 - x * y / 8) as u8 }
+        })
+        .collect();
+    let palette: Vec<RGBA> = (0..8).map(|i| RGBA { r: 28 * i, g: 32 * i, b: 128, a: 255 }).collect();
+    let indices: Vec<u8> = source.iter().map(|p| p.g >> 5).collect();
+    let (src, dst) = (ImageInput::Rgba(&source), ImageInput::Indexed { palette: &palette, indices: &indices });
+    let mut ws = Workspace::new(W, H);
+    let mut total = 0.0;
+    for bg in [None, Some(0.1)] {
+        let mut cache = PassRefCache::new(&ws);
+        total += score_pass(&mut ws, src, dst, W, H, 1, bg, &mut RefMode::Build(&mut cache));
+        total += score_pass(&mut ws, src, dst, W, H, 1, bg, &mut RefMode::Cached(&cache));
+    }
+    total
+}
+
 /// Score `dst` against `src` at original dimensions `(ow, oh)` using SSIMULACRA2.
 /// Applies small-image enlargement (`SMALL_SIDE = 256`, factor `1..=8`), sub-8px
 /// reflect-padding, and dual-background (`0.1` / `0.9`) alpha compositing.
@@ -3163,7 +3240,7 @@ pub(crate) fn score_pair(
     if src.has_alpha() || dst.has_alpha() {
         let lo = score_pass(&mut ws, src, dst, ow, oh, factor, Some(0.1), &mut mode);
         let hi = score_pass(&mut ws, src, dst, ow, oh, factor, Some(0.9), &mut mode);
-        Ok(lo.min(hi))
+        Ok(lower(lo, hi))
     } else {
         Ok(score_pass(&mut ws, src, dst, ow, oh, factor, None, &mut mode))
     }
@@ -3200,7 +3277,7 @@ impl RefSlot {
             return if has_alpha {
                 let lo = score_pass(ws, src, dst, ow, oh, factor, Some(0.1), &mut mode);
                 let hi = score_pass(ws, src, dst, ow, oh, factor, Some(0.9), &mut mode);
-                lo.min(hi)
+                lower(lo, hi)
             } else {
                 score_pass(ws, src, dst, ow, oh, factor, None, &mut mode)
             };
@@ -3226,7 +3303,7 @@ impl RefSlot {
         if has_alpha {
             let lo = run_pass(&mut self.passes[0], ws, Some(0.1));
             let hi = run_pass(&mut self.passes[1], ws, Some(0.9));
-            lo.min(hi)
+            lower(lo, hi)
         } else {
             run_pass(&mut self.passes[0], ws, None)
         }
@@ -3303,7 +3380,7 @@ impl Scratch {
         if src.has_alpha() || dst.has_alpha() {
             let lo = score_pass(&mut self.ws, src, dst, self.ow, self.oh, self.factor, Some(0.1), &mut mode);
             let hi = score_pass(&mut self.ws, src, dst, self.ow, self.oh, self.factor, Some(0.9), &mut mode);
-            lo.min(hi)
+            lower(lo, hi)
         } else {
             score_pass(&mut self.ws, src, dst, self.ow, self.oh, self.factor, None, &mut mode)
         }

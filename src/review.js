@@ -57,7 +57,7 @@ export async function review(inputs, { cwd = process.cwd(), target, minSavedByte
   }
   const options = { cwd, target, minSavedBytes, minSavedPercent, exclude, cacheDir: customCacheDir, again, staged, ...(since !== undefined && { since }), ...(filterPaths !== undefined && { filterPaths }), ...(previewDir && { previewDir }), ...(format && { format }), ...(jobs !== undefined && { jobs }), ...(source !== undefined && { source }) };
   // an image changed since the lint isn't the one it flagged (flagged.js): neither measured nor shown
-  const changed = (flagged ?? []).filter((image) => image.changed).map(({ file }) => ({ file, path: pathFrom(cwd, file), message: "changed since the last lint here; lint again to check it" }));
+  const changed = (flagged ?? []).filter((image) => image.changed).map(({ file }) => ({ file, path: pathFrom(cwd, file), message: "changed since the last lint here, or another version of the plugin made that lint; lint again to check it" }));
   const lists = flagged ? await measureFlagged(flagged.filter((image) => !image.changed), options) : [{ inputs, settings: options, result: await measureAll(inputs, { ...options, index: snapshot, missing, review: true }) }];
   if (format) checkCopyNames(lists.map(({ result }) => result));
   for (const list of lists) list.result = listing(list.result);

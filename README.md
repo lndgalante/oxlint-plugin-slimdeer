@@ -35,18 +35,18 @@ npx oxlint-plugin-slimdeer --review --open
 
 Add `--serve` to change the quality and apply selected changes in the browser. For editor warnings, preview the setup with `npx oxlint-plugin-slimdeer --init`. Add `--write` when you're ready to configure the linter. This project maintains its own compression search in [Blood](https://blood-lang.org/) and uses the codecs and perceptual scoring from [HeyDeer's slimdeer](https://github.com/heydeer/slimdeer).
 
-![The command's review page in a browser: public/hero.png, an arcade stick, split by a divider into before (509 kB) and after (151 kB), with "Quality 87/100: looks the same side by side" and Fit, 100% and 200% buttons. The bar at the bottom says "5 of 5 images ticked: could save 723 kB (1.0 MB → 317 kB, 70% smaller)" above the command that shrinks them and a Copy button](https://raw.githubusercontent.com/lndgalante/oxlint-plugin-slimdeer/main/docs/images/review.png)
+![The command's review page in a browser: public/hero.png, an arcade stick, split by a divider into before (509 kB) and after (119 kB), with "Quality 87/100: looks the same side by side", a "Hold for before" button, and Fit, 100% and 200% buttons. The bar at the bottom says "5 of 5 images ticked: could save 758 kB (1.0 MB → 283 kB, 73% smaller)" above the command that shrinks them and a Copy button](https://raw.githubusercontent.com/lndgalante/oxlint-plugin-slimdeer/main/docs/images/review.png)
 
 [**imagelint.dev →**](https://imagelint.dev) · [**Try the full 5-image interactive review page →**](https://lndgalante.github.io/oxlint-plugin-slimdeer/) (drag the divider, zoom to 200%, or hold `Space` to flicker on this repository's example images).
 
-Here’s part of the [terminal report](#check-without-a-linter) for the example app.
+Here’s part of the [terminal report](#check-without-a-linter) for the example app. The pictures of the editor and the pull request are from an earlier version, so they show other sizes.
 
 ```
 …
 public/photo.jpg: could be 64% smaller (235 kB → 85 kB, quality 76/100: looks close, with differences you might spot side by side)
 src/assets/diagram.png: could be 75% smaller (248 kB → 62 kB, quality 90/100: looks identical)
-public/hero.png: could be 77% smaller (509 kB → 115 kB, quality 86/100: looks the same side by side)
-slimdeer: 5 images could be 761 kB smaller (1.0 MB → 279 kB, 73% smaller). Images unchanged.
+public/hero.png: could be 77% smaller (509 kB → 119 kB, quality 87/100: looks the same side by side)
+slimdeer: 5 images could be 758 kB smaller (1.0 MB → 283 kB, 73% smaller). Images unchanged.
 ```
 
 **Maintain a documentation site?** [Try the read-only check for 30 days](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/showcase.md#try-the-check-for-30-days) and tell us which screenshots you actually changed.
@@ -57,7 +57,7 @@ The score is [SSIMULACRA2](https://github.com/cloudinary/ssimulacra2), a percept
 - **Using ESLint?** ESLint 9 and 10 run the same rule, without oxlint ([quick start](#quick-start-with-eslint)).
 - **Shrinking is lossy, so commit first.** An image git can't restore is copied to `node_modules/.cache/slimdeer/originals` first, with a line that says how to put it back. File names and formats stay the same, so no code changes.
 - **On your local review page**, drag the divider or hold `Space` / **Hold for before** to flicker, untick any image to keep as it is (unticked images get a ready-to-paste `--target 90` retry command and `exclude` snippet), then run the command it gives. Outside CI, the page and the shrink reuse the files a lint or `--check` just made, so you don't wait for them twice.
-- **The first run** takes a few seconds per image (a full-size camera photo can take a minute or two), and later runs read the cache. In a big project, start with one folder, like `--review public`. The cache and the page go in `node_modules/.cache/slimdeer`. It needs Node 20.19+ or 22.12+.
+- **The first run** takes about a second per image on a recent laptop (a full-size camera photo can take ten), with one worker per core, up to eight. Later runs read the cache. In a big project, start with one folder, like `--review public`. The cache and the page go in `node_modules/.cache/slimdeer`. It needs Node 20.19+ or 22.12+.
 - **WebP or AVIF?** The command also writes copies in those formats, compared at the same quality scores ([WebP and AVIF](#webp-and-avif)).
 
 **Working through a coding agent?** Install [the project skill](#for-coding-agents) or paste this prompt for a read-only review.
@@ -66,7 +66,7 @@ The score is [SSIMULACRA2](https://github.com/cloudinary/ssimulacra2), a percept
 Check this project's images with oxlint-plugin-slimdeer (lossy, runs on this machine,
 uploads nothing). Change no image.
 1. Run `npx --yes oxlint-plugin-slimdeer --check --json`. It can take a few seconds per
-   image. Exit code 1 means it lists images, not that it failed. If npx stops with
+   image on a slow machine. Exit code 1 means it lists images, not that it failed. If npx stops with
    EBADDEVENGINES, use `pnpm dlx` or `bunx` in place of `npx --yes`.
 2. Tell me the total and the biggest savings (up to 10): path, size now and after,
    quality score. Point out any that score below 80.
@@ -74,7 +74,7 @@ uploads nothing). Change no image.
    and stop.
 ```
 
-**In use:** [Kalia](https://kalia.app) reports about 370 images shrunk across 12 client repositories, from about 155 MB to about 74 MB by its own count, with product photos raised to `--target 85` ([showcase](#showcase)). Savings vary by image: on pinned copies of public repositories, `--check` flagged all 19 of the Vue docs' guide images (74% smaller in all, each scoring 89 or more) but only 2 of Starlight's 12 small portraits (7% smaller in all), in repository bytes ([the trials](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/bench/TRIALS.md)).
+**In use:** [Kalia](https://kalia.app) reports about 370 images shrunk across 12 client repositories, from about 155 MB to about 74 MB by its own count, with product photos raised to `--target 85` ([showcase](#showcase)). Savings vary by image: on pinned copies of public repositories, `--check` flagged all 19 of the Vue docs' guide images (72% smaller in all, each scoring 89 or more) but only 2 of Starlight's 12 small portraits (7% smaller in all), in repository bytes ([the trials](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/bench/TRIALS.md)).
 
 ## Why a lint rule
 
@@ -203,12 +203,12 @@ src/App.jsx:15:16: photo.jpg could be 64% smaller (235 kB → 85 kB) and look cl
 After the warnings, the rule sums them up, each image once, biggest saving first (here in `example/`, shortened):
 
 ```
-slimdeer: 4 flagged images could be 756 kB smaller in all (1.0 MB → 271 kB, 74% smaller):
+slimdeer: 4 flagged images could be 753 kB smaller in all (1.0 MB → 275 kB, 73% smaller):
   image                           now    after   saves  quality
-  public/hero.png              509 kB → 115 kB  394 kB       86
+  public/hero.png              509 kB → 119 kB  391 kB       87
   src/assets/diagram.png       248 kB →  62 kB  186 kB       90
   public/photo.jpg             235 kB →  85 kB  150 kB       76
-  src/assets/crystal-ball.png   35 kB → 8.9 kB   27 kB       86
+  src/assets/crystal-ball.png   35 kB → 9.0 kB   26 kB       86
 …
 slimdeer: to see the 4 flagged images before and after on one page first (1 below quality 80), run: npx oxlint-plugin-slimdeer --review --flagged --lint-id …
 slimdeer: to shrink the 4 flagged images in place (lossy, so commit first), run: npx oxlint-plugin-slimdeer --flagged --lint-id …
@@ -233,7 +233,7 @@ npx oxlint-plugin-slimdeer --check --format webp           # which images are wo
 npx oxlint-plugin-slimdeer --format webp public/hero.png   # write public/hero.webp
 ```
 
-On this repository’s example app, three of five images cleared the extra savings thresholds. At matched quality they totaled 118 kB as WebP and 186 kB as PNG. Skip it where a framework or CDN already converts, and keep share images, icons and email images as PNG or JPEG. [WebP and AVIF guide](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/webp-avif.md)
+On this repository’s example app, three of five images cleared the extra savings thresholds. At matched quality they totaled 132 kB as WebP and 190 kB as PNG. Skip it where a framework or CDN already converts, and keep share images, icons and email images as PNG or JPEG. [WebP and AVIF guide](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/webp-avif.md)
 
 ## For coding agents
 
@@ -280,7 +280,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: lndgalante/oxlint-plugin-slimdeer@v0
+      - uses: lndgalante/oxlint-plugin-slimdeer@v1
         with:
           target: "90"
           fail-on-findings: "false"
@@ -312,7 +312,7 @@ With ESLint's recommended config, set the rule again in a config object after it
 - **Is it lossless?** No. Each warning shows the SSIMULACRA2 score, how close the result looks to the original out of 100. For photos and screenshots with small text, try `"target": 90`.
 - **Does it resize images?** No. Only the file gets smaller.
 - **Does it help behind `next/image`, Astro's `<Image>` or an image CDN?** Less: they re-encode images anyway, and the warning says so. Images served as committed count fully.
-- **How slow is the first run?** A few seconds per image, one engine per core (8 at most); later runs read the cache.
+- **How slow is the first run?** An app with 35 images takes [about 3 seconds](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/bench/engines/README.md#the-engine-in-100) on an M3 Max, one engine per core (8 at most). Later runs read the cache.
 
 [More questions and answers](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/faq.md): TinyPNG and Squoosh, where it doesn't work, benchmarks, WebP and AVIF support.
 
@@ -321,7 +321,7 @@ With ESLint's recommended config, set the rule again in a config object after it
 - [Rule reference](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/rules/compressible-image.md): options, settings, ESLint setup, caching and exclusions.
 - [CLI reference](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/cli.md): `--check`, `--review`, `--staged`, `--since`, `--init`, undo, and the JSON.
 - [Programmatic API](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/api.md) for scripts and build steps requires 0.7.0 or later.
-- [CI and pull requests](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/ci.md), [frameworks](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/frameworks.md), [WebP and AVIF](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/webp-avif.md), [questions](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/faq.md) and the [roadmap to 1.0.0](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/roadmap.md).
+- [CI and pull requests](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/ci.md), [frameworks](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/frameworks.md), [WebP and AVIF](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/webp-avif.md), [questions](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/faq.md) and [what 1.x keeps stable](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/roadmap.md).
 - Also: [CHANGELOG.md](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/CHANGELOG.md), [FINDINGS.md](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/FINDINGS.md) (design notes) and [CONTRIBUTING.md](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/CONTRIBUTING.md).
 
 Report problems with the engine, rule, or command in [this repository's issues](https://github.com/lndgalante/oxlint-plugin-slimdeer/issues). Include the package version, the command and a sample image you can share. Questions and ideas go to [Discussions](https://github.com/lndgalante/oxlint-plugin-slimdeer/discussions). Formerly named oxlint-plugin-pngdeer, until 0.5.0: [moving to the new name](https://github.com/lndgalante/oxlint-plugin-slimdeer/blob/main/docs/migration.md#moving-from-oxlint-plugin-pngdeer).

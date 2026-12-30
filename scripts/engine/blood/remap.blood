@@ -6,6 +6,11 @@ namespace deer
 // frames. Unchanged animation pixels reuse their previous frame's index.
 // Cache entries pack (stamp:4 << 60) | (dist:20 << 40) | (index:8 << 32) | key:32
 // so resetting between remaps is O(1) and nearest distance is cached for free.
+//
+// `fine` gives up bytes for accuracy: pixels no longer take a neighbor's entry
+// that is nearly as close, and no pixel carries more than FINE_CAP of error.
+priv const SMOOTHING: i32 = 40
+priv const FINE_CAP: i32 = 12
 @overflow(wrap)
 priv fn remap(
     data: [u32],
@@ -13,6 +18,7 @@ priv fn remap(
     height: u64,
     lut: Lookup,
     strength: i32,
+    fine: bool,
     flat: bool,
     all_opaque: bool,
     stamp: u32,
@@ -108,10 +114,10 @@ priv fn remap(
                     if left_idx == up {
                         if left_idx != index {
                             let ld = distance_packed(key, lut.packed[left_idx])
-                            if ld < dist + 40 { index = left_idx }
+                            if ld < dist + SMOOTHING { index = left_idx }
                         }
                     } else {
-                        let limit = dist + 40
+                        let limit = dist + SMOOTHING
                         let ld = if left_idx == index { dist } else { distance_packed(key, lut.packed[left_idx]) }
                         let ud = if up == index { dist } else { distance_packed(key, lut.packed[up]) }
                         if ld < limit || ud < limit {
@@ -142,7 +148,7 @@ priv fn remap(
     let v31 = std.simd.i32x4.splat(31i32)
 
     // Path B1: dithered opaque single-frame photo (no clear/alpha/frame/row checks inside inner loop).
-    if all_opaque && rows == height && height >= 2 {
+    if all_opaque && !fine && rows == height && height >= 2 {
         // Row 0: no incoming error from above, no neighbor run preference.
         let left_d = v0
         let partial = v0
@@ -340,10 +346,10 @@ priv fn remap(
                     if left_idx == up {
                         if left_idx != index {
                             let ld = distance_packed_rgb(key, lut.packed[left_idx])
-                            if ld < dist + 40 { index = left_idx }
+                            if ld < dist + SMOOTHING { index = left_idx }
                         }
                     } else {
-                        let limit = dist + 40
+                        let limit = dist + SMOOTHING
                         let ld = if left_idx == index { dist } else { distance_packed_rgb(key, lut.packed[left_idx]) }
                         let ud = if up == index { dist } else { distance_packed_rgb(key, lut.packed[up]) }
                         if ld < limit || ud < limit {
@@ -402,10 +408,10 @@ priv fn remap(
                 if left_idx == up {
                     if left_idx != index {
                         let ld = distance_packed_rgb(key, lut.packed[left_idx])
-                        if ld < dist + 40 { index = left_idx }
+                        if ld < dist + SMOOTHING { index = left_idx }
                     }
                 } else {
-                    let limit = dist + 40
+                    let limit = dist + SMOOTHING
                     let ld = if left_idx == index { dist } else { distance_packed_rgb(key, lut.packed[left_idx]) }
                     let ud = if up == index { dist } else { distance_packed_rgb(key, lut.packed[up]) }
                     if ld < limit || ud < limit {
@@ -423,6 +429,9 @@ priv fn remap(
     }
 
     // Path C: general dithered (translucent, flat, multi-frame APNG, or height == 1).
+    let slack = if fine { 0 } else { SMOOTHING }
+    let v_cap = std.simd.i32x4.splat(if fine { FINE_CAP } else { 255 })
+    let v_uncap = std.simd.i32x4.splat(if fine { -FINE_CAP } else { -255 })
     let v_alpha_mask = std.simd.i32x4.from_array([0i32, 0i32, 0i32, 255i32])
     for y: u64 in 0..rows {
         let row_off = y * width
@@ -466,7 +475,7 @@ priv fn remap(
             }
             let err = from_above + left_d * v7
             let prod = err * v_str
-            let adj = (prod + ((prod >> v31) & v255)) >> v8
+            let adj = std.simd.i32x4.min(std.simd.i32x4.max((prod + ((prod >> v31) & v255)) >> v8, v_uncap), v_cap)
             let f = feature_packed(rgba)
             let base_v = std.simd.i32x4.from_array([
                 (f & 255).to_i32(),
@@ -498,10 +507,10 @@ priv fn remap(
                 if left_idx == up {
                     if left_idx != index {
                         let ld = distance_packed(key, lut.packed[left_idx])
-                        if ld < dist + 40 { index = left_idx }
+                        if ld < dist + slack { index = left_idx }
                     }
                 } else {
-                    let limit = dist + 40
+                    let limit = dist + slack
                     let ld = if left_idx == index { dist } else { distance_packed(key, lut.packed[left_idx]) }
                     let ud = if up == index { dist } else { distance_packed(key, lut.packed[up]) }
                     if ld < limit || ud < limit {
@@ -555,6 +564,7 @@ priv fn remap_strip_chunk(
     strip_rows: u64,
     lut: Lookup,
     strength: i32,
+    fine: bool,
     flat: bool,
     all_opaque: bool,
     stamp: u32,
@@ -624,10 +634,10 @@ priv fn remap_strip_chunk(
                     if left_idx == up {
                         if left_idx != index {
                             let ld = if all_opaque { distance_packed_rgb(key, lut.packed[left_idx]) } else { distance_packed(key, lut.packed[left_idx]) }
-                            if ld < dist + 40 { index = left_idx }
+                            if ld < dist + SMOOTHING { index = left_idx }
                         }
                     } else {
-                        let limit = dist + 40
+                        let limit = dist + SMOOTHING
                         let ld = if left_idx == index { dist } else if all_opaque { distance_packed_rgb(key, lut.packed[left_idx]) } else { distance_packed(key, lut.packed[left_idx]) }
                         let ud = if up == index { dist } else if all_opaque { distance_packed_rgb(key, lut.packed[up]) } else { distance_packed(key, lut.packed[up]) }
                         if ld < limit || ud < limit {
@@ -662,7 +672,7 @@ priv fn remap_strip_chunk(
     let v31 = std.simd.i32x4.splat(31i32)
 
     // Opaque single-frame photo strip fast path (e.g. photo-macro, large photographic PNGs).
-    if all_opaque && !flat && !in_later_frame {
+    if all_opaque && !fine && !flat && !in_later_frame {
         for ly: u64 in 0..strip_rows {
             let y = y0 + ly
             let row_off = ly * width
@@ -708,10 +718,10 @@ priv fn remap_strip_chunk(
                     if left_idx == up {
                         if left_idx != index {
                             let ld = distance_packed_rgb(key, lut.packed[left_idx])
-                            if ld < dist + 40 { index = left_idx }
+                            if ld < dist + SMOOTHING { index = left_idx }
                         }
                     } else {
-                        let limit = dist + 40
+                        let limit = dist + SMOOTHING
                         let ld = if left_idx == index { dist } else { distance_packed_rgb(key, lut.packed[left_idx]) }
                         let ud = if up == index { dist } else { distance_packed_rgb(key, lut.packed[up]) }
                         if ld < limit || ud < limit {
@@ -736,6 +746,9 @@ priv fn remap_strip_chunk(
         return
     }
 
+    let slack = if fine { 0 } else { SMOOTHING }
+    let v_cap = std.simd.i32x4.splat(if fine { FINE_CAP } else { 255 })
+    let v_uncap = std.simd.i32x4.splat(if fine { -FINE_CAP } else { -255 })
     let v_alpha_mask = std.simd.i32x4.from_array([0i32, 0i32, 0i32, 255i32])
     for ly: u64 in 0..strip_rows {
         let y = y0 + ly
@@ -779,7 +792,7 @@ priv fn remap_strip_chunk(
             }
             let err = from_above + left_d * v7
             let prod = err * v_str
-            let adj = (prod + ((prod >> v31) & v255)) >> v8
+            let adj = std.simd.i32x4.min(std.simd.i32x4.max((prod + ((prod >> v31) & v255)) >> v8, v_uncap), v_cap)
             let f = if all_opaque { rgba } else { feature_packed(rgba) }
             let base_v = std.simd.i32x4.from_array([
                 (f & 255).to_i32(),
@@ -811,10 +824,10 @@ priv fn remap_strip_chunk(
                 if left_idx == up {
                     if left_idx != index {
                         let ld = distance_packed(key, lut.packed[left_idx])
-                        if ld < dist + 40 { index = left_idx }
+                        if ld < dist + slack { index = left_idx }
                     }
                 } else {
-                    let limit = dist + 40
+                    let limit = dist + slack
                     let ld = if left_idx == index { dist } else { distance_packed(key, lut.packed[left_idx]) }
                     let ud = if up == index { dist } else { distance_packed(key, lut.packed[up]) }
                     if ld < limit || ud < limit {

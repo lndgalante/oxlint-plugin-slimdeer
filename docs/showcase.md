@@ -6,7 +6,7 @@ These projects ran the rule or its command on their own images. Using them in a 
 
 Do you review screenshots for a documentation or marketing site? We're looking for five independent teams with at least two recent PNG or JPEG pull requests. The check works best when the site serves those files directly.
 
-For example, at quality 90 Slimdeer proposed a **71 kB** version of the [248 kB diagram](../example/src/assets/diagram.png) in this repository. The [hero image](../example/public/hero.png) missed that target and stayed out of the report. We want to know which suggestions you would actually merge.
+For example, at quality 90 Slimdeer proposes a **62 kB** version of the [248 kB diagram](../example/src/assets/diagram.png) in this repository. The [hero image](../example/public/hero.png) missed that target and stayed out of the report. We want to know which suggestions you would actually merge.
 
 [Join the 30-day pilot](https://github.com/lndgalante/oxlint-plugin-slimdeer/discussions/new?category=ideas&title=30-day%20image%20check%20pilot) with a short description of the site and how it serves images. The discussion is public. Leave out private paths, screenshots and customer details.
 

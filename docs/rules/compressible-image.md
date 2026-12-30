@@ -2,7 +2,7 @@
 
 Flags PNG and JPEG images on the lines that use them when the [Blood engine](../../engine/README.md) can save at least 4 KiB and 10% at the requested quality. Measurement runs locally in WebAssembly and uploads nothing.
 
-**Related guides:** [CLI Reference (`--check`, `--review`, `--config`, `--staged`, `--since`, `--jobs`, shrink, undo)](../cli.md) · [WebP and AVIF](../webp-avif.md) · [CI and Pull Requests](../ci.md) · [Upgrading and Migration](../migration.md) · [Roadmap to 1.0.0](../roadmap.md)
+**Related guides:** [CLI Reference (`--check`, `--review`, `--config`, `--staged`, `--since`, `--jobs`, shrink, undo)](../cli.md) · [WebP and AVIF](../webp-avif.md) · [CI and Pull Requests](../ci.md) · [Upgrading and Migration](../migration.md) · [Roadmap](../roadmap.md)
 
 [What it flags](#what-it-flags) · [No warnings?](#no-warnings) · [Options](#options) · [ESLint setup](#eslint-setup) · [Settings](#settings) · [The cache](#the-cache) · [What it skips](#what-it-skips) · [Turning it off](#turning-it-off) · [When not to use it](#when-not-to-use-it)
 
@@ -11,7 +11,7 @@ Flags PNG and JPEG images on the lines that use them when the [Blood engine](../
 Any string in JS or TS (and the script blocks of Vue, Svelte, and Astro files, Astro's frontmatter included) that names a local `.png`, `.apng`, `.jpg`, or `.jpeg` file as a whole path, in a `srcSet`, or in a CSS `url()`, when slimdeer can save at least 4 KiB (4096 bytes) and 10% of it:
 
 ```jsx
-import hero from "./hero.png"; // ⚠ hero.png could be 77% smaller (509 kB → 115 kB) …
+import hero from "./hero.png"; // ⚠ hero.png could be 77% smaller (509 kB → 119 kB) …
 const banner = new URL("./banner.jpg", import.meta.url); // ⚠ when banner.jpg could be smaller
 export const Logo = () => <img src="/logo.png" srcSet="/logo.png 1x, /logo@2x.png 2x" />; // ⚠ each file
 export const Avatar = () => <img srcSet="/me.jpg?v=2 1x, /me@2x.png?v=2 2x" />; // ⚠ each file, query and all
@@ -135,7 +135,7 @@ An exact local package import such as `"imports": { "#logo": "./src/logo.png" }`
 - Non-matching strings, remote URLs, and runtime expressions (silently).
 - In the project scan (`scan: "project"`) and the summary: hidden folders, `node_modules` and test snapshots, and build output, coverage and vendor folders (`dist`, `build`, `out`, `target`, `coverage`, `vendor`, `test-results`, `playwright-report`, `storybook-static`, `cypress`) in the project's own folder and its `public/`. Deeper, like `src/assets/vendor`, they are scanned.
 - Damaged images: a PNG or JPEG cut short, or one slimdeer can't read. `--check` names each one and exits `2`; the lint names those your code uses on stderr.
-- Images over 40 MP (30 MP total across frames for APNG), CMYK JPEGs, JPEGs that keep 4:2:0 colors in separate scans without being progressive (slimdeer misreads them), grayscale PNGs with a color profile ([slimdeer#12](https://github.com/heydeer/slimdeer/issues/12)), non-PNG/JPEG files, and Git LFS pointers (reported on stderr in CLI runs; `--check` exits `2`).
+- Images over 40 MP (30 MP total across frames for APNG), CMYK JPEGs, JPEGs that keep 4:2:0 colors in separate scans without being progressive or sample colors more finely than brightness (slimdeer misreads both; they are rare), grayscale PNGs with a color profile ([slimdeer#12](https://github.com/heydeer/slimdeer/issues/12)), non-PNG/JPEG files, and Git LFS pointers (reported on stderr in CLI runs; `--check` exits `2`).
 - Images the automatic quality floor (< 70) turns down.
 - Non-64-bit-little-endian platforms (where oxlint skips JS plugins).
 

@@ -22,258 +22,255 @@ priv const MISS: u32 = 2
 priv const EXACT: u32 = 3
 priv const LOSSLESS: u32 = 4
 
-// A shared palette serves every frame in an animation. A WebP copy
-// can also try these pixels in lossless mode, without going through PNG.
-priv fn indexed_search(data: [u32], width: u64, height: u64, requested: f64, floor: f64, webp: bool) -> (Best, f64) needs { Codec } {
-    let indices = Vec.filled(data.len, 0u8)
-    let palette: [u32; 256] = [0; 256]
-    let colors: [Color; 256] = [Color {}; 256]
-    let exact_count = exact(data, mut palette, mut indices)
-    let target = requested
-    let best = Best {}
-    if exact_count > 0 {
-        if target < 0.0 { target = 90.0 }
-        best = Best { bytes: Codec.encode(palette[..exact_count], indices), score: 100.0, outcome: EXACT }
-        Codec.save()
-    }
-    if exact_count == 0 || (exact_count > 4 && target < 100.0) {
-        let (points, clear, flat, opaque) = if exact_count != 0 {
-            indexed(palette[..exact_count], indices)
-        } else { histogram(data, false) }
-        let lut = Lookup {}
-        let cache = Vec.filled(131072, 0u64)
-        let errors = Vec.filled(width + 1, std.simd.i32x4.splat(0i32))
-        let stamp: u32 = 0
-        let strength: i32 = 0
-        let lo: u64 = 1
-        let maximum = std.num.clamp(points.len() + clear, 1, 256)
-        let hi: u64 = if exact_count > 0 { exact_count } else { maximum + 1 }
-        let low: f64 = 0.0
-        let high: f64 = 100.0
-        let limit: u64 = if exact_count > 0 { std.num.clamp(hi / 3, 2, hi - 1) } else { maximum }
-        for step: u64 in 0..5 {
-            let count = quantize(mut points, limit - clear, mut colors, mut palette, mut lut)
-            if clear != 0 {
-                palette[count] = 0
-                colors[count] = feature(0)
-                count += 1
-            }
-            build_lookup(colors[..count], mut lut)
-            // The cache maps RGBA features to (nearest index, distance) for
-            // the current palette, so it stays valid across dither strengths.
-            stamp += 1
-            if stamp > 15 {
-                for k: u64 in 0..cache.len() { cache[k] = 0u64 }
-                stamp = 1
-            }
-            // Try undithered flat art first. On photos try two diffusion
-            // strengths, and a stronger third one if neither reaches the
-            // target. Keep the best working strength for smaller palettes.
-            let full = exact_count == 0 && hi > maximum
-            let top: f64 = -1e9
-            for variant: u64 in 0..3 {
-                let d = if !full { strength } else if flat {
-                    [0i32, 12, 14][variant]
-                } else { [12i32, 8, 14][variant] }
-                remap(data, width, height, lut, d, flat, opaque, stamp, mut cache, mut errors, mut indices)
-                let score = Codec.score(palette[..count], indices)
-                if target < 0.0 { target = (score - 0.5).clamp(floor, 90.0) }
-                if score >= target || (!webp && score > best.score) {
-                    let length = Codec.encode(palette[..0], indices[..0])
-                    // A lossy palette must save another 5% to displace
-                    // the exact palette.
-                    let wins = best.outcome != EXACT || length.to_f64() < best.bytes.to_f64() * 0.95
-                    if wins && better(best, score, length, target) {
-                        best = Best { bytes: length, score, outcome: if score >= target { HIT } else { MISS } }
-                        Codec.save()
-                    }
-                }
-                if score >= target || score > top {
-                    top = score
-                    strength = d
-                }
-                if !full || (top >= target && (variant == 1 || flat)) { break }
-            }
-            // On flat art a tempered histogram can give too few entries
-            // to common shades along edges. If the full palette misses,
-            // try the actual frequencies once before falling back.
-            if step == 0 && full && flat && top < target && target < 100.0 {
-                let (actual, _, _, _) = histogram(data, true)
-                points = move actual
-                continue
-            }
-            if top >= target {
-                hi = limit
-                high = top
-            } else {
-                lo = limit
-                low = top
-            }
-            if hi > maximum || hi - lo <= 1 || high - target < (if webp { 0.01 } else { 0.2 }) { break }
-            // Predict from the quality margin until a miss brackets the
-            // target. Then interpolate strictly between the two bounds.
-            let guess = if lo == 1 {
-                let ratio = (100.0 - high) / (100.0 - target)
-                hi.to_f64() * (if flat { ratio.min(0.5) } else { ratio })
-            } else {
-                // Keep each probe in the inner 60% of the bracket so
-                // a steep or noisy score cannot stall at either end.
-                let fraction = (target - low) / (high - low)
-                lo.to_f64() + (hi - lo).to_f64() * fraction.clamp(0.2, 0.8)
-            }
-            limit = std.num.clamp((guess + 0.5).to_u64(), lo + 1, hi - 1)
-        }
-    }
-    (best, target)
+// Diffusion strengths go up to 16, which passes on all of the error. That one
+// also remaps in the `fine` way.
+priv const FINE: i32 = 16
+// How many points dithered flat art has to gain before it sets the target.
+priv const BANDING: f64 = 2.0
+
+// One palette search. A shared palette serves every frame in an animation.
+priv struct Search {
+    total: u64
+    width: u64
+    height: u64
+    // Pixels are resident when `rows` is 0. Otherwise they stream from the
+    // host this many rows at a time, which bounds this module's memory.
+    rows: u64 = 0
+    px: Vec<u32> = []
+    idx: Vec<u8> = []
+    prior_px: Vec<u32> = []
+    prior_idx: Vec<u8> = []
+    clear: u64 = 0
+    flat: bool = false
+    opaque: bool = false
+    palette: [u32; 256] = [0; 256]
+    colors: [Color; 256] = [Color {}; 256]
+    count: u64 = 0
+    lut: Lookup = Lookup {}
+    // Maps RGBA features to (nearest index, distance) for the palette named
+    // by `stamp`, so it stays valid across dither strengths.
+    cache: Vec<u64> = []
+    errors: Vec<simd<i32, 4>> = []
+    stamp: u32 = 0
+    webp: bool = false
+    target: f64 = 0.0
+    best: Best = Best {}
 }
 
-// Bounded strip search for large PNGs and APNGs so blood.wasm linear memory
-// stays strictly capped (~7-12 MiB) even at 30-40 MP.
-priv fn indexed_search_striped(total: u64, width: u64, height: u64, requested: f64, floor: f64, webp: bool) -> (Best, f64, Vec<u32>) needs { Codec } {
-    let cap: u64 = if total > 1048576 { 1048576 } else { std.num.clamp(width * 3, width, total) }
-    let max_rows = cap / width
-    let strip_cap = (if height < max_rows { height } else { max_rows }) * width
-    let buf_px = Vec.filled(strip_cap, 0u32)
-    let buf_idx = Vec.filled(width + strip_cap, 0u8)
-    let palette: [u32; 256] = [0; 256]
-    let colors: [Color; 256] = [Color {}; 256]
-    let empty_idx: [u8; 0] = []
-    let exact_count = exact_striped(total, width, height, cap, mut palette, mut buf_px, mut buf_idx)
-    let target = requested
-    let best = Best {}
-    if exact_count > 0 {
-        if target < 0.0 { target = 90.0 }
-        best = Best { bytes: Codec.encode(palette[..exact_count], empty_idx), score: 100.0, outcome: EXACT }
-        Codec.save()
+priv fn build_palette(mut s: Search, mut points: [Point], limit: u64) {
+    s.count = quantize(mut points, limit - s.clear, mut s.colors, mut s.palette, mut s.lut)
+    if s.clear != 0 {
+        s.palette[s.count] = 0
+        s.colors[s.count] = feature(0)
+        s.count += 1
     }
-    if exact_count == 0 || (exact_count > 4 && target < 100.0) {
-        let (points, clear, flat, opaque) = if exact_count != 0 {
-            indexed_striped(total, width, height, cap, palette[..exact_count], mut buf_idx)
-        } else {
-            histogram_striped(total, width, height, cap, false, mut buf_px)
+    build_lookup(s.colors[..s.count], mut s.lut)
+    s.stamp += 1
+    if s.stamp > 15 {
+        for k: u64 in 0..s.cache.len() { s.cache[k] = 0u64 }
+        s.stamp = 1
+    }
+}
+
+// Remap in row-aligned strips. Strips never span frames. `idx` starts with
+// the row above the strip.
+priv fn remap_strips(mut s: Search, strength: i32) needs { Codec } {
+    let width = s.width
+    let frame = width * s.height
+    let hint_box: [u64; 1] = [0]
+    let prev_rgba_box: [u32; 1] = [0]
+    let prev_idx_box: [u8; 1] = [0]
+    let start: u64 = 0
+    while start < s.total {
+        let y0 = (start % frame) / width
+        let rows = std.num.min(s.height - y0, s.rows)
+        let len = rows * width
+        Codec.load_pixels(mut s.px[..len], start.to_u32())
+        if start == 0 { prev_rgba_box[0] = s.px[0] ^ 1u32 }
+        let later = start >= frame
+        if later {
+            Codec.load_pixels(mut s.prior_px[..len], (start - frame).to_u32())
+            Codec.load_indices(mut s.prior_idx[..len], (start - frame).to_u32())
         }
-        let lut = Lookup {}
-        let cache = Vec.filled(131072, 0u64)
-        let errors = Vec.filled(width + 1, std.simd.i32x4.splat(0i32))
-        let frame = width * height
-        let prev_frame_px: Vec<u32> = if total > frame { Vec.filled(strip_cap, 0u32) } else { [] }
-        let prev_frame_idx: Vec<u8> = if total > frame { Vec.filled(strip_cap, 0u8) } else { [] }
-        let stamp: u32 = 0
-        let strength: i32 = 0
-        let lo: u64 = 1
-        let maximum = std.num.clamp(points.len() + clear, 1, 256)
-        let hi: u64 = if exact_count > 0 { exact_count } else { maximum + 1 }
-        let low: f64 = 0.0
-        let high: f64 = 100.0
-        let limit: u64 = if exact_count > 0 { std.num.clamp(hi / 3, 2, hi - 1) } else { maximum }
-        for step: u64 in 0..5 {
-            let count = quantize(mut points, limit - clear, mut colors, mut palette, mut lut)
-            if clear != 0 {
-                palette[count] = 0
-                colors[count] = feature(0)
-                count += 1
-            }
-            build_lookup(colors[..count], mut lut)
-            stamp += 1
-            if stamp > 15 {
-                for k: u64 in 0..cache.len() { cache[k] = 0u64 }
-                stamp = 1
-            }
-            let full = exact_count == 0 && hi > maximum
-            let top: f64 = -1e9
-            for variant: u64 in 0..3 {
-                let d = if !full { strength } else if flat {
-                    [0i32, 12, 14][variant]
-                } else { [12i32, 8, 14][variant] }
-                let hint_box: [u64; 1] = [0]
-                let prev_rgba_box: [u32; 1] = [0]
-                let prev_idx_box: [u8; 1] = [0]
-                let have_prev = false
-                let start: u64 = 0
-                while start < total {
-                    let y0 = (start % frame) / width
-                    let rem = height - y0
-                    let strip_rows = if rem < max_rows { rem } else { max_rows }
-                    let len = strip_rows * width
-                    Codec.load_pixels(mut buf_px[..len], start.to_u32())
-                    if !have_prev {
-                        prev_rgba_box[0] = buf_px[0] ^ 1u32
-                        have_prev = true
-                    }
-                    let in_later = start >= frame
-                    if in_later {
-                        Codec.load_pixels(mut prev_frame_px[..len], (start - frame).to_u32())
-                        Codec.load_indices(mut prev_frame_idx[..len], (start - frame).to_u32())
-                    }
-                    remap_strip_chunk(
-                        buf_px[..len],
-                        prev_frame_px,
-                        prev_frame_idx,
-                        in_later,
-                        width,
-                        height,
-                        y0,
-                        strip_rows,
-                        lut,
-                        d,
-                        flat,
-                        opaque,
-                        stamp,
-                        mut hint_box,
-                        mut prev_rgba_box,
-                        mut prev_idx_box,
-                        mut cache,
-                        mut errors,
-                        mut buf_idx,
-                    )
-                    Codec.store_indices(buf_idx[width..width + len], start.to_u32())
-                    if y0 + strip_rows < height {
-                        for k: u64 in 0..width {
-                            buf_idx[k] = buf_idx[len + k]
-                        }
-                    }
-                    start += len
-                }
-                let score = Codec.score(palette[..count], empty_idx)
-                if target < 0.0 { target = (score - 0.5).clamp(floor, 90.0) }
-                if score >= target || (!webp && score > best.score) {
-                    let length = Codec.encode(palette[..0], empty_idx)
-                    let wins = best.outcome != EXACT || length.to_f64() < best.bytes.to_f64() * 0.95
-                    if wins && better(best, score, length, target) {
-                        best = Best { bytes: length, score, outcome: if score >= target { HIT } else { MISS } }
-                        Codec.save()
-                    }
-                }
-                if score >= target || score > top {
-                    top = score
+        remap_strip_chunk(
+            s.px[..len],
+            s.prior_px,
+            s.prior_idx,
+            later,
+            width,
+            s.height,
+            y0,
+            rows,
+            s.lut,
+            strength,
+            strength == FINE,
+            s.flat,
+            s.opaque,
+            s.stamp,
+            mut hint_box,
+            mut prev_rgba_box,
+            mut prev_idx_box,
+            mut s.cache,
+            mut s.errors,
+            mut s.idx,
+        )
+        Codec.store_indices(s.idx[width..width + len], start.to_u32())
+        if y0 + rows < s.height {
+            for k: u64 in 0..width { s.idx[k] = s.idx[len + k] }
+        }
+        start += len
+    }
+}
+
+// Map the pixels to the current palette and score the result. Keep the file
+// if it is the best so far.
+priv fn attempt(mut s: Search, data: [u32], strength: i32, floor: f64) -> f64 needs { Codec } {
+    if s.rows == 0 {
+        remap(data, s.width, s.height, s.lut, strength, strength == FINE, s.flat, s.opaque, s.stamp, mut s.cache, mut s.errors, mut s.idx)
+    } else {
+        remap_strips(mut s, strength)
+    }
+    let score = Codec.score(s.palette[..s.count], if s.rows == 0 { s.idx[..] } else { s.idx[..0] })
+    if floor >= 0.0 {
+        // Flat art starts undithered. Where dithering scores much higher it
+        // hides visible bands, so the automatic target asks for most of that.
+        let reached = if strength != 0 && s.flat { score - BANDING } else { score }
+        s.target = std.num.max(s.target, (reached - 0.5).clamp(floor, 90.0))
+    }
+    if score >= s.target || (!s.webp && score > s.best.score) {
+        let length = Codec.encode(s.palette[..0], s.idx[..0])
+        // A lossy palette must save another 5% to displace the exact one.
+        let wins = s.best.outcome != EXACT || length.to_f64() < s.best.bytes.to_f64() * 0.95
+        if wins && better(s.best, score, length, s.target) {
+            s.best = Best { bytes: length, score, outcome: if score >= s.target { HIT } else { MISS } }
+            Codec.save()
+        }
+    }
+    score
+}
+
+priv fn count_colors(mut s: Search, data: [u32], linear: bool) -> Vec<Point> needs { Codec } {
+    let (points, clear, flat, opaque) = if s.rows == 0 { histogram(data, linear) } else {
+        histogram_striped(s.total, s.width, s.height, s.rows * s.width, linear, mut s.px)
+    }
+    s.clear = clear
+    s.flat = flat
+    s.opaque = opaque
+    move points
+}
+
+// A WebP copy can also try these pixels in lossless mode, without going
+// through PNG. Returns the best file, the target, whether the image already
+// had at most 256 colors and a buffer for reuse.
+priv fn indexed_search(data: [u32], total: u64, width: u64, height: u64, requested: f64, floor: f64, webp: bool) -> (Best, f64, bool, Vec<u32>) needs { Codec } {
+    let s = Search { total, width, height, webp, target: requested }
+    if data.len > 0 {
+        s.idx = Vec.filled(total, 0u8)
+    } else {
+        let cap: u64 = if total > 1048576 { 1048576 } else { std.num.clamp(width * 3, width, total) }
+        s.rows = cap / width
+        let strip = std.num.min(height, s.rows) * width
+        s.px = Vec.filled(strip, 0u32)
+        s.idx = Vec.filled(width + strip, 0u8)
+        if total > width * height {
+            s.prior_px = Vec.filled(strip, 0u32)
+            s.prior_idx = Vec.filled(strip, 0u8)
+        }
+    }
+    let exact_count = if s.rows == 0 { exact(data, mut s.palette, mut s.idx) } else {
+        exact_striped(total, width, height, s.rows * width, mut s.palette, mut s.px, mut s.idx)
+    }
+    if exact_count > 0 {
+        if s.target < 0.0 { s.target = 90.0 }
+        let bytes = Codec.encode(s.palette[..exact_count], if s.rows == 0 { s.idx[..] } else { s.idx[..0] })
+        s.best = Best { bytes, score: 100.0, outcome: EXACT }
+        Codec.save()
+        if exact_count <= 4 || s.target >= 100.0 { return (s.best, s.target, exact_count > 0, move s.px) }
+    }
+    s.cache = Vec.filled(131072, 0u64)
+    s.errors = Vec.filled(width + 1, std.simd.i32x4.splat(0i32))
+    let points: Vec<Point> = []
+    if exact_count > 0 {
+        let (counted, clear, flat, opaque) = if s.rows == 0 { indexed(s.palette[..exact_count], s.idx) } else {
+            indexed_striped(total, width, height, s.rows * width, s.palette[..exact_count], mut s.idx)
+        }
+        points = move counted
+        s.clear = clear
+        s.flat = flat
+        s.opaque = opaque
+    } else {
+        points = count_colors(mut s, data, false)
+    }
+    // The search for the fewest colors: `hi` reaches the target, `lo` does not.
+    let strength: i32 = 0
+    let lo: u64 = 1
+    let hi: u64 = exact_count
+    let low: f64 = 0.0
+    let high: f64 = 100.0
+    if exact_count == 0 {
+        hi = std.num.clamp(points.len() + s.clear, 1, 256)
+        high = -1e9
+        let automatic = s.target < 0.0
+        // Start from tempered color counts. If the full palette misses, try
+        // the actual ones, then more weight for the colors it served badly.
+        for round: u64 in 0..3 {
+            if round == 1 { points = count_colors(mut s, data, true) }
+            if round == 2 { feedback(mut points, s.colors[..s.count], s.lut) }
+            build_palette(mut s, mut points, hi)
+            // Undithered flat art first. On photos try two diffusion strengths
+            // and keep the weaker if it is enough. Then stronger ones.
+            let first = round == 0
+            let tries: [i32; 4] = if s.flat {
+                if first { [0, 12, 14, FINE] } else { [0, 14, FINE, FINE] }
+            } else if first { [12, 8, 14, FINE] } else { [14, FINE, FINE, FINE] }
+            for k: u64 in 0..4 {
+                let d = tries[k]
+                let sets_target = automatic && (k == 0 || (k == 1 && s.flat))
+                let score = attempt(mut s, data, d, if sets_target { floor } else { -1.0 })
+                if score >= s.target || score > high {
+                    high = score
                     strength = d
                 }
-                if !full || (top >= target && (variant == 1 || flat)) { break }
+                if d == FINE || (webp && k == 2) { break }
+                let more = first && k == 0 && (if s.flat { automatic && s.target < 90.0 } else { true })
+                if high >= s.target && !more { break }
             }
-            if step == 0 && full && flat && top < target && target < 100.0 {
-                let (actual, _, _, _) = histogram_striped(total, width, height, cap, true, mut buf_px)
-                points = move actual
-                continue
+            // Lossy WebP beats a palette that needs more than this on photos.
+            if webp && (round > 0 || !s.flat) { break }
+            // Every round adds a few points at most.
+            let gap = s.target - high
+            if gap <= 0.0 || s.target >= 100.0 || gap > [12.0f64, 4.0, 0.0][round] { break }
+        }
+        if high < s.target { return (s.best, s.target, exact_count > 0, move s.px) }
+    }
+    let steps: u64 = if exact_count > 0 { 5 } else { 4 }
+    for _ in 0..steps {
+        if hi - lo <= 1 || high - s.target < (if webp { 0.01 } else { 0.2 }) { break }
+        // Predict from the quality margin until a miss brackets the
+        // target. Then interpolate strictly between the two bounds.
+        let guess = if lo == 1 {
+            if exact_count == hi { hi.to_f64() / 3.0 - 0.5 } else {
+                let ratio = (100.0 - high) / (100.0 - s.target)
+                hi.to_f64() * (if s.flat { ratio.min(0.5) } else { ratio })
             }
-            if top >= target {
-                hi = limit
-                high = top
-            } else {
-                lo = limit
-                low = top
-            }
-            if hi > maximum || hi - lo <= 1 || high - target < (if webp { 0.01 } else { 0.2 }) { break }
-            let guess = if lo == 1 {
-                let ratio = (100.0 - high) / (100.0 - target)
-                hi.to_f64() * (if flat { ratio.min(0.5) } else { ratio })
-            } else {
-                let fraction = (target - low) / (high - low)
-                lo.to_f64() + (hi - lo).to_f64() * fraction.clamp(0.2, 0.8)
-            }
-            limit = std.num.clamp((guess + 0.5).to_u64(), lo + 1, hi - 1)
+        } else {
+            // Keep each probe in the inner 60% of the bracket so
+            // a steep or noisy score cannot stall at either end.
+            let fraction = (s.target - low) / (high - low)
+            lo.to_f64() + (hi - lo).to_f64() * fraction.clamp(0.2, 0.8)
+        }
+        let limit = std.num.clamp((guess + 0.5).to_u64(), lo + 1, hi - 1)
+        build_palette(mut s, mut points, limit)
+        let score = attempt(mut s, data, strength, -1.0)
+        if score >= s.target {
+            hi = limit
+            high = score
+        } else {
+            lo = limit
+            low = score
         }
     }
-    (best, target, move buf_px)
+    (s.best, s.target, exact_count > 0, move s.px)
 }
 
 // A Sub filter encodes smooth ramps in very few bytes. Sample adjacent
@@ -322,32 +319,33 @@ priv fn smooth_striped(total: u64, mut buf_px: [u32]) -> bool needs { Codec } {
     close * step * 2 > total && (close + same) * step * 10 >= 9 * total
 }
 
-priv fn finish_png(mut best: Best, size: u32, data: [u32], total: u64, mut buf_px: [u32]) needs { Codec } {
-    // On a missed target, lossless optimization of the original wins whenever
-    // it shrinks the file, so run it first and skip optimizing the missed
-    // candidate when lossless already succeeds.
+priv fn finish_png(mut best: Best, size: u32, few_colors: bool, data: [u32], total: u64, mut buf_px: [u32]) needs { Codec } {
+    // On a missed target, lossless optimization of the original wins if it
+    // saves enough to be worth a warning by default. A smaller saving stays a
+    // miss: reporting it as done would hide that a lower target saves more.
     if best.outcome == MISS {
         let lossless = Codec.optimize(1)
-        if lossless < size {
-            Codec.save()
-            best = Best { outcome: LOSSLESS, score: 100.0, bytes: lossless }
-            return
+        if lossless < size { Codec.save() }
+        if lossless.to_f64() > 0.9 * size.to_f64() {
+            let output = Codec.optimize(0)
+            if output < size {
+                Codec.save()
+                best.bytes = output
+                return
+            }
         }
-        let output = Codec.optimize(0)
-        if output < size {
-            Codec.save()
-            best.bytes = output
-        } else {
-            best = Best { outcome: ORIGINAL, score: 100.0, bytes: size }
-        }
+        best = if lossless < size { Best { outcome: LOSSLESS, score: 100.0, bytes: lossless } }
+            else { Best { outcome: ORIGINAL, score: 100.0, bytes: size } }
         return
     }
     let output = Codec.optimize(0)
     Codec.save()
-    // Optimization of the original also rescues already indexed PNGs that
-    // grew and smooth ramps where PNG filtering beats palette indexing.
-    let is_smooth = best.outcome == HIT && (if data.len > 0 { smooth(data) } else { smooth_striped(total, mut buf_px) })
-    if output >= size || is_smooth {
+    // Lossless optimization of the original can still win: on images that
+    // already had few colors, on smooth ramps that PNG filters encode better
+    // than a palette does, and wherever the palette left over 40% of the file.
+    let worth_it = output >= size || (best.outcome == HIT && (few_colors || output.to_f64() > 0.4 * size.to_f64()
+        || (if data.len > 0 { smooth(data) } else { smooth_striped(total, mut buf_px) })))
+    if worth_it {
         let lossless = Codec.optimize(1)
         if lossless < size && lossless <= output {
             Codec.save()
@@ -357,6 +355,11 @@ priv fn finish_png(mut best: Best, size: u32, data: [u32], total: u64, mut buf_p
         }
     }
 }
+
+// The scorer works on ever smaller copies of the image. A strip this thin
+// leaves it next to nothing to compare, so it calls a gradient of two flat
+// colors identical. (It enlarges images whose longer side is below 256.)
+priv fn too_thin(w: u32, h: u32) -> bool { std.num.min(w, h) < 16 && std.num.max(w, h) >= 256 }
 
 // Modes 0/1 shrink PNG/JPEG, 2/3 write WebP, 4/5 write AVIF.
 // Only same-format compression accepts an automatic quality request.
@@ -368,24 +371,29 @@ pub fn run(data: [u32], total: u32, w: u32, h: u32, size: u32, requested: f64, m
     let pixels = w * h
     let total_u64 = total.to_u64()
     let buf_px: Vec<u32> = []
+    let few_colors = false
+    // Only a file with the same pixels is safe, or the closest WebP to one.
+    let thin = mode <= 3 && too_thin(w, h)
+    if thin { target = 100.0 }
+    if thin && mode <= 1 {
+        let lossless = if mode == 0 { Codec.optimize(1) } else { size }
+        if lossless < size { Codec.save() }
+        Codec.result(if lossless < size { LOSSLESS } else { ORIGINAL }, if requested < 0.0 { 90.0 } else { requested }, 100.0, 0)
+        return
+    }
     if mode == 0 || mode == 2 {
-        if data.len > 0 {
-            let (indexed_best, resolved) = indexed_search(data, w.to_u64(), h.to_u64(), target, floor, mode == 2)
-            best = indexed_best
-            target = resolved
-        } else {
-            let (indexed_best, resolved, strip_buf) = indexed_search_striped(total_u64, w.to_u64(), h.to_u64(), target, floor, mode == 2)
-            best = indexed_best
-            target = resolved
-            buf_px = move strip_buf
-        }
+        let (indexed_best, resolved, indexed, buffer) = indexed_search(data, total_u64, w.to_u64(), h.to_u64(), target, floor, mode == 2)
+        best = indexed_best
+        target = resolved
+        few_colors = indexed
+        buf_px = move buffer
     } else if target < 0.0 {
         target = (72.3 - 3.2 * (pixels.to_f64() / 1e6).ln()).clamp(floor, 90.0)
     }
-    if mode == 0 { finish_png(mut best, size, data, total_u64, mut buf_px) }
+    if mode == 0 { finish_png(mut best, size, few_colors, data, total_u64, mut buf_px) }
     else {
         if mode == 2 && best.bytes > 0 { best.vp8l = 1 }
         rate(mode, pixels, size, target, mut best)
     }
-    Codec.result(best.outcome, target, best.score, best.vp8l)
+    Codec.result(best.outcome, if thin { requested } else { target }, best.score, best.vp8l)
 }

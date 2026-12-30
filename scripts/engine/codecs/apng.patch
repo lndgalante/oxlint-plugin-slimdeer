@@ -3,14 +3,20 @@
 @@ -8 +8 @@
 -//! that changes nothing adds its delay to the frame before.
 +//! that changes nothing keeps its own delay.
-@@ -62 +62,5 @@
+@@ -62 +62,11 @@
 -    let images = control.num_frames as usize + default_image as usize;
-+    let images = (control.num_frames as usize).checked_add(default_image as usize).ok_or("too many frames")?;
-+    let capacity = w.checked_mul(h).and_then(|n| n.checked_mul(images)).ok_or("animation too large")?;
-+    if control.num_frames == 0 || capacity > 30_000_000 || control.num_frames as usize > bytes.len() / 38 {
-+        return Err("invalid animation or too many pixels".into());
++    let frames = control.num_frames as usize;
++    if frames == 0 || frames > bytes.len() / 38 {
++        return Err("invalid animation".into());
 +    }
-@@ -65 +69 @@
++    // The host's limits (src/images.js sizeLimit()): a separate default image isn't one of the frames.
++    let canvas_size = w.checked_mul(h).filter(|&n| n <= 40_000_000).ok_or("image too large")?;
++    if frames > 1 && canvas_size.checked_mul(frames).is_none_or(|n| n > 30_000_000) {
++        return Err("animation too large".into());
++    }
++    let images = frames + default_image as usize;
++    let capacity = canvas_size * images;
+@@ -65 +75 @@
 -    let mut pixels = Vec::with_capacity(w * h * images);
 +    let mut pixels = Vec::with_capacity(capacity);
 @@ -155,7 +159,2 @@

@@ -414,9 +414,10 @@ async function shrinking({ flagged: fromLint, selection, proofs, inputs, output,
     console.log("the last lint here left no images to shrink with --flagged");
     return 0;
   }
-  // an image changed since the lint isn't the one it flagged (flagged.js): left as it is
+  // an image changed since the lint isn't the one it flagged, and an earlier engine's measurements don't
+  // hold for this one's shrink (flagged.js): left as it is
   const changed = fromLint ? list.filter((image) => image.changed) : [];
-  for (const { file } of changed) console.error(printable(`${pathFrom(process.cwd(), file)}: changed since the last lint here; left as is (lint again to check it)`));
+  for (const { file } of changed) console.error(printable(`${pathFrom(process.cwd(), file)}: changed since the last lint here, or another version of the plugin made that lint; left as is (lint again to check it)`));
   // each image, the path to show for it, and its target: a --target given here wins over the lint's.
   // Older lists lack a key. For those, guard the bytes present as this run starts.
   const jobs = once(

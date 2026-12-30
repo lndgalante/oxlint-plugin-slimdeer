@@ -4,7 +4,7 @@ For the current [engine comparison](engines/README.md), we benchmark Blood again
 
 Run `npm run bench:startup` for a separate offline test of the packaged CLI. It installs the local tarball in three empty projects with fresh npm caches, then times a first and cached `npm exec` check of the example diagram at target 90 and a review after those checks. The JSON reports wall time in milliseconds, including npm and Node startup. This excludes the registry download, opening the browser and reviewer time. It verifies the measured result, cache reuse, the review command and the unchanged original each time.
 
-On the same M3 Max used for the [Blood benchmarks](engines/README.md), the local package was 1,841,279 bytes compressed and 5,895,577 bytes installed. The [three runs](engines/startup.json) on Node 26.15.1 had medians of 243 ms for installation, 2,399 ms for the first check and 211 ms for a cached check. A review from that cache took 218 ms.
+On the same M3 Max used for the [Blood benchmarks](engines/README.md), with the first Blood engine (`49b19bb`, slower than the one in 1.0.0), the local package was 1,841,279 bytes compressed and 5,895,577 bytes installed. The [three runs](engines/startup.json) on Node 26.15.1 had medians of 243 ms for installation, 2,399 ms for the first check and 211 ms for a cached check. A review from that cache took 218 ms.
 
 ## Lint performance
 

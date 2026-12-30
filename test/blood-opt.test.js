@@ -4,11 +4,11 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { deflateSync } from "node:zlib";
+import { deflateSync, inflateSync } from "node:zlib";
 import { verifier } from "../bench/engines/verify.js";
 import { compile, instantiate } from "../src/blood.js";
 import { dimensions, kind } from "../src/images.js";
-import { animate, board, chunk, fade, gradient, noisy, plugin, shadow, starved, tight } from "./helpers.js";
+import { animate, board, chunk, fade, gradient, noisy, plugin, shadow, starved, tight, withProfile } from "./helpers.js";
 
 const { verify } = verifier();
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -214,6 +214,88 @@ test("lossless-first MISS fallback matches original-vs-candidate contract whethe
   assert.ok(["miss", "original"].includes(resNoisy.outcome));
   assert.ok(resNoisy.output.length <= looseNoisy.length);
   assert.ok(Math.abs(verify(looseNoisy, resNoisy.output) - resNoisy.score) <= 0.00051);
+});
+
+/** `png` (one IDAT chunk) with faults that viewers and slimdeer's decoder read past, and the lossless pass doesn't. */
+function odd(png) {
+  const start = png.indexOf("IDAT") - 4;
+  const end = start + 12 + png.readUInt32BE(start);
+  const data = png.subarray(start + 8, end - 4);
+  const text = chunk("tEXt", Buffer.from("Comment\0made by hand"));
+  text[text.length - 1] ^= 1;
+  const adler = Buffer.from(data);
+  adler[adler.length - 1] ^= 1;
+  const long = deflateSync(Buffer.concat([inflateSync(data), Buffer.alloc(500)]), { level: 0 });
+  const holding = (idat) => Buffer.concat([png.subarray(0, start), chunk("IDAT", idat), png.subarray(end)]);
+  return {
+    "a text chunk with a wrong checksum": Buffer.concat([png.subarray(0, start), text, png.subarray(start)]),
+    "the same after the image data": Buffer.concat([png.subarray(0, end), text, png.subarray(end)]),
+    "a wrong checksum inside the image data": holding(adler),
+    "more rows than the picture": holding(long),
+    "its last 4 bytes missing": png.subarray(0, png.length - 4),
+  };
+}
+
+test("a PNG with faults only the lossless pass stops at keeps its palette result", () => {
+  const run = instantiate(compile());
+  const smooth = makePng(96, 96, (x, y) => [x * 2, y * 2, 128], { alpha: false });
+  for (const [name, base] of Object.entries({ smooth, noisy: noisy(64, 7), flat: board() })) {
+    for (const target of [undefined, 50, 99]) {
+      const clean = run(base, target, "png");
+      for (const [fault, input] of Object.entries(odd(base))) {
+        const { outcome, output, score } = run(input, target, "png");
+        const said = `${name} at ${target ?? "auto"}, ${fault}: ${outcome}`;
+        assert.ok(["exact", "hit", "miss", "original"].includes(outcome), said);
+        assert.ok(output.length <= input.length, said);
+        // a clean file's lossless result has no counterpart here, any other stays
+        if (["exact", "hit"].includes(clean.outcome)) assert.deepEqual([outcome, score, output.length], [clean.outcome, clean.score, clean.output.length], said);
+        if (outcome === "original") assert.deepEqual(Buffer.from(output), Buffer.from(input), said);
+      }
+    }
+  }
+  const moving = animate(board());
+  const input = odd(moving)["a text chunk with a wrong checksum"];
+  assert.deepEqual(Buffer.from(run(input, 80, "png").output), Buffer.from(run(moving, 80, "png").output));
+});
+
+test("when the lossless pass can't read the original, it gives the original's size and leaves the candidate alone", () => {
+  const codecs = new WebAssembly.Instance(compile().codecs).exports;
+  const bytes = (at, length) => new Uint8Array(codecs.memory.buffer, at, length);
+  const input = odd(board())["a text chunk with a wrong checksum"];
+  const candidate = (first) => {
+    const at = codecs.input(input.length);
+    bytes(at, input.length).set(input);
+    codecs.decode(0);
+    const count = codecs.count();
+    const pixels = Uint8Array.from(bytes(codecs.pixels(), count * 4));
+    bytes(codecs.palette(), 8).set([10, 10, 10, 255, 250, 250, 250, 255]);
+    bytes(codecs.indices(), count).set(Uint8Array.from({ length: count }, (_, i) => Number(pixels[i * 4] > 128)));
+    codecs.encode_png(2);
+    codecs.save();
+    if (first) assert.equal(codecs.optimize(1), input.length);
+    const size = codecs.optimize(0);
+    codecs.save();
+    assert.equal(codecs.error_len(), 0);
+    const output = Buffer.from(bytes(codecs.output(), codecs.output_len()));
+    assert.equal(output.length, size);
+    codecs.reset();
+    return output;
+  };
+  const output = candidate(true);
+  assert.ok(output.length < 200);
+  assert.deepEqual(output, candidate(false));
+});
+
+test("a JPEG's color profile doesn't change which quality is picked for it", () => {
+  const run = instantiate(compile());
+  const photo = readFileSync(join(plugin, "example/public/photo.jpg"));
+  const profiled = withProfile(photo, "Display P3".padEnd(1800, " "));
+  // both take the profile in one segment; the probes, written without it, once looked that much smaller
+  const more = profiled.length - photo.length - 18;
+  for (const target of [50, 60, 65, 80]) {
+    const [plain, kept] = [photo, profiled].map((input) => run(input, target, "jpeg"));
+    assert.deepEqual([kept.outcome, kept.score, kept.output.length], [plain.outcome, plain.score, plain.output.length + more]);
+  }
 });
 
 test("large (>2 MP) PNG automatically uses bounded strips, matches resident output and stays under constrained memory", () => {

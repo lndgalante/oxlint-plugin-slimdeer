@@ -271,11 +271,11 @@ test("--flagged and --review --flagged leave alone an image changed since the li
   const other = readFileSync(join(dir, ball));
   const review = slimdeer(dir, "--review", "--flagged");
   assert.equal(review.status, 2);
-  assert.equal(review.stderr, `${ball}: changed since the last lint here; lint again to check it\n`);
+  assert.equal(review.stderr, `${ball}: changed since the last lint here, or another version of the plugin made that lint; lint again to check it\n`);
   assert.equal(review.stdout, "slimdeer: review incomplete: none of the images the last lint here flagged could be shown; lint again to update the list.\n");
   const run = slimdeer(dir, "--flagged");
   assert.equal(run.status, 1);
-  assert.equal(run.stderr, `${ball}: changed since the last lint here; left as is (lint again to check it)\n`);
+  assert.equal(run.stderr, `${ball}: changed since the last lint here, or another version of the plugin made that lint; left as is (lint again to check it)\n`);
   assert.equal(run.stdout, "");
   assert.ok(readFileSync(join(dir, ball)).equals(other));
   // a lint flags these bytes, and --flagged shrinks them; then they're marked, left as they are

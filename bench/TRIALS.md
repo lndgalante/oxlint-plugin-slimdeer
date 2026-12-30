@@ -26,6 +26,8 @@ Development version 0.4.0, engine hash prefix `ad2351d25459d45c`, Node 26.12.0, 
 
 Version 0.6.1, run again on November 17, 2026 on the same machine, gave the same result for all 36 images: the same compressed size, score and outcome for each, so the same flagged counts and savings. The table and the JSON file are the 0.4.0 run.
 
+The engine in 1.0.0 flags the same number of images in each sample: 112,216 bytes for Docusaurus (53.4%), 14,310 for Starlight (6.8%) and 869,878 for Vue (71.7%). On the same machine the cold checks took 0.47, 0.37 and 1.46 s.
+
 Each cold result is one run with an empty cache; cached time is the median of three later checks. Timings include CLI startup, scanning and measurement, and exclude downloading. The samples ran sequentially without other plugin compression tests. [trials-results.json](trials-results.json) retains per-image sizes, scores, outcomes and SHA-256 hashes.
 
 The four reported Docusaurus images scored 73.1–90.7 on SSIMULACRA2, the two Starlight portraits scored about 78.2, and the Vue candidates scored 89.0–92.6. Those are perceptual estimates from lossy compression. The lower JPEG scores particularly warrant a visual comparison or a higher explicit target before replacing an original.

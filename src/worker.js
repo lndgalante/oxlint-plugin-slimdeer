@@ -94,6 +94,8 @@ function compressBytes(bytes, target, marking) {
 }
 
 function failed(reply, error) {
+  // no image can be measured on this machine (blood.js trust()): end this worker, and the run with it
+  if (error?.broken) throw error;
   return { ...reply, error: plain(error), ...(error?.refused && { refused: true }) };
 }
 
@@ -136,6 +138,6 @@ function writeCopy(file, out, options) {
   try {
     return convertImage(file, out, options);
   } catch (error) {
-    return { error: plain(error) };
+    return failed({}, error);
   }
 }
